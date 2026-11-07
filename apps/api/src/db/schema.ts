@@ -133,6 +133,8 @@ export interface CandidateSettingTable {
   /** EPIC-0002 A1: the owning Candidate (0016), named on every write; RLS keys on it (0017). */
   candidate_id: string
   work_authorization: string
+  /** ATS minimum for automatic submission, 0 to 100 (0030); 0 turns the gate off. */
+  min_ats_percent: Generated<number>
   updated_at: Generated<Date>
 }
 
@@ -295,7 +297,8 @@ export interface JobPostingTable {
   apply_url: string
   application_system: string
   apply_mode: "automatic" | "manual"
-  origin: "employer_board" | "remote_board" | "pasted_link"
+  /** 0031 (EPIC-0010): `pasted_description` is a Candidate-private row (owner set, always `manual`). */
+  origin: JobPostingOrigin
   employer_board_id: string | null
   remote_board_key: RemoteBoardKey | null
   attribution_name: string | null
@@ -317,6 +320,8 @@ export interface JobPostingTable {
   prefilter_skip: ColumnType<"not_software_role" | null, "not_software_role" | null | undefined, "not_software_role" | null>
   /** Migration 0012: null = no technology data ("not checked"); [] = checked, none found. */
   technologies: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
+  /** ATS key skills (0028), verified like `technologies`. Null until evaluated again. */
+  ats_skills: ColumnType<StoredTechnology[] | null, string | null | undefined, string | null>
   /** Slice 8: `foldForKeywords(title)`, written with the title; null when untitled. The title keyword matches against it. */
   title_folded: Generated<string | null>
   /** Migration 0020 (EPIC-0006 AC-5.1): the shared posted date; null = undated. Never overwritten once set (AC-5.6). */
@@ -324,7 +329,14 @@ export interface JobPostingTable {
   posted_date_kind: ColumnType<"published" | "updated" | null, "published" | "updated" | null | undefined, "published" | "updated" | null>
   /** Migration 0020 (AC-2.2): from the title; null when untitled. */
   seniority_marker: ColumnType<"entry" | "mid_plus" | "none" | null, "entry" | "mid_plus" | "none" | null | undefined, "entry" | "mid_plus" | "none" | null>
+  /** 0031 (EPIC-0010, ADR 0013): the one Candidate who may see this row; null for a shared posting. Forced RLS keys on it. */
+  owner_candidate_id: ColumnType<string | null, string | null | undefined, string | null>
+  /** 0031: hex sha256 of a description-only paste (title, company, text); null otherwise. */
+  paste_fingerprint: ColumnType<string | null, string | null | undefined, string | null>
 }
+
+/** Where a posting came from (0004, 0019; 0031 adds `pasted_description`). */
+export type JobPostingOrigin = "employer_board" | "remote_board" | "pasted_link" | "pasted_description"
 
 /**
  * EPIC-0002 A1 item 6 (migration 0019): one Candidate's state for a shared
@@ -335,15 +347,17 @@ export interface CandidatePostingTable {
   candidate_id: string
   job_posting_id: string
   /** How this Candidate got the posting; `job_posting.origin` stays "how it was first found". */
-  origin: "employer_board" | "remote_board" | "pasted_link"
+  origin: JobPostingOrigin
   status: JobPostingStatus
   skip_reason: string | null
   skip_detail: string | null
   evaluation_failure: string | null
   discovered_at: Date
   evaluated_at: Date | null
-  /** Migration 0026 (EPIC-0006 AC-7.12): the last move into `checking`; read only with `status = 'checking'`, never cleared. */
+  /** Migration 0032 (EPIC-0006 AC-7.12): the last move into `checking`; read only with `status = 'checking'`, never cleared. */
   checking_since: ColumnType<Date, Date | undefined, Date>
+  /** EPIC-0002 B1 (migration 0027): the Job Preferences version the stored decision used; 0 for decisions before B1. */
+  preferences_version: Generated<number>
 }
 
 export interface EligibilityResultTable {
@@ -378,6 +392,8 @@ export interface MatchEvidenceTable {
   /** Migration 0012 (AC 5.7): the criteria version and canonical technology entries the decision used. */
   criteria_version: number
   criteria_technologies: ColumnType<string[], string[] | undefined, string[]>
+  /** ATS fit 0 to 100 (0029); null for evidence written before it. */
+  ats_fit: ColumnType<number | null, number | null | undefined, number | null>
 }
 
 export interface CandidateContactTable {
@@ -444,6 +460,12 @@ export interface ApplicationTable {
   details_deleted_by: Generated<DeletedBy | null>
   // Migration 0025: created from a skipped or excluded posting ("apply anyway").
   candidate_override_at: Generated<Date | null>
+  // Migration 0026: the override's time and the decision the Candidate saw (all decision fields null for a legacy override).
+  override_created_at: Generated<Date | null>
+  override_status: Generated<"skipped" | "excluded" | null>
+  override_skip_reason: Generated<string | null>
+  override_skip_detail: Generated<string | null>
+  override_violated_rules: ColumnType<string[] | null, string[] | null | undefined, string[] | null>
 }
 
 /** Who deleted an Application's detailed records (E6.1). */
@@ -512,6 +534,7 @@ export type BlockedReason =
   | "declaration"
   | "personal_data_request"
   | "automation_incomplete"
+  | "ats_below_minimum"
 export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
 
 export interface SubmissionDayTable {

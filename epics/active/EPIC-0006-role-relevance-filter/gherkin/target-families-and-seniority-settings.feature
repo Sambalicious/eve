@@ -19,6 +19,14 @@
 #   Candidate's.
 # Effects on stored postings (hide/unhide, no AI call) live in settings-apply-to-stored-postings.feature.
 
+# B1 copy (EPIC-0002 slice B1, copy-deck.r6.md "B1 interim", Copywriter 05a2881; design-spec.r6.md "B1 interim Settings",
+#   Designer 498caad). In steps below, the Job criteria strings read as B1 renames them; each changed step carries a
+#   "was" note. Legend "Role families" is "Families on your board" (settings.jc.b1.families.legend); legend "Seniority"
+#   is "Entry-level roles on your board" (settings.jc.b1.seniority.legend); button "Save changes" is "Save job criteria"
+#   (settings.jc.b1.save); toast "Saved." is "Job criteria saved." (settings.jc.b1.saved). Behaviour is unchanged.
+#   B2 removes the Job criteria section (EPIC-0002 design-spec.r6.md F23); these scenarios are then superseded again.
+#   Scenarios B1 contradicts in behaviour carry @superseded-by-B1 and are not renamed.
+
 Feature: Role families and Seniority in Settings > Job criteria
   As the Candidate
   I want to choose which Role families Eve targets and whether entry-level roles are hidden
@@ -30,9 +38,11 @@ Feature: Role families and Seniority in Settings > Job criteria
   # ── Happy path ──────────────────────────────────────────────
 
   @happy @AC-1.5
-  Scenario: The Job criteria section shows a "Role families" field with one checkbox per family in catalog order
+  # B1 copy (05a2881): was Scenario: The Job criteria section shows a "Role families" field with one checkbox per family in catalog order
+  Scenario: The Job criteria section shows a "Families on your board" field with one checkbox per family in catalog order
     When the Candidate opens the Job criteria section in Settings
-    Then the field "Role families" lists these checkboxes, in this order:
+    # B1 copy (05a2881): was Then the field "Role families" lists these checkboxes, in this order:
+    Then the field "Families on your board" lists these checkboxes, in this order:
       | label                              |
       | Frontend                           |
       | Hands-on technical lead            |
@@ -49,31 +59,40 @@ Feature: Role families and Seniority in Settings > Job criteria
       | Other                              |
 
   @happy @AC-2.1
-  Scenario: The Job criteria section shows a "Seniority" field with exactly two options
+  # B1 copy (05a2881): was Scenario: The Job criteria section shows a "Seniority" field with exactly two options
+  Scenario: The Job criteria section shows a "Entry-level roles on your board" field with exactly two options
     When the Candidate opens the Job criteria section in Settings
-    Then the field "Seniority" offers exactly the options "Show all levels" and "Hide intern, junior, graduate and entry-level roles"
+    # B1 copy (05a2881): was Then the field "Seniority" offers exactly the options "Show all levels" and "Hide intern, junior, graduate and entry-level roles"
+    Then the field "Entry-level roles on your board" offers exactly the options "Show all levels" and "Hide intern, junior, graduate and entry-level roles"
     And exactly one option is selected
 
   @happy @AC-1.5 @AC-2.1
-  Scenario: The section still has exactly one "Save changes" action
+  # B1 copy (05a2881): was Scenario: The section still has exactly one "Save changes" action
+  Scenario: The section still has exactly one "Save job criteria" action
     When the Candidate opens the Job criteria section in Settings
-    Then the section holds the fields "Minimum core Match", "Frameworks", "Technologies", "Role families" and "Seniority"
-    And the section has exactly one "Save changes" action
+    # B1 copy (05a2881): was Then the section holds the fields "Minimum core Match", "Frameworks", "Technologies", "Role families" and "Seniority"
+    Then the section holds the fields "Minimum core Match", "Frameworks", "Technologies", "Families on your board" and "Entry-level roles on your board"
+    # B1 copy (05a2881): was And the section has exactly one "Save changes" action
+    And the section has exactly one "Save job criteria" action
 
   @happy @AC-1.6 @AC-2.1
   Scenario: A Candidate who never edited Job criteria sees the default target families and seniority floor
     Given the Candidate has never edited Job criteria
     When the Candidate opens the Job criteria section in Settings
-    Then exactly these "Role families" are checked: "Frontend", "Hands-on technical lead", "Fullstack", "Product engineering", "Software engineering", "Backend", "Mobile", "Platform engineering" and "Engineering management"
+    # B1 copy (05a2881): was Then exactly these "Role families" are checked: "Frontend", "Hands-on technical lead", "Fullstack", "Product engineering", "Software engineering", "Backend", "Mobile", "Platform engineering" and "Engineering management"
+    Then exactly these "Families on your board" are checked: "Frontend", "Hands-on technical lead", "Fullstack", "Product engineering", "Software engineering", "Backend", "Mobile", "Platform engineering" and "Engineering management"
     And "DevOps and SRE", "Data and ML", "Solutions and customer engineering" and "Other" are unchecked
-    And "Seniority" shows "Hide intern, junior, graduate and entry-level roles" selected
+    # B1 copy (05a2881): was And "Seniority" shows "Hide intern, junior, graduate and entry-level roles" selected
+    And "Entry-level roles on your board" shows "Hide intern, junior, graduate and entry-level roles" selected
 
   @happy @AC-1.6 @AC-2.1 @AC-8.1
   Scenario: After migration 0020 the Operator sees the default target families and seniority floor
     Given migration "0020-role-relevance" has run on an installation whose Operator Job criteria are minimum core Match 80 and frameworks "React"
     When the Candidate opens the Job criteria section in Settings
-    Then exactly the nine default "Role families" are checked
-    And "Seniority" shows "Hide intern, junior, graduate and entry-level roles" selected
+    # B1 copy (05a2881): was Then exactly the nine default "Role families" are checked
+    Then exactly the nine default "Families on your board" are checked
+    # B1 copy (05a2881): was And "Seniority" shows "Hide intern, junior, graduate and entry-level roles" selected
+    And "Entry-level roles on your board" shows "Hide intern, junior, graduate and entry-level roles" selected
     And "Minimum core Match" still shows 80
     And "Frameworks" still holds "React"
 
@@ -81,7 +100,8 @@ Feature: Role families and Seniority in Settings > Job criteria
   Scenario: The Candidate adds a family and saves
     Given the Candidate's target Role families are the defaults
     When the Candidate checks "Data and ML" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And after reloading Settings "Data and ML" is checked
     And the other nine default families are still checked
 
@@ -89,37 +109,46 @@ Feature: Role families and Seniority in Settings > Job criteria
   Scenario: The Candidate removes a family and saves
     Given the Candidate's target Role families are the defaults
     When the Candidate unchecks "Engineering management" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And after reloading Settings "Engineering management" is unchecked
 
   @happy @AC-2.1
   Scenario: The Candidate chooses "Show all levels" and saves
     Given the Candidate's seniority floor hides entry levels
-    When the Candidate selects "Show all levels" under "Seniority" and saves the Job criteria section
-    Then the toast "Saved." is shown
-    And after reloading Settings "Seniority" shows "Show all levels" selected
+    # B1 copy (05a2881): was When the Candidate selects "Show all levels" under "Seniority" and saves the Job criteria section
+    When the Candidate selects "Show all levels" under "Entry-level roles on your board" and saves the Job criteria section
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
+    # B1 copy (05a2881): was And after reloading Settings "Seniority" shows "Show all levels" selected
+    And after reloading Settings "Entry-level roles on your board" shows "Show all levels" selected
 
   @happy @AC-1.5 @AC-2.1 @AC-4.2
   Scenario: One save stores families, seniority and the EPIC-0004 fields together
     Given the stored Job criteria are minimum core Match 70, no frameworks, no technologies, the default families and the entry-level floor
     When the Candidate sets "Minimum core Match" to "75"
     And checks "DevOps and SRE"
-    And selects "Show all levels" under "Seniority"
+    # B1 copy (05a2881): was And selects "Show all levels" under "Seniority"
+    And selects "Show all levels" under "Entry-level roles on your board"
     And saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored Job criteria are minimum core Match 75, the default families plus "devops_platform", and the floor "show all levels"
 
   @happy @AC-1.5
   Scenario: Exactly one checked family is accepted
     Given the Candidate's target Role families are the defaults
     When the Candidate unchecks every family except "Frontend" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored target Role families are exactly "senior_frontend"
 
   @happy @AC-1.5
   Scenario: All thirteen families can be checked
-    When the Candidate checks every family under "Role families" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was When the Candidate checks every family under "Role families" and saves the Job criteria section
+    When the Candidate checks every family under "Families on your board" and saves the Job criteria section
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored target Role families are all thirteen keys
 
   @happy @AC-1.5 @AC-4.2
@@ -132,10 +161,12 @@ Feature: Role families and Seniority in Settings > Job criteria
   @validation @AC-1.5
   Scenario: Saving with no family checked is refused in the UI and nothing changes
     Given the stored target Role families are the defaults
-    When the Candidate unchecks every family under "Role families"
+    # B1 copy (05a2881): was When the Candidate unchecks every family under "Role families"
+    When the Candidate unchecks every family under "Families on your board"
     And saves the Job criteria section
     Then the Role families field shows "Choose at least one role family." (jobCriteria.families.errorNone)
-    And the message is linked to the "Role families" field for assistive technology
+    # B1 copy (05a2881): was And the message is linked to the "Role families" field for assistive technology
+    And the message is linked to the "Families on your board" field for assistive technology
     And no save request is sent
     And the stored target Role families are still the defaults
 
@@ -144,14 +175,16 @@ Feature: Role families and Seniority in Settings > Job criteria
     Given the Role families field shows "Choose at least one role family." (jobCriteria.families.errorNone)
     When the Candidate checks "Fullstack"
     And saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored target Role families are exactly "fullstack"
 
   @validation @AC-1.5
   Scenario: A refused empty selection keeps the other unsaved input
     Given the stored minimum core Match is 70
     When the Candidate sets "Minimum core Match" to "85"
-    And unchecks every family under "Role families"
+    # B1 copy (05a2881): was And unchecks every family under "Role families"
+    And unchecks every family under "Families on your board"
     And saves the Job criteria section
     Then "Minimum core Match" still shows the unsaved value 85
     And the stored minimum core Match is still 70
@@ -252,11 +285,13 @@ Feature: Role families and Seniority in Settings > Job criteria
     Given the stored target Role families are the defaults
     And the server will fail the next Job criteria save with status 500
     When the Candidate checks "Data and ML"
-    And selects "Show all levels" under "Seniority"
+    # B1 copy (05a2881): was And selects "Show all levels" under "Seniority"
+    And selects "Show all levels" under "Entry-level roles on your board"
     And saves the Job criteria section
     Then the Job criteria section shows "Couldn't save your job criteria. Nothing changed. Try again."
     And "Data and ML" is still checked
-    And "Seniority" still shows "Show all levels" selected
+    # B1 copy (05a2881): was And "Seniority" still shows "Show all levels" selected
+    And "Entry-level roles on your board" still shows "Show all levels" selected
     And the stored target Role families are still the defaults
 
   # ── Duplicate / idempotency ─────────────────────────────────
@@ -265,7 +300,8 @@ Feature: Role families and Seniority in Settings > Job criteria
   Scenario: Saving the same families and floor twice gives the same result
     Given the Candidate checked "Data and ML" and saved the Job criteria section
     When the Candidate saves the Job criteria section again without changes
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored target Role families are the defaults plus "data_ml"
     And no posting's status, skip reason or Match evidence changes
 
@@ -325,10 +361,13 @@ Feature: Role families and Seniority in Settings > Job criteria
   @happy @AC-1.5 @AC-2.1
   Scenario: The Role families checkboxes and Seniority options are labelled and keyboard operable
     When the Candidate opens the Job criteria section in Settings using only the keyboard
-    Then the Candidate can reach and toggle each "Role families" checkbox with Tab and Space
-    And can choose each "Seniority" option with the keyboard
+    # B1 copy (05a2881): was Then the Candidate can reach and toggle each "Role families" checkbox with Tab and Space
+    Then the Candidate can reach and toggle each "Families on your board" checkbox with Tab and Space
+    # B1 copy (05a2881): was And can choose each "Seniority" option with the keyboard
+    And can choose each "Entry-level roles on your board" option with the keyboard
     And each control has an accessible name equal to its visible label
-    And the checkboxes are grouped under the accessible name "Role families"
+    # B1 copy (05a2881): was And the checkboxes are grouped under the accessible name "Role families"
+    And the checkboxes are grouped under the accessible name "Families on your board"
 
   # ── Concurrent / race (EPIC-0004 AC 1.4) ────────────────────
 

@@ -123,6 +123,19 @@ export class SubmissionController {
     return this.service.declineSameCompany(uuid(id), parseRequest(reasonRequestSchema, body).reason)
   }
 
+  /**
+   * v1.24.0 (AA-5): not behind ConvertedFeatureGuard, so another Candidate's id
+   * is 404 before anything else (R-4702). It only leaves the queue and starts nothing.
+   * The body is absent or exactly `{}`.
+   */
+  @Post("applications/:id/remove-from-queue")
+  @HttpCode(200)
+  @Header("cache-control", "no-store")
+  removeFromQueue(@Param("id") id: string, @Body() body: unknown): Promise<Submission> {
+    if (body !== undefined && body !== null) parseRequest(z.object({}).strict(), body)
+    return this.service.removeFromQueue(uuid(id))
+  }
+
   @Get("existing-applications")
   @Header("cache-control", "no-store")
   existingApplications(): Promise<ExistingApplicationsResponse> {

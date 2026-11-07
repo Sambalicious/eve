@@ -1,3 +1,5 @@
+# B1 map (2026-10-28): one @slice-B1 scenario added for the shared-versus-Candidate spend entry split
+#   (architecture.r4.md slice plan row B, r3 text).
 # Revision r6 (2026-10-23): prd.r6.md R6-AC1, R6-AC8 supersede prd.r4 AC 5.20's shared 70% threshold. The
 #   minimum core Match is a per-Candidate Job Preferences field (slice B2); until B2 it is the per-Candidate
 #   Job criteria record (r5). The two "shared setting" scenarios are replaced; changed scenarios are tagged @r6.
@@ -56,6 +58,13 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     When posting fact extraction runs
     Then the extracted facts record arrangement "remote", the quote "Remote, EMEA", employer business "payment infrastructure for African businesses" and employment type "employer of record"
     And the extracted facts carry no Candidate ID and no rule result
+
+  @happy @ac-5.21 @slice-B1
+  Scenario: Shared extraction reserves one shared spend entry and Match reserves one entry for the Candidate
+    Given the new Job Posting "Senior Backend Engineer" at "Paystack" is relevant to Ada
+    When posting facts are extracted and the posting is Matched for Ada
+    Then exactly one spend entry is reserved for the extraction, and it carries no Candidate ID
+    And exactly one spend entry is reserved for the Match, and it carries Ada's Candidate ID
 
   @happy @ac-5.22
   Scenario: One posting gets opposite verdicts for two Candidates with opposite preferences
@@ -654,6 +663,35 @@ Feature: Eligibility, Match and ranking under each Candidate's Job Preferences
     Given the slice A0 work-question regression set and Ada's recorded answers
     When every label is classified for Ada by the converted classifier
     Then every answer equals the recorded answer
+
+  @happy @ac-5.18 @slice-B1
+  Scenario: The Operator's work answers come from her Job Preferences, not the old free-text setting
+    Given Ada's Job Preferences hold home country "Nigeria", work authorization "Nigeria, United Kingdom" and sponsorship need "yes"
+    And Ada's stored free-text work authorization is still "none outside Nigeria"
+    And Ada's Application form for a role in "Germany" asks "Are you authorized to work in the United Kingdom?" as a Greenhouse schema question
+    When the form is filled for Ada
+    Then the answer to "Are you authorized to work in the United Kingdom?" is "Yes"
+    And the free-text work authorization is not read
+
+  @happy @ac-5.18 @slice-B1
+  Scenario Outline: The Operator's sponsorship answer follows the role's location and her Job Preferences
+    Given Ada's Job Preferences hold home country "Nigeria", work authorization "Nigeria" and sponsorship need "yes"
+    And Ada's Application form for a role in "<destination>" asks "Will you now or in the future require visa sponsorship?" as a Greenhouse schema question
+    When the form is filled for Ada
+    Then the answer given is "<answer>"
+
+    Examples:
+      | destination | answer |
+      | Germany     | Yes    |
+      | Nigeria     | No     |
+
+  @sad @ac-5.19 @slice-B1
+  Scenario: A label naming a country Ada added to her work authorization plus another place still blocks
+    Given Ada's Job Preferences hold home country "Nigeria" and work authorization "Nigeria, United Kingdom"
+    And Ada's Application form asks "Are you authorized to work in the United Kingdom and Ireland?" as a Greenhouse schema question
+    When the form is filled for Ada
+    Then the Application becomes a Blocked Application for manual completion
+    And no answer is entered for that question
 
   @concurrent @ac-5.18 @ac-6.3 @slice-E @r2
   Scenario: Forms filled for two Candidates at once use each Candidate's own countries

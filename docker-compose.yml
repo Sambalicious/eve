@@ -82,6 +82,7 @@ services:
       # Read from the environment only; never stored in the database or shown in the dashboard.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+      ANTHROPIC_DOCUMENTS_MODEL: ${ANTHROPIC_DOCUMENTS_MODEL:-claude-sonnet-5-5}
       MASTRA_TELEMETRY_DISABLED: "1"
       # EPIC-0002 A2: per-Candidate files, <root>/<candidate_id>/{resumes,documents,exports}.
       # RESUME_STORAGE_DIR and DOCUMENT_STORAGE_DIR are retired: the api refuses to start if either is set.
@@ -129,6 +130,7 @@ services:
       # Empty key: evaluations fail as not_configured with no spend.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+      ANTHROPIC_DOCUMENTS_MODEL: ${ANTHROPIC_DOCUMENTS_MODEL:-claude-sonnet-5-5}
       # ADR 0008: off unless exactly "1".
       SUBMISSION_BROWSER_ENABLED: ${SUBMISSION_BROWSER_ENABLED:-0}
       # SEC-515 repair wave 3: off unless exactly "1"; leftover required fields then block as Missing Approved Answer.

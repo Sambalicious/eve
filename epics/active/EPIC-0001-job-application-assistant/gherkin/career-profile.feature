@@ -172,13 +172,22 @@ Feature: Career Profile and Approved Answers setup
     Then the preferred pay is stored as "USD 5,000 per month net"
     And the gross-salary Approved Answer policy is still "USD 48,000 per year"
 
-  @happy @ac-1.5
+  # SUPERSEDED from EPIC-0002 slice B1 (architecture.r4.md "Work-authorization and sponsorship answers under Job
+  #   Preferences"; design-spec.r6.md "B1 interim Settings" decision 3): the free-text setting is no longer shown or
+  #   read. Work authorization is the home country plus the countries in Job Preferences. Replaced by EPIC-0002
+  #   gherkin/settings-b1.feature "Settings has no Location and work authorization section" and
+  #   eligibility-under-job-preferences.feature "The Operator's work answers come from her Job Preferences, not the
+  #   old free-text setting". Kept unedited as the pre-B1 record.
+  @happy @ac-1.5 @superseded-by-B1
   Scenario: Work authorization defaults to none outside Nigeria
     Given the Candidate has not changed the work authorization setting
     When the Candidate opens the settings
     Then the work authorization is "none outside Nigeria"
 
-  @happy @ac-1.5
+  # SUPERSEDED from EPIC-0002 slice B1, as the scenario above: the Candidate changes work authorization in Job
+  #   Preferences (EPIC-0002 job-preferences.feature, home country and work authorization scenarios). Replaced by
+  #   EPIC-0002 gherkin/settings-b1.feature "Settings has no Location and work authorization section". Kept unedited.
+  @happy @ac-1.5 @superseded-by-B1
   Scenario: The Candidate changes the work authorization setting
     Given the work authorization is "none outside Nigeria"
     When the Candidate changes the work authorization to "Nigeria and Canada"
@@ -568,6 +577,8 @@ Feature: Career Profile and Approved Answers setup
     Given no Approved Answers exist
     When the Candidate opens the Approved Answers list
     Then the Approved Answers list shows "No Approved Answers yet"
+    # From EPIC-0002 slice B1 the step below no longer holds (the free-text setting is gone; see the
+    #   @superseded-by-B1 scenarios above). The rest of this scenario holds.
     And the work authorization is "none outside Nigeria"
 
   # ── Permission ──────────────────────────────────────────────

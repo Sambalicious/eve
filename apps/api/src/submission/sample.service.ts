@@ -10,6 +10,7 @@ import {
 } from "@eve/contracts"
 
 import { summaryOf } from "../documents/documents.service.js"
+import { overridesFor } from "../documents/override-reader.js"
 import { readGraceEnd } from "../records/retention-view.js"
 import type { StoredRule } from "../db/schema.js"
 import { rankApplications } from "./rank-applications.js"
@@ -50,7 +51,7 @@ export class SampleService {
       const rows = await this.samples.candidates(trx, await this.samples.visibilityContext(trx, this.clock.now()))
       const byId = new Map(rows.map((row) => [row.id, row]))
       // Slice 8d (RF-28): the Ranked tab order, tie broken on the posting id.
-      const order = rankApplications(rows)
+      const order = rankApplications(rows, await this.samples.tierMap(trx))
       const companies = new Set<string>()
       const picked: string[] = []
       for (const id of order) {
@@ -72,11 +73,11 @@ export class SampleService {
   async list(state: SampleStateValue): Promise<SamplesResponse> {
     const rows = await this.samples.listByState(state)
     const now = this.clock.now()
-    const graceEnd = await this.submissions.run((tx, candidateId) => readGraceEnd(tx, candidateId, now))
+    const { graceEnd, overrides } = await this.submissions.run(async (tx, candidateId) => ({ graceEnd: await readGraceEnd(tx, candidateId, now), overrides: await overridesFor(tx, candidateId, rows, now) }))
     return {
       rows: rows.map((row) => ({
-        application: summaryOf(row, graceEnd),
-        submission: submissionOf(row),
+        application: summaryOf(row, graceEnd, overrides.get(row.id) ?? null),
+        submission: submissionOf(row, overrides.get(row.id) ?? null),
         applicationSystem: row.application_system,
         match: row.covered_count === null || row.total_count === null ? null : { coveredCount: row.covered_count, totalCount: row.total_count },
         unverifiedLabels: unverified(row.rules),
@@ -99,7 +100,7 @@ export class SampleService {
     if (!(await this.samples.applicationExists(applicationId))) throw new ApiException("not_found")
     const read = await this.samples.findFormRead(applicationId)
     if (!read) return { available: false, readAt: null, answers: [] }
-    const sources = await this.submissions.loadAnswerSources()
+    const sources = await this.submissions.loadAnswerSources(applicationId)
     return { available: true, readAt: read.read_at.toISOString(), answers: previewAnswers(read.controls, sources) }
   }
 }

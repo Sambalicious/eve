@@ -21,6 +21,14 @@
 # Normalisation for duplicates is AC 3.5; the matching consequences live in criteria-decision.feature.
 # Re-decision of postings after a save lives in re-decision-on-save.feature.
 
+# B1 copy (EPIC-0002 slice B1, copy-deck.r6.md "B1 interim", Copywriter 05a2881; design-spec.r6.md "B1 interim Settings",
+#   Designer 498caad). In steps below, the Job criteria strings read as B1 renames them; each changed step carries a
+#   "was" note. Legend "Role families" is "Families on your board" (settings.jc.b1.families.legend); legend "Seniority"
+#   is "Entry-level roles on your board" (settings.jc.b1.seniority.legend); button "Save changes" is "Save job criteria"
+#   (settings.jc.b1.save); toast "Saved." is "Job criteria saved." (settings.jc.b1.saved). Behaviour is unchanged.
+#   B2 removes the Job criteria section (EPIC-0002 design-spec.r6.md F23); these scenarios are then superseded again.
+#   Scenarios B1 contradicts in behaviour carry @superseded-by-B1 and are not renamed.
+
 Feature: Job criteria section in Settings
   As the Candidate
   I want to set my minimum core Match and the frameworks and technologies I work with in Settings
@@ -31,17 +39,23 @@ Feature: Job criteria section in Settings
 
   # ── Happy path ──────────────────────────────────────────────
 
-  @happy @ac-1.1
+  # SUPERSEDED from EPIC-0002 slice B1 (design-spec.r6.md "B1 interim Settings" decision 1): Settings has no
+  #   "Location and work authorization" section; the order is Job preferences, Job criteria, Contact details,
+  #   Monthly cost. Replaced by EPIC-0002 gherkin/settings-b1.feature "Settings shows Job preferences, Job criteria,
+  #   Contact details and Monthly cost in that order". Kept unedited as the pre-B1 record.
+  @happy @ac-1.1 @superseded-by-B1
   Scenario: Settings shows the Job criteria section between Work authorization and Contact
     When the Candidate opens Settings
     Then the section "Job criteria" is shown after the section "Work authorization"
     And the section "Job criteria" is shown before the section "Contact"
 
   @happy @ac-1.1
-  Scenario: The Job criteria section holds three fields and one "Save changes" action
+  # B1 copy (05a2881): was Scenario: The Job criteria section holds three fields and one "Save changes" action
+  Scenario: The Job criteria section holds three fields and one "Save job criteria" action
     When the Candidate opens the Job criteria section in Settings
     Then the section holds the fields "Minimum core Match", "Frameworks" and "Technologies"
-    And the section has exactly one "Save changes" action
+    # B1 copy (05a2881): was And the section has exactly one "Save changes" action
+    And the section has exactly one "Save job criteria" action
 
   @happy @ac-1.1 @ac-1.2
   Scenario: The Candidate saves new Job criteria
@@ -50,7 +64,8 @@ Feature: Job criteria section in Settings
     And adds "React" and "Next.js" to "Frameworks"
     And adds "TypeScript" to "Technologies"
     And saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And after reloading Settings the section shows minimum core Match 80, frameworks "React" and "Next.js", and technology "TypeScript"
 
   @happy @ac-1.1
@@ -58,7 +73,8 @@ Feature: Job criteria section in Settings
     Given the stored contact name is "Ada Obi"
     And the Candidate has typed "Ada O. Obi" into the Contact name field without saving
     When the Candidate sets "Minimum core Match" to "75" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the Contact name field still shows the unsaved text "Ada O. Obi"
     And the stored contact name is still "Ada Obi"
 
@@ -88,7 +104,8 @@ Feature: Job criteria section in Settings
   Scenario: The Candidate removes an entry from a list and saves
     Given the stored frameworks are "React" and "Vue"
     When the Candidate removes "Vue" from "Frameworks" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored frameworks are "React"
 
   # ── Sad path ────────────────────────────────────────────────
@@ -287,7 +304,8 @@ Feature: Job criteria section in Settings
   @boundary @ac-2.1
   Scenario Outline: The minimum core Match accepts whole numbers at and inside the range
     When the Candidate enters "<input>" in "Minimum core Match" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored minimum core Match is <stored>
 
     Examples:
@@ -302,7 +320,8 @@ Feature: Job criteria section in Settings
   Scenario Outline: The minimum core Match field trims surrounding whitespace before validating
     Given the stored minimum core Match is 70
     When the Candidate enters <quoted input> in "Minimum core Match" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored minimum core Match is <stored>
 
     Examples:
@@ -330,7 +349,8 @@ Feature: Job criteria section in Settings
   @boundary @ac-3.1
   Scenario Outline: Entries using every allowed character class are accepted
     When the Candidate adds "<entry>" to "<list>" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored <list> include "<entry>"
 
     Examples:
@@ -358,14 +378,16 @@ Feature: Job criteria section in Settings
   @boundary @ac-3.1
   Scenario: An entry is measured after trimming
     When the Candidate adds "   Amazon Web Services Elastic Beanstalk v2   " to "Technologies" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored technologies include "Amazon Web Services Elastic Beanstalk v2"
 
   @boundary @ac-3.1
   Scenario Outline: A list holds up to 20 entries
     Given "<list>" holds 19 entries
     When the Candidate adds a 20th entry "Elixir" to "<list>" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored <list> hold 20 entries
 
     Examples:
@@ -390,7 +412,8 @@ Feature: Job criteria section in Settings
     Given "Frameworks" holds 20 entries
     And "Technologies" holds 19 entries
     When the Candidate adds "Elixir" to "Technologies" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored frameworks hold 20 entries and the stored technologies hold 20 entries
 
   # ── Duplicate / idempotency ─────────────────────────────────
@@ -430,7 +453,8 @@ Feature: Job criteria section in Settings
   Scenario Outline: Names that only look alike are not duplicates
     Given "<existing list>" holds "<existing>"
     When the Candidate adds "<new>" to "<new list>" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored <new list> include "<new>"
 
     Examples:
@@ -484,7 +508,8 @@ Feature: Job criteria section in Settings
     And the Job Posting "Frontend Tech Lead at Globex" is ranked
     When the Candidate saves the Job criteria section without changing any field
     And saves the Job criteria section again
-    Then the toast "Saved." is shown after each save
+    # B1 copy (05a2881): was Then the toast "Saved." is shown after each save
+    Then the toast "Job criteria saved." is shown after each save
     And the stored Job criteria are still minimum core Match 75, framework "React" and no technologies
     And "Frontend Tech Lead at Globex" is still ranked
 
@@ -494,7 +519,8 @@ Feature: Job criteria section in Settings
   Scenario: Both lists can be saved empty
     Given the stored frameworks are "React" and the stored technologies are "TypeScript"
     When the Candidate removes every entry from "Frameworks" and "Technologies" and saves the Job criteria section
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored frameworks and technologies are both empty
 
   # ── Permission ──────────────────────────────────────────────
@@ -548,7 +574,8 @@ Feature: Job criteria section in Settings
   @happy @ac-1.5
   Scenario: Every Job criteria field is labelled and keyboard operable
     When the Candidate moves through the Job criteria section with the keyboard only
-    Then "Minimum core Match", "Frameworks", "Technologies" and "Save changes" each receive focus in that order
+    # B1 copy (05a2881): was Then "Minimum core Match", "Frameworks", "Technologies" and "Save changes" each receive focus in that order
+    Then "Minimum core Match", "Frameworks", "Technologies" and "Save job criteria" each receive focus in that order
     And each field has an accessible name equal to its visible label
     And the Candidate can add an entry to each list and save using only the keyboard
 
@@ -579,7 +606,8 @@ Feature: Job criteria section in Settings
     And the Candidate opened the Job criteria section in tab A and in tab B while it showed 70
     When the Candidate saves minimum core Match 80 in tab A
     And then saves minimum core Match 60 in tab B
-    Then both saves show the toast "Saved."
+    # B1 copy (05a2881): was Then both saves show the toast "Saved."
+    Then both saves show the toast "Job criteria saved."
     And neither save is refused as a conflict
     And the stored minimum core Match is 60
 

@@ -4,11 +4,11 @@ import { verifyExtraction } from "./posting-extraction.js"
 import {
   type EligibilityDecision,
   type EligibilityOutcome,
+  type EligibilityPreferences,
   type StructuredFields,
   decideEligibility,
   evaluateEligibility,
 } from "./rules/eligibility.js"
-import type { HoursSettings } from "./rules/hours.js"
 import { type CriteriaDecision, type DecisionCriteria, type MatchVerdict, decideJobCriteria, matchVerdict } from "./rules/job-criteria.js"
 import { type MatchOutcome, evaluateMatch } from "./rules/match.js"
 import { type RoleFamily, classifyRoleFamily } from "./rules/ranking.js"
@@ -20,7 +20,8 @@ export type AssessmentInput = Readonly<{
   structured: StructuredFields
   extraction: PostingExtraction
   approvedFactIds: ReadonlySet<string>
-  hours: HoursSettings
+  /** EPIC-0002 B1: the evaluated Candidate's Job Preferences the Eligibility rules read. */
+  preferences: EligibilityPreferences
   rates: FxTable
   evaluatedOn: Date
 }>
@@ -39,6 +40,8 @@ export type PostingAssessment = Readonly<{
   match: MatchOutcome
   roleFamily: RoleFamily
   technologies: VerifiedTechnology[] | null
+  /** ATS key skills, verified like technologies. Null: none in the model's answer. */
+  keySkills: VerifiedTechnology[] | null
   droppedQuoteCount: number
   droppedTechnologyCount: number
   /** SEC-009 part 2: how many of `droppedTechnologyCount` the per-call comparison budget dropped. */
@@ -69,11 +72,13 @@ export type PostingVerdict = Readonly<{
 export function assessPosting(input: AssessmentInput): PostingAssessment {
   const verified = verifyExtraction(input.extraction, input.postingText)
   const technologies = verifyTechnologies(input.extraction.technologies, input.postingText)
+  const keySkills = verifyTechnologies(input.extraction.keySkills, input.postingText)
   const eligibility = evaluateEligibility({
+    title: input.title,
     postingText: input.postingText,
     facts: verified.facts,
     structured: input.structured,
-    settings: input.hours,
+    preferences: input.preferences,
     rates: input.rates,
     evaluatedOn: input.evaluatedOn,
   })
@@ -86,6 +91,7 @@ export function assessPosting(input: AssessmentInput): PostingAssessment {
     match,
     roleFamily,
     technologies: technologies.technologies,
+    keySkills: keySkills.technologies,
     droppedQuoteCount: verified.droppedQuoteCount,
     droppedTechnologyCount: technologies.droppedCount,
     budgetDroppedTechnologyCount: technologies.budgetDroppedCount ?? 0,

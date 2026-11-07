@@ -24,6 +24,17 @@ export interface DocumentFiles {
   /** Same-origin `/v1/...` paths. */
   readonly pdfUrl: string
   readonly docxUrl: string
+  /** ATS match against the posting's keywords; resumes written since ATS scoring only, else null. */
+  readonly ats: AtsMatch | null
+}
+
+/** A resume's ATS match: score 0 to 100, requirements met out of `total`, and the keyword lists. */
+export interface AtsMatch {
+  readonly score: number
+  readonly total: number
+  readonly matched: readonly string[]
+  readonly missing: readonly string[]
+  readonly gaps: readonly string[]
 }
 
 export interface TailoredDocument extends DocumentFiles {
@@ -31,13 +42,30 @@ export interface TailoredDocument extends DocumentFiles {
   readonly previewText: readonly string[]
 }
 
+/** v1.24.0 (AA-4.3 r1): the Candidate override on an Application. Stored fields are null for a legacy override. */
+export interface ApplicationOverride {
+  readonly createdAt: string
+  readonly status: "skipped" | "excluded" | null
+  readonly skipReason: string | null
+  readonly skipDetail: string | null
+  readonly violatedRules: readonly string[] | null
+  readonly applies: boolean
+  readonly notAppliesReason: "hidden" | "legacy_no_decision" | "decision_changed" | null
+}
+
 export interface Application {
   readonly id: string
   readonly jobPostingId: string
   readonly company: string | null
   readonly roleTitle: string | null
+  /** v1.27.0: synthetic `pasted:<posting id>` when `pastedDescription`; never shown then. */
   readonly requisitionId: string
-  readonly applicationUrl: string
+  /** v1.27.0: null for a description-only paste (no link). */
+  readonly applicationUrl: string | null
+  /** v1.27.0 (PD-4.4): made from a pasted description (C-PD-51; never Override). */
+  readonly pastedDescription: boolean
+  /** v1.27.0 (PD-4.1): never queued, sampled or submitted; no queue or sample actions. */
+  readonly manualOnly: boolean
   readonly state: ApplicationState
   readonly careerProfileVersion: number | null
   readonly blocked: { readonly document: DocumentKind; readonly claim: string | null } | null
@@ -54,10 +82,16 @@ export interface Application {
    * api did not send it ("unknown", not "deleted").
    */
   readonly expiresOn: string | null | undefined
+  /** v1.24.0: null when no override is recorded or the details are deleted. */
+  readonly override: ApplicationOverride | null
 }
 
 export interface ApplicationDetail extends Application {
   readonly documents: readonly TailoredDocument[]
+  /** v1.24.0 (AA-4.5): the posting's current status and visibility; null when not held or details deleted. */
+  readonly posting: { readonly status: string; readonly hidden: boolean } | null
+  /** v1.24.0 (B3a): the latest drop from the automatic queue, for C-AA-40 / C-AA-41. */
+  readonly latestDrop: { readonly at: string; readonly reason: "closed" | "not_submittable" } | null
 }
 
 export interface DocumentsListRow {
@@ -65,6 +99,8 @@ export interface DocumentsListRow {
   readonly company: string | null
   readonly roleTitle: string | null
   readonly requisitionId: string
+  /** v1.27.0 (B4): C-PD-51 in the badge slot; the requisition cell renders empty. */
+  readonly pastedDescription: boolean
   readonly coverLetterStatus: CoverLetterStatus
   readonly resume: DocumentFiles | null
   readonly coverLetter: DocumentFiles | null

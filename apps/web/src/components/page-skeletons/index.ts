@@ -8,6 +8,7 @@ export {
   AiProviderSkeleton,
   AnswersSkeleton,
   ApplicationsListSkeleton,
+  ExistingApplicationsSkeleton,
   JobSourcesSkeleton,
   PrivacySkeleton,
   ProfileSkeleton,

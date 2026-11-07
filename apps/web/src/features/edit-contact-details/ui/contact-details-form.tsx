@@ -19,7 +19,7 @@ import { useSaveContactDetails } from "../model/use-save-contact-details"
 
 /**
  * Settings, "Contact details" (`#contact`, C-SET-3 to C-SET-6): the name
- * generation needs and up to 4 contact lines, each its own input with "Add
+ * generation needs and up to 6 contact lines, each its own input with "Add
  * line" and "Remove line {k}". No `maxLength`: a pasted value would be cut
  * silently, so the limit is explained instead (C-VAL-SET-4).
  */

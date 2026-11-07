@@ -1,4 +1,9 @@
+import { preferencesValuesSchema } from "@eve/contracts"
+
+import { ownerValues } from "../../../db/migrations/0018-owner-preferences.js"
+import { rewriteOwnerValues } from "../../../db/migrations/0027-preferences-version.js"
 import { FX_RATES } from "../../fx-rates.js"
+import { eligibilityPreferencesOf } from "../eligibility.js"
 import { preFilter } from "../../pre-filters.js"
 import { type AssessmentInput, assessPosting, finishVerdict, type PostingAssessment, type PostingVerdict } from "../../posting-verdict.js"
 import type { DecisionCriteria } from "../job-criteria.js"
@@ -18,6 +23,18 @@ export const OWNER_EVALUATION = Object.freeze({
   hours: Object.freeze({ hoursCutoff: "23:00", hoursTimeZone: "Africa/Lagos" }),
   evaluatedOn: "2026-10-20T09:00:00.000Z",
 })
+
+/**
+ * EPIC-0002 B1: the Eligibility rules read the Operator's Job Preferences. The
+ * snapshot runs on the value migrations 0018 and 0027 actually store for the
+ * Operator, from these same hours (23:00 Africa/Lagos), so it proves the
+ * migrated record reproduces the built rules byte for byte.
+ */
+export const OWNER_PREFERENCES = eligibilityPreferencesOf(
+  preferencesValuesSchema.parse(
+    rewriteOwnerValues(ownerValues(OWNER_EVALUATION.hours.hoursTimeZone, OWNER_EVALUATION.hours.hoursCutoff, { amount: "5000.00", currency: "USD" }) as unknown as Record<string, unknown>)
+  )
+)
 
 /** The owner's migrated Job criteria (EPIC-0004 0012): 70 percent, no frameworks or technologies, so step 5 is off. */
 export const OWNER_CRITERIA = decisionCriteria({ minCoreMatchPercent: Math.round(OWNER_EVALUATION.matchThreshold * 100), frameworks: [], technologies: [] })
@@ -63,7 +80,7 @@ export function verdictsUnder(postings: readonly GoldenPosting[], criteria: Deci
       structured: posting.structured,
       extraction: posting.extraction,
       approvedFactIds: facts,
-      hours: OWNER_EVALUATION.hours,
+      preferences: OWNER_PREFERENCES,
       rates: FX_RATES,
       evaluatedOn,
     }, criteria)

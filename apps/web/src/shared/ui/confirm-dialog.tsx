@@ -19,6 +19,8 @@ interface ConfirmDialogProps {
   /** Empty for a confirmation whose title says everything. */
   body: string
   confirmLabel: string
+  /** The cancel button's label; "Cancel" unless the copy names another (C-CONFIRM-E2-1 "Stay"). */
+  cancelLabel?: string
   /** Shown on the confirm button while `isPending`, for example "Approving…". */
   pendingLabel: string
   isPending: boolean
@@ -36,6 +38,15 @@ interface ConfirmDialogProps {
    */
   keepFocusWhilePending?: boolean
   confirmRef?: React.Ref<HTMLButtonElement>
+  /**
+   * A structured body between the header and the footer (apply-anyway design B2),
+   * for content a plain `body` string can't hold. It is the dialog's description
+   * (`aria-describedby`), so use it instead of `body`, not with it. It scrolls
+   * inside the dialog while the footer stays visible.
+   */
+  children?: React.ReactNode
+  /** 28rem from sm instead of 24rem, for a structured body (design B2). */
+  wide?: boolean
 }
 
 /**
@@ -49,6 +60,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel = "Cancel",
   pendingLabel,
   isPending,
   destructive = false,
@@ -57,17 +69,28 @@ export function ConfirmDialog({
   alert,
   keepFocusWhilePending = false,
   confirmRef,
+  children,
+  wide = false,
 }: ConfirmDialogProps) {
   const cancelRef = React.useRef<HTMLButtonElement>(null)
   const nativeDisabled = isPending && !keepFocusWhilePending
   const ariaDisabled = isPending && keepFocusWhilePending ? true : undefined
   return (
     <AlertDialog open={open} onOpenChange={(next) => !isPending && onOpenChange(next)}>
-      <AlertDialogContent initialFocus={cancelRef} finalFocus={finalFocus}>
+      <AlertDialogContent
+        initialFocus={cancelRef}
+        finalFocus={finalFocus}
+        className={wide ? "data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-md" : undefined}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          {body && <AlertDialogDescription>{body}</AlertDialogDescription>}
+          {body && !children && <AlertDialogDescription>{body}</AlertDialogDescription>}
         </AlertDialogHeader>
+        {children && (
+          <AlertDialogDescription render={<div />} className="-mx-1 flex max-h-[50dvh] flex-col gap-3 overflow-y-auto px-1 text-left text-foreground">
+            {children}
+          </AlertDialogDescription>
+        )}
         {alert}
         <AlertDialogFooter>
           <AlertDialogCancel
@@ -78,7 +101,7 @@ export function ConfirmDialog({
               if (isPending) event.preventBaseUIHandler()
             }}
           >
-            Cancel
+            {cancelLabel}
           </AlertDialogCancel>
           <AlertDialogAction
             ref={confirmRef}

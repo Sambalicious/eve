@@ -3,6 +3,7 @@ import type { RawBuilder } from "kysely"
 
 import { sql } from "../db/sql.js"
 import type { CandidateTx } from "../db/tenant-database.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
 
 /**
  * EPIC-0006 (architecture.r1 "Visibility module"): the one definition of a
@@ -22,6 +23,10 @@ import type { CandidateTx } from "../db/tenant-database.js"
  * Every input is a shared `job_posting` fact except the Candidate's targets and
  * floor (their `job_criteria` row, read in the same transaction) and the WAT
  * date of the request.
+ *
+ * EPIC-0010 (OQ-5, PD-2.5): a `pasted_description` posting is never hidden. Both
+ * forms exempt it, so every caller (lists, rank, the evaluator gate, the create,
+ * samples, notifications) inherits the exemption.
  */
 export type VisibilityContext = Readonly<{
   targets: readonly RoleFamilyValue[]
@@ -39,6 +44,8 @@ export type VisibilityFacts = Readonly<{
   roleFamily: string | null
   seniorityMarker: string | null
   postedAt: Date | null
+  /** EPIC-0010: `job_posting.origin = 'pasted_description'`; such a posting is never hidden. */
+  pastedDescription: boolean
 }>
 
 export type CriteriaVisibility = Readonly<{ targetRoleFamilies: readonly string[]; seniorityFloor: SeniorityFloor }>
@@ -82,13 +89,18 @@ export function buildVisibilityContext(criteria: CriteriaVisibility, now: Date):
  */
 export async function visibilityContext(tx: CandidateTx, candidateId: string, now: Date, lock?: "share"): Promise<VisibilityContext> {
   let query = tx.selectFrom("job_criteria").select(["target_role_families", "seniority_floor"]).where("candidate_id", "=", candidateId)
-  if (lock === "share") query = query.forShare()
+  // EPIC-0002 B1 lock order: a share lock on job_criteria comes after the Job Preferences row FOR SHARE.
+  if (lock === "share") {
+    await sharePreferences(tx, candidateId)
+    query = query.forShare()
+  }
   const row = await query.executeTakeFirstOrThrow()
   return buildVisibilityContext({ targetRoleFamilies: row.target_role_families, seniorityFloor: row.seniority_floor }, now)
 }
 
 /** TypeScript twin of `hiddenReasonSql`. */
 export function hiddenReason(facts: VisibilityFacts, ctx: VisibilityContext): HiddenReason | null {
+  if (facts.pastedDescription) return null
   if (facts.titled) {
     const onTarget = facts.prefilterSkip === null && facts.roleFamily !== null && (ctx.targets as readonly string[]).includes(facts.roleFamily)
     if (!onTarget) return "off_target"
@@ -104,11 +116,12 @@ const column = (alias: string, name: string) => sql.ref(`${alias}.${name}`)
 function reasonConditions(alias: string, ctx: VisibilityContext): Record<HiddenReason, RawBuilder<boolean>> {
   const titled = sql`${column(alias, "title_folded")} is not null`
   const targets = sql`${[...ctx.targets]}::text[]`
+  const shared = sql`${column(alias, "origin")} <> 'pasted_description'`
   return {
-    off_target: sql<boolean>`(${titled} and (${column(alias, "prefilter_skip")} is not null or ${column(alias, "role_family")} is null or not (${column(alias, "role_family")} = any(${targets}))))`,
-    below_seniority_floor: sql<boolean>`(${titled} and ${ctx.hideEntryLevel}::boolean and ${column(alias, "seniority_marker")} is not distinct from 'entry')`,
-    undated: sql<boolean>`(${column(alias, "posted_at")} is null)`,
-    older_than_60_days: sql<boolean>`(${column(alias, "posted_at")} < ${ctx.cutoff}::timestamptz)`,
+    off_target: sql<boolean>`(${shared} and ${titled} and (${column(alias, "prefilter_skip")} is not null or ${column(alias, "role_family")} is null or not (${column(alias, "role_family")} = any(${targets}))))`,
+    below_seniority_floor: sql<boolean>`(${shared} and ${titled} and ${ctx.hideEntryLevel}::boolean and ${column(alias, "seniority_marker")} is not distinct from 'entry')`,
+    undated: sql<boolean>`(${shared} and ${column(alias, "posted_at")} is null)`,
+    older_than_60_days: sql<boolean>`(${shared} and ${column(alias, "posted_at")} < ${ctx.cutoff}::timestamptz)`,
   }
 }
 

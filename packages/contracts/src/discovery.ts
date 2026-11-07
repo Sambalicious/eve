@@ -9,6 +9,7 @@ export const JOB_POSTINGS_PATH = "/v1/job-postings"
 export const JOB_POSTING_LINKS_PATH = "/v1/job-postings/links"
 /** v1.18.0 (EPIC-0006): re-queue the session Candidate's visible failed and not-checked postings. */
 export const JOB_POSTINGS_CHECK_AGAIN_PATH = "/v1/job-postings/check-again"
+/** `GET` only from v1.25.0 (EPIC-0002 B1): the `PUT` is removed; its fields live in `PUT /v1/me/preferences`. */
 export const ELIGIBILITY_SETTINGS_PATH = "/v1/eligibility-settings"
 
 export const applicationSystemSchema = z.enum(["greenhouse", "lever", "ashby"])
@@ -75,7 +76,8 @@ export const setJobSourceEnabledRequestSchema = z.object({ enabled: z.boolean() 
 export type SetJobSourceEnabledRequest = z.infer<typeof setJobSourceEnabledRequestSchema>
 
 export const ruleResultSchema = z.enum(["met", "unverified", "violated", "not_applicable"])
-export const ruleNameSchema = z.enum(["location", "sponsorship", "pay", "hours", "industry"])
+/** v1.25.0 (EPIC-0002 B1, D44): `seniority` and `employment_type` follow `industry`. Results stored before B1 have the first five only. */
+export const ruleNameSchema = z.enum(["location", "sponsorship", "pay", "hours", "industry", "seniority", "employment_type"])
 export type RuleNameValue = z.infer<typeof ruleNameSchema>
 
 export const jobPostingStatusSchema = z.enum([
@@ -105,6 +107,10 @@ export const skipReasonSchema = z.enum([
   "no_core_responsibilities",
   /** v1.13.0 (EPIC-0004 AC 5.1 step 5): the technology criterion is on and the posting mentions no listed entry. */
   "technology_mismatch",
+  /** v1.25.0 (EPIC-0002 B1, R6-2 step 2): the posting's role family is `excluded` in the Candidate's tiers. Excluded families tab only. */
+  "excluded_role_family",
+  /** v1.25.0 (EPIC-0002 B1, R6-2 step 3): a saved title keyword is set and the stored folded title is null or lacks it. */
+  "keyword_mismatch",
 ])
 export type SkipReason = z.infer<typeof skipReasonSchema>
 
@@ -186,20 +192,32 @@ export type WaitingReason = z.infer<typeof waitingReasonSchema>
 
 export const employmentTypeSchema = z.enum(["direct", "employer_of_record", "contract"])
 
+/**
+ * Where a Job Posting came from. v1.27.0 (EPIC-0010 PD-2.1): `pasted_description`, a
+ * Candidate-private posting whose text the Candidate pasted. Always `applyMode: "manual"`.
+ */
+export const jobPostingOriginSchema = z.enum(["employer_board", "remote_board", "pasted_link", "pasted_description"])
+export type JobPostingOrigin = z.infer<typeof jobPostingOriginSchema>
+
 export const jobPostingSummarySchema = z
   .object({
     id: z.uuid(),
     title: z.string().nullable(),
     company: z.string().nullable(),
-    applicationUrl: z.url(),
+    /** v1.27.0: null exactly for a description-only `pasted_description` posting (no link). */
+    applicationUrl: z.url().nullable(),
+    /** v1.27.0: `pasted:<posting id>` for a `pasted_description` posting; synthetic, never shown (hide the Requisition ID fact). */
     requisitionId: z.string(),
-    /** "Greenhouse", "Lever", "Ashby", or the detected name of another system (C-SKIP-3 `{system}`). */
+    /**
+     * "Greenhouse", "Lever", "Ashby", or the detected name of another system (C-SKIP-3 `{system}`).
+     * v1.27.0: `"none"` for a description-only posting (hide the Application system fact when `applyUrl` is null).
+     */
     applicationSystem: z.string(),
-    /** Where the Apply action starts. For Himalayas this is the API's applicationLink, never an ATS link. */
-    applyUrl: z.url(),
-    /** `manual`: never submitted automatically (unsupported system, or a board whose terms require it). */
+    /** Where the Apply action starts. For Himalayas this is the API's applicationLink, never an ATS link. v1.27.0: null exactly when `applicationUrl` is null. */
+    applyUrl: z.url().nullable(),
+    /** `manual`: never submitted automatically (unsupported system, a board whose terms require it, or v1.27.0 any `pasted_description` posting). */
     applyMode: z.enum(["automatic", "manual"]),
-    origin: z.enum(["employer_board", "remote_board", "pasted_link"]),
+    origin: jobPostingOriginSchema,
     /** Board credit the dashboard must show with a followed link, e.g. "via Himalayas". */
     attribution: z.object({ name: z.string(), url: z.url() }).strict().nullable(),
     status: jobPostingStatusSchema,
@@ -221,6 +239,8 @@ export const jobPostingSummarySchema = z
          * The `weak_core_match` line is "core Match {⌊covered·100/total⌋}% is below your {thresholdPercent}%".
          */
         thresholdPercent: z.int().min(1).max(100),
+        /** ATS fit 0 to 100: the share of the posting's ATS requirements the Career Profile meets. Null before ATS scoring. */
+        atsFit: z.int().min(0).max(100).nullable().optional(),
       })
       .strict()
       .nullable(),
@@ -279,7 +299,13 @@ export const JOB_POSTINGS_MAX_LIMIT = 100
 export const JOB_POSTINGS_CURSOR_MAX_LENGTH = 1024
 export const POSTING_KEYWORD_MAX_LENGTH = 100
 
-export const postingsTabSchema = z.enum(["ranked", "skipped", "all"])
+/**
+ * v1.25.0 (EPIC-0002 B1, D17): four tabs. `skipped` (Skipped by rules) = status
+ * `excluded` or `skipped` with any reason except `excluded_role_family` (a null
+ * reason included); `excluded_family` = `skipped` with `excluded_role_family`;
+ * `all` = everything except `excluded_role_family`.
+ */
+export const postingsTabSchema = z.enum(["ranked", "skipped", "excluded_family", "all"])
 export type PostingsTabValue = z.infer<typeof postingsTabSchema>
 
 /** Canonical positive integer text only: "25" yes; "025", "25.0", "1e2", "+5" no (8P.1). */
@@ -400,12 +426,48 @@ export const matchResultSchema = z
     totalCount: z.int().nonnegative(),
     /** The minimum core Match this decision used, as a whole percent (v1.13.0: the Candidate's Job criteria). */
     thresholdPercent: z.int().min(1).max(100),
+    /** ATS fit 0 to 100 (see the summary); null before ATS scoring. */
+    atsFit: z.int().min(0).max(100).nullable().optional(),
     careerProfileVersion: z.int().positive(),
     coreResponsibilities: z.array(matchItemSchema),
     mandatoryPrerequisites: z.array(matchItemSchema),
     niceToHave: z.array(matchItemSchema),
   })
   .strict()
+
+/**
+ * v1.24.0 apply anyway (AA-1, AA-2.1): a posting's decision for the session
+ * Candidate. Defined here, next to the enums it uses, so the posting detail can
+ * carry it; the helpers live in `override.ts`.
+ */
+/** A stored Eligibility rule name. A string, not `ruleNameSchema`, so a rule the override check doesn't know is echoed and refused as not overridable, never a 400. */
+export const violatedRuleNameSchema = z.string().regex(/^[a-z][a-z_]{0,39}$/)
+
+export const violatedRulesSchema = z
+  .array(violatedRuleNameSchema)
+  .max(20)
+  .refine((rules) => new Set(rules).size === rules.length, { message: "duplicate rule" })
+
+export const overrideDecisionSchema = z
+  .object({
+    status: jobPostingStatusSchema,
+    skipReason: skipReasonSchema.nullable(),
+    /** `violated_rule`: the first violated rule only. `uncovered_mandatory_prerequisite`: the first unmet prerequisite. */
+    skipDetail: z.string().min(1).max(500).nullable(),
+    /** Every rule whose result is `violated`. Unverified, met and not applicable are not violations. Compared as a set. */
+    violatedRules: violatedRulesSchema,
+  })
+  .strict()
+export type OverrideDecision = z.infer<typeof overrideDecisionSchema>
+
+/** `JobPostingDetail.applyAnyway`: non-null exactly when "Prepare documents anyway" is offered (design B1). */
+export const applyAnywaySchema = z
+  .object({
+    offered: z.literal(true),
+    decision: overrideDecisionSchema,
+  })
+  .strict()
+export type ApplyAnyway = z.infer<typeof applyAnywaySchema>
 
 /** v1.13.0 (AC 4.4): one verified technology the posting mentions, with its verbatim quote. */
 export const postingTechnologySchema = z
@@ -441,20 +503,172 @@ export const jobPostingDetailSchema = jobPostingSummarySchema
       .strict()
       .nullable(),
     match: matchResultSchema.nullable(),
+    /** v1.24.0 (AA-1.1, AA-6): non-null exactly when "Prepare documents anyway" is offered; echo `decision` in the create's acknowledgement. */
+    applyAnyway: applyAnywaySchema.nullable(),
+    /** v1.24.0 (AA-6.4): the session Candidate's Application for this requisition, if any (including a minimal record). */
+    applicationId: z.uuid().nullable(),
+    /**
+     * v1.27.0 (EPIC-0010 PD-3.1, design dependency 5): true exactly when the posting is a
+     * `pasted_description` posting, its status is `ranked`, `skipped` or `excluded`, and
+     * `applicationId` is null. Then "Prepare documents" is offered with no dialog and the create
+     * sends no `acknowledgement`. Always false for every other origin (they keep `applyAnyway`).
+     */
+    pastedPrepareOffered: z.boolean(),
   })
   .strict()
 export type JobPostingDetail = z.infer<typeof jobPostingDetailSchema>
 
-export const pasteJobLinkRequestSchema = z.object({ url: z.string().max(2048) }).strict()
+/** v1.27.0 (EPIC-0010, OQ-2): bounds of a pasted description after `normalisePastedDescription`, in UTF-16 code units (`.length`). */
+export const PASTED_DESCRIPTION_MIN_LENGTH = 200
+export const PASTED_DESCRIPTION_MAX_LENGTH = 30_000
+/** v1.27.0: the raw `description` the body schema accepts before normalising; longer is a plain `400 bad_request`. */
+export const PASTED_DESCRIPTION_RAW_MAX_LENGTH = 65_536
+/** v1.27.0 (OQ-1, I-2): longest Job title or Company after cleaning; longer is refused, never cut. Equals the api's STORED_NAME_MAX_LENGTH. */
+export const PASTED_NAME_MAX_LENGTH = 200
+/** v1.27.0: the raw `title` or `company` the body schema accepts before cleaning; longer is a plain `400 bad_request`. */
+export const PASTED_NAME_RAW_MAX_LENGTH = 1_000
+export const PASTED_LINK_MAX_LENGTH = 2048
+
+/**
+ * `POST /v1/job-postings/links`. v1.4.0 body `{ url }`; v1.27.0 (EPIC-0010) adds optional
+ * `description`, `title` and `company`. Strict. At least one of `url` and `description` must be
+ * present as a key, so `{}` stays the `400 bad_request` it was. A link-only paste is still exactly `{ url }`.
+ */
+export const pasteJobLinkRequestSchema = z
+  .object({
+    url: z.string().max(PASTED_LINK_MAX_LENGTH).optional(),
+    description: z.string().max(PASTED_DESCRIPTION_RAW_MAX_LENGTH).optional(),
+    title: z.string().max(PASTED_NAME_RAW_MAX_LENGTH).optional(),
+    company: z.string().max(PASTED_NAME_RAW_MAX_LENGTH).optional(),
+  })
+  .strict()
+  .refine((body) => body.url !== undefined || body.description !== undefined, { message: "url or description is required" })
 export type PasteJobLinkRequest = z.infer<typeof pasteJobLinkRequestSchema>
+
+// C0 and C1 controls except tab (U+0009) and line feed (U+000A), and the bidi embedding,
+// override and isolate controls (U+202A to U+202E, U+2066 to U+2069).
+// eslint-disable-next-line no-control-regex
+const DESCRIPTION_STRIPPED = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g
+
+/**
+ * v1.27.0 (architecture "Validate"): the stored form of a pasted description. Line endings
+ * become `\n`, controls other than `\n` and `\t` and bidi controls are removed, then the text
+ * is trimmed. The length bounds apply to this result. The web counter and the MSW handlers use it too.
+ */
+export function normalisePastedDescription(raw: string): string {
+  return raw.replace(/\r\n?/g, "\n").replace(DESCRIPTION_STRIPPED, "").trim()
+}
+
+// The api's cleanPostingName set: control, format and line/paragraph separator characters, and every default-ignorable code point.
+const NAME_NON_PRINTING = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|\p{Default_Ignorable_Code_Point}/gu
+
+/**
+ * v1.27.0 (PD-1.4, I-2): a typed Job title or Company cleaned as `cleanPostingName` cleans
+ * (non-printing characters become spaces, whitespace runs collapse, trimmed) but never cut.
+ * Empty means missing; longer than PASTED_NAME_MAX_LENGTH is refused.
+ */
+export function cleanPastedName(raw: string): string {
+  return raw.replace(NAME_NON_PRINTING, " ").replace(/\s+/gu, " ").trim()
+}
+
+/** v1.27.0: the fields a paste refusal can point at. `title` and `company` are the request keys. */
+export const pasteFieldSchema = z.enum(["description", "title", "company"])
+export type PasteField = z.infer<typeof pasteFieldSchema>
+export const pasteFieldProblemSchema = z.enum(["too_short", "too_long", "required"])
+export type PasteFieldProblem = z.infer<typeof pasteFieldProblemSchema>
+
+/** v1.27.0: one entry of `fieldErrors` on a paste refusal. Never echoes a value. */
+export const pasteFieldErrorSchema = z.object({ field: pasteFieldSchema, position: z.null(), problem: pasteFieldProblemSchema }).strict()
+export type PasteFieldError = z.infer<typeof pasteFieldErrorSchema>
+
+/** v1.27.0: the error code a single paste field problem is refused with. */
+export const PASTE_FIELD_ERROR_CODES = {
+  description: { too_short: "job_description_too_short", too_long: "job_description_too_long" },
+  title: { required: "job_title_required", too_long: "job_title_too_long" },
+  company: { required: "company_required", too_long: "company_too_long" },
+} as const
+
+export type PasteFieldErrorCode =
+  | "job_description_too_short"
+  | "job_description_too_long"
+  | "job_title_required"
+  | "job_title_too_long"
+  | "company_required"
+  | "company_too_long"
+
+/** The top-level code of a refusal: the first field error, in the order description, title, company. */
+export function pasteFieldErrorCode(error: PasteFieldError): PasteFieldErrorCode {
+  const byProblem: Partial<Record<PasteFieldProblem, PasteFieldErrorCode>> = PASTE_FIELD_ERROR_CODES[error.field]
+  const code = byProblem[error.problem]
+  if (code === undefined) throw new Error(`no code for ${error.field} ${error.problem}`)
+  return code
+}
+
+/**
+ * v1.27.0: the field checks of a paste that carries a description, in the order description,
+ * title, company, at most one problem per field. `namesRequired` is true with no link or a link
+ * that is not a Greenhouse, Lever or Ashby job URL (the server decides; the web passes true only
+ * with no link). A too-long name is refused whether or not names are required.
+ */
+export function pasteFieldErrors(input: {
+  description: string
+  title: string | undefined
+  company: string | undefined
+  namesRequired: boolean
+}): PasteFieldError[] {
+  const errors: PasteFieldError[] = []
+  const text = normalisePastedDescription(input.description)
+  if (text.length < PASTED_DESCRIPTION_MIN_LENGTH) errors.push({ field: "description", position: null, problem: "too_short" })
+  else if (text.length > PASTED_DESCRIPTION_MAX_LENGTH) errors.push({ field: "description", position: null, problem: "too_long" })
+  for (const field of ["title", "company"] as const) {
+    const name = cleanPastedName(input[field] ?? "")
+    if (name.length > PASTED_NAME_MAX_LENGTH) errors.push({ field, position: null, problem: "too_long" })
+    else if (name === "" && input.namesRequired) errors.push({ field, position: null, problem: "required" })
+  }
+  return errors
+}
+
+/**
+ * v1.27.0 (EPIC-0010): what a paste that carried a description did. Null for a link-only paste.
+ * One value per result line (copy deck):
+ * - `stored`: a new pasted-description posting (no link, or a link that is not Greenhouse, Lever or Ashby). C-PD-30.
+ * - `stored_lookup_failed`: a Greenhouse, Lever or Ashby link whose lookup failed; a new pasted-description posting from the text. C-PD-38.
+ * - `attached` (OQ-4 a): the Candidate held this link with no text; the description became a new pasted-description posting that replaces it (new posting id). C-PD-32.
+ * - `replaced` (OQ-4 b): the Candidate's pasted-description posting for this link got the new text and is checked again (same id). C-PD-32.
+ * - `already_pasted` (OQ-4 d): an identical description-only paste; nothing changed. C-PD-33.
+ * - `employer_page_used` (OQ-3): the employer's text from Greenhouse, Lever or Ashby was used, or was already held; the description was not stored. C-PD-31.
+ * - `unchanged_has_application` (OQ-4 c, PD-5.3): the posting for this link has an Application; nothing changed; see `applicationId`. C-PD-34 + C-PD-35.
+ */
+export const pasteDescriptionOutcomeSchema = z.enum([
+  "stored",
+  "stored_lookup_failed",
+  "attached",
+  "replaced",
+  "already_pasted",
+  "employer_page_used",
+  "unchanged_has_application",
+])
+export type PasteDescriptionOutcome = z.infer<typeof pasteDescriptionOutcomeSchema>
 
 export const pasteJobLinkResponseSchema = z
   .object({
-    /** False when the link resolved to an already stored Job Posting (C-LINK-2). */
+    /** True only when this request inserted the posting it returns (HTTP 201). False when the link resolved to an already stored Job Posting (C-LINK-2), and for `attached`, `replaced`, `already_pasted`, `unchanged_has_application` and a held `employer_page_used` (HTTP 200). */
     created: z.boolean(),
     posting: jobPostingSummarySchema,
+    /** v1.27.0: null exactly for a link-only paste (no description, or a blank one, sent with a link). */
+    descriptionOutcome: pasteDescriptionOutcomeSchema.nullable(),
+    /** v1.27.0 (PD-5.3): the existing Application; non-null exactly when `descriptionOutcome` is `unchanged_has_application`. */
+    applicationId: z.uuid().nullable(),
+    /** v1.27.0: why the posting waits (C-PD-36 / C-PD-37); non-null exactly when `posting.status` is `waiting_to_be_checked`. */
+    waitingReason: waitingReasonSchema.nullable(),
   })
   .strict()
+  .refine((r) => (r.applicationId !== null) === (r.descriptionOutcome === "unchanged_has_application"), {
+    message: "applicationId is set exactly with unchanged_has_application",
+  })
+  .refine((r) => (r.waitingReason !== null) === (r.posting.status === "waiting_to_be_checked"), {
+    message: "waitingReason is set exactly when the posting is waiting_to_be_checked",
+  })
 export type PasteJobLinkResponse = z.infer<typeof pasteJobLinkResponseSchema>
 
 /** v1.18.0: absent body or exactly `{}`; any key is a 400. */
@@ -475,3 +689,4 @@ export const eligibilitySettingsSchema = z
   .object({ hoursCutoff: hhmm, hoursTimeZone: z.string().min(1).max(64) })
   .strict()
 export type EligibilitySettings = z.infer<typeof eligibilitySettingsSchema>
+

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { Injectable } from "@nestjs/common"
 import { sql } from "../db/sql.js"
 
-import { type HiddenReason, type PostingsTabValue, type RoleFamilyValue, type SeniorityFloor, roleFamilySchema } from "@eve/contracts"
+import { type HiddenReason, type PostingsTabValue, type RoleFamilyValue, type SeniorityFloor, STEP3_DEFAULTS, roleFamilySchema } from "@eve/contracts"
 
 import type { JobPostingStatus, RemoteBoardKey, StoredMatchItem, StoredRule, StoredTechnology } from "../db/schema.js"
 import { CandidateScope } from "../db/candidate-scope.js"
@@ -11,11 +11,17 @@ import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, isLockTimeout, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { type ListAggregate, type PageFilter, type PageRow, countMatching, listAggregate, ranksOf, readPage } from "./job-postings-query.js"
 import { type VisibilityContext, type VisibilityFacts, hiddenReason, visibilityContext, visibleSql } from "./visibility.js"
-import type { PostingKey } from "./posting-cursor.js"
+import { type PostingKey, tierMapHash } from "./posting-cursor.js"
+import { tierMapIn } from "./tier-map.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
+import { readPreferences } from "../preferences/preferences-read.js"
+import { type PreferenceSkipReason, decidePreferenceSkip } from "./rules/preference-rules.js"
+import { type EligibilityPreferences, eligibilityPreferencesOf } from "./rules/eligibility.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { type PreFilterResult, type SharedPostingFacts, type StartingState, startingState } from "./pre-filters.js"
 import { evaluationAllowed } from "./evaluation-allowed.js"
 import { stuckSql } from "./stuck.js"
+import { type PastedDescriptionInput, type PastedDescriptionResult, storePastedDescription } from "./pasted-description-store.js"
 import { classifyTitle, reconcileRoleFamily } from "./rules/ranking.js"
 import { foldForKeywords } from "./rules/rule-result.js"
 import { seniorityMarker } from "./rules/seniority.js"
@@ -43,11 +49,28 @@ export type NewPosting = Readonly<{
 export type StoredPosting = Readonly<{ id: string; created: boolean }>
 
 /** EPIC-0006: one list request's reads, from one transaction. */
-export type ListPage = Readonly<{ rows: PageRow[]; totalCount: number; aggregate: ListAggregate; criteria: StoredJobCriteria; operator: boolean }>
+/** The tier map changed between decoding a cursor and reading its page (EPIC-0002 B1). */
+export class TierMapChangedError extends Error {
+  constructor() {
+    super("Tier map changed since the cursor was decoded")
+    this.name = "TierMapChangedError"
+  }
+}
+
+export type ListPage = Readonly<{ rows: PageRow[]; totalCount: number; aggregate: ListAggregate; criteria: StoredJobCriteria; operator: boolean; tierHash: string }>
 
 /** The visibility facts of a row read with POSTING_LIST_COLUMNS. */
-export function visibilityFactsOf(row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null }>): VisibilityFacts {
-  return { titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at }
+export function visibilityFactsOf(
+  row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null; origin: string }>
+): VisibilityFacts {
+  return {
+    titled: row.title_folded !== null,
+    prefilterSkip: row.prefilter_skip,
+    roleFamily: row.role_family,
+    seniorityMarker: row.seniority_marker,
+    postedAt: row.posted_at,
+    pastedDescription: row.origin === "pasted_description",
+  }
 }
 
 /**
@@ -62,6 +85,12 @@ export type StoredForCandidate = StoredPosting & Readonly<{ state: StartingState
 /** What the evaluation found from the posting alone; the verdict is decided under the criteria lock. */
 export type EvaluationRecord = Readonly<{
   roleFamily: RoleFamilyValue
+  /**
+   * EPIC-0002 B1 (feature :804, r1 E4): the Job Preferences version the run read
+   * at its start, 0 with no record. Stored with the decision unless the verdict
+   * transaction's steps 2 and 3 re-decide it under a newer version.
+   */
+  preferencesVersion: number
   eligibility: Readonly<{
     arrangement: "remote" | "relocation" | "onsite"
     relocationCountry: string | null
@@ -79,6 +108,10 @@ export type EvaluationRecord = Readonly<{
   }>
   /** null = no technology data (AC 4.8). */
   technologies: readonly StoredTechnology[] | null
+  /** ATS key skills; null = none. */
+  keySkills?: readonly StoredTechnology[] | null
+  /** ATS fit 0 to 100 against the approved profile; null without posting keywords. */
+  atsFit?: number | null
   evaluatedAt: Date
 }>
 
@@ -210,6 +243,16 @@ export class DiscoveryRepository {
     })
   }
 
+  /** EPIC-0010: stores a pasted description for the scope Candidate (`pasted-description-store.ts`), one transaction. */
+  storePastedDescription(input: PastedDescriptionInput): Promise<PastedDescriptionResult> {
+    return this.tenant.run((tx, candidateId) => storePastedDescription(this.tenant, tx, candidateId, input))
+  }
+
+  /** EPIC-0002 D13: whether the scope Candidate's postings may be evaluated now (the waiting reason of a paste). */
+  evaluationAllowedNow(): Promise<boolean> {
+    return this.tenant.run(async (tx, candidateId) => evaluationAllowed(await identityIn(tx, candidateId)))
+  }
+
   findByKey(applicationUrl: string, requisitionId: string) {
     return this.tenant.run((tx) => findPostingIdByKey(tx, applicationUrl, requisitionId))
   }
@@ -245,16 +288,34 @@ export class DiscoveryRepository {
    * the aggregate and the criteria all see the same Job criteria row and the
    * same visibility context (architecture.r1 "DiscoveryService.listPostings").
    */
-  listPage(input: Readonly<{ tab: PostingsTabValue; filter: PageFilter; after: PostingKey | null; limit: number; now: Date }>): Promise<ListPage> {
+  /** EPIC-0002 B1: the hash of the Candidate's current tier map, which the cursor binding covers. */
+  currentTierHash(): Promise<string> {
+    return this.tenant.run(async (tx, candidateId) => tierMapHash(await tierMapIn(tx, candidateId)))
+  }
+
+  /**
+   * `tierHash` is the hash the caller decoded the cursor under. The page reads
+   * the tier map again in its own transaction; if it changed in between (a
+   * save committed), the cursor is stale: `TierMapChangedError`, a 400 like
+   * any stale cursor, so a page is never served under one map with a keyset
+   * position from another.
+   */
+  listPage(
+    input: Readonly<{ tab: PostingsTabValue; filter: PageFilter; after: PostingKey | null; limit: number; now: Date; tierHash: string }>
+  ): Promise<ListPage> {
     return this.tenant.run(async (tx, candidateId) => {
       const row = await criteriaRow(tx, candidateId).executeTakeFirstOrThrow()
       const criteria = criteriaOf(row)
+      const tiers = await tierMapIn(tx, candidateId)
+      const tierHash = tierMapHash(tiers)
+      if (input.after !== null && tierHash !== input.tierHash) throw new TierMapChangedError()
+      const after = input.after
       const ctx = await visibilityContext(tx, candidateId, input.now)
-      const rows = await readPage(tx, candidateId, { ...input, ctx })
+      const rows = await readPage(tx, candidateId, { tab: input.tab, filter: input.filter, after, limit: input.limit, ctx, tiers })
       const totalCount = await countMatching(tx, candidateId, input.tab, input.filter, ctx)
       const aggregate = await listAggregate(tx, candidateId, ctx)
       const operator = aggregate.waiting > 0 ? await isOperatorIn(tx, candidateId) : false
-      return { rows, totalCount, aggregate, criteria, operator }
+      return { rows, totalCount, aggregate, criteria, operator, tierHash }
     })
   }
 
@@ -333,7 +394,7 @@ export class DiscoveryRepository {
   }
 
   ranksOf(ctx: VisibilityContext, ids: readonly string[]): Promise<Map<string, number>> {
-    return this.tenant.run((tx, candidateId) => ranksOf(tx, candidateId, ctx, ids))
+    return this.tenant.run(async (tx, candidateId) => ranksOf(tx, candidateId, ctx, await tierMapIn(tx, candidateId), ids))
   }
 
   /**
@@ -359,6 +420,24 @@ export class DiscoveryRepository {
     return rows.map((row) => row.job_posting_id)
   }
 
+  /**
+   * v1.24.0 (AA-6.4): the scope Candidate's Application for this posting's
+   * requisition (including a minimal record), with what decides whether it is markable.
+   */
+  findRequisitionApplication(postingId: string) {
+    return this.tenant.run((tx, candidateId) =>
+      tx
+        .selectFrom("application")
+        .innerJoin("job_posting", (join) =>
+          join.onRef("job_posting.application_url", "=", "application.application_url").onRef("job_posting.requisition_id", "=", "application.requisition_id")
+        )
+        .select(["application.id", "application.submission_state", "application.sample_state", "application.details_deleted_at"])
+        .where("application.candidate_id", "=", candidateId)
+        .where("job_posting.id", "=", postingId)
+        .executeTakeFirst()
+    )
+  }
+
   /** `date` columns are read as text so no time zone can shift the day. */
   findEligibility(id: string) {
     return this.tenant.run((tx, candidateId) =>
@@ -381,7 +460,7 @@ export class DiscoveryRepository {
     return this.tenant.run((tx, candidateId) =>
       tx
         .selectFrom("match_evidence")
-        .select(["job_posting_id", "covered_count", "total_count", "threshold"])
+        .select(["job_posting_id", "covered_count", "total_count", "threshold", "ats_fit"])
         .where("candidate_id", "=", candidateId)
         .where("job_posting_id", "in", ids)
         .execute()
@@ -412,7 +491,7 @@ export class DiscoveryRepository {
       const row = await tx
         .selectFrom("job_posting as p")
         .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
-        .select(["p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at", "cp.status"])
+        .select(["p.title_folded", "p.prefilter_skip", "p.role_family", "p.seniority_marker", "p.posted_at", "p.origin", "cp.status"])
         .where("p.id", "=", id)
         .forUpdate("cp")
         .executeTakeFirst()
@@ -525,9 +604,19 @@ export class DiscoveryRepository {
   ): Promise<StoredJobCriteria> {
     return this.tenant.run(async (trx, candidateId) => {
       await applyTransactionTimeouts(trx, VERDICT_TIMEOUTS)
+      // EPIC-0002 B1 (R6-AC4, AC 5.10 widening, lock order): the current preferences FOR SHARE, then the criteria FOR SHARE.
+      const preferences = await sharePreferences(trx, candidateId)
       const row = await criteriaRow(trx, candidateId).forShare().executeTakeFirstOrThrow()
       const criteria = criteriaOf(row)
-      const verdict = decide(criteria)
+      const decided = decide(criteria)
+      // Steps 2 and 3 under the current version, with the family this evaluation reconciles to. They win over
+      // Eligibility and Match (R6-2 order); the Eligibility result computed at the start is stored as is (r4 AC 4.23).
+      const facts = await trx.selectFrom("job_posting").select(["role_family", "title_folded"]).where("id", "=", id).executeTakeFirstOrThrow()
+      const preferenceSkip = decidePreferenceSkip(preferences?.values ?? null, {
+        roleFamily: reconcileRoleFamily(storedFamily(facts.role_family), record.roleFamily),
+        titleFolded: facts.title_folded,
+      })
+      const verdict: CriteriaVerdict = preferenceSkip === null ? decided : { ...decided, status: "skipped", skipReason: preferenceSkip, skipDetail: null }
       const eligibility = {
         arrangement: record.eligibility.arrangement,
         relocation_country: record.eligibility.relocationCountry,
@@ -554,6 +643,7 @@ export class DiscoveryRepository {
         evaluated_at: record.evaluatedAt,
         criteria_version: criteria.version,
         criteria_technologies: verdict.criteriaTechnologies,
+        ats_fit: record.atsFit ?? null,
       }
       await trx
         .insertInto("match_evidence")
@@ -562,7 +652,14 @@ export class DiscoveryRepository {
         .execute()
       await trx
         .updateTable("candidate_posting")
-        .set({ status: verdict.status, skip_reason: verdict.skipReason, skip_detail: verdict.skipDetail, evaluation_failure: null, evaluated_at: record.evaluatedAt })
+        .set({
+          status: verdict.status,
+          skip_reason: verdict.skipReason,
+          skip_detail: verdict.skipDetail,
+          evaluation_failure: null,
+          evaluated_at: record.evaluatedAt,
+          preferences_version: preferenceSkip === null ? record.preferencesVersion : (preferences?.version ?? 0),
+        })
         .where("candidate_id", "=", candidateId)
         .where("job_posting_id", "=", id)
         .execute()
@@ -573,10 +670,52 @@ export class DiscoveryRepository {
       const current = await trx.selectFrom("job_posting").select("role_family").where("id", "=", id).forUpdate().executeTakeFirstOrThrow()
       await trx
         .updateTable("job_posting")
-        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies) })
+        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies), ats_skills: record.keySkills ? JSON.stringify(record.keySkills) : null })
         .where("id", "=", id)
         .execute()
       return criteria
+    })
+  }
+
+  /**
+   * EPIC-0002 B1 steps 2 and 3 before any paid work (R6-2: no AI call, no
+   * reservation). Reads the current preferences and the posting's stored
+   * family and folded title; when either rule skips, records `skipped` with
+   * the reason, `skip_detail` null and `preferences_version`, and returns the
+   * reason. Only a row this attempt holds in `checking` is written. Returns
+   * null (writes nothing) when both rules pass or there is no record.
+   */
+  async skipByPreferences(id: string, at: Date): Promise<PreferenceSkipReason | null> {
+    return this.tenant.run(async (trx, candidateId) => {
+      const preferences = await readPreferences(trx, candidateId)
+      if (preferences === null) return null
+      const facts = await trx.selectFrom("job_posting").select(["role_family", "title_folded"]).where("id", "=", id).executeTakeFirst()
+      if (!facts) return null
+      const reason = decidePreferenceSkip(preferences.values, { roleFamily: facts.role_family, titleFolded: facts.title_folded })
+      if (reason === null) return null
+      const updated = await trx
+        .updateTable("candidate_posting")
+        .set({ status: "skipped", skip_reason: reason, skip_detail: null, evaluation_failure: null, evaluated_at: at, preferences_version: preferences.version })
+        .where("candidate_id", "=", candidateId)
+        .where("job_posting_id", "=", id)
+        .where("status", "=", "checking")
+        .executeTakeFirst()
+      return Number(updated.numUpdatedRows) > 0 ? reason : null
+    })
+  }
+
+  /**
+   * EPIC-0002 B1: the evaluated Candidate's Eligibility preferences and their
+   * version, read once at the start of an evaluation (r1 E4). No record (an
+   * invitee before wizard step 3): `STEP3_DEFAULTS` and version 0, so every
+   * rule still has a defined result.
+   */
+  readEligibilityPreferences(): Promise<Readonly<{ version: number; preferences: EligibilityPreferences }>> {
+    return this.tenant.run(async (trx, candidateId) => {
+      const stored = await readPreferences(trx, candidateId)
+      return stored === null
+        ? { version: 0, preferences: eligibilityPreferencesOf(STEP3_DEFAULTS) }
+        : { version: stored.version, preferences: eligibilityPreferencesOf(stored.values) }
     })
   }
 
@@ -605,10 +744,6 @@ export class DiscoveryRepository {
   async readSettings(): Promise<{ hoursCutoff: string; hoursTimeZone: string }> {
     const row = await this.tenant.run((tx) => tx.selectFrom("evaluation_setting").select(["hours_cutoff", "hours_time_zone"]).executeTakeFirstOrThrow())
     return { hoursCutoff: row.hours_cutoff, hoursTimeZone: row.hours_time_zone }
-  }
-
-  async updateHours(hoursCutoff: string, hoursTimeZone: string, at: Date): Promise<void> {
-    await this.tenant.run((tx) => tx.updateTable("evaluation_setting").set({ hours_cutoff: hoursCutoff, hours_time_zone: hoursTimeZone, updated_at: at }).execute())
   }
 
   readEmployerListState() {
@@ -738,7 +873,7 @@ async function insertPostingOnce(tx: CandidateTx, posting: NewPosting, runPreFil
     return {
       id: inserted.id,
       facts: { prefilterSkip, applyMode: posting.applyMode, applicationSystem: posting.applicationSystem },
-      visibility: { titled: titleFolded !== null, prefilterSkip, roleFamily, seniorityMarker: marker, postedAt: posting.postedAt },
+      visibility: { titled: titleFolded !== null, prefilterSkip, roleFamily, seniorityMarker: marker, postedAt: posting.postedAt, pastedDescription: false },
       backfilled: false,
     }
   }
@@ -780,7 +915,7 @@ async function claimNotChecked(tx: CandidateTx, candidateId: string, id: string,
 async function findSharedFacts(tx: CandidateTx, applicationUrl: string, requisitionId: string): Promise<SharedPosting | undefined> {
   const row = await tx
     .selectFrom("job_posting")
-    .select(["id", "prefilter_skip", "apply_mode", "application_system", "title_folded", "role_family", "seniority_marker", "posted_at"])
+    .select(["id", "prefilter_skip", "apply_mode", "application_system", "title_folded", "role_family", "seniority_marker", "posted_at", "origin"])
     .where("application_url", "=", applicationUrl)
     .where("requisition_id", "=", requisitionId)
     .executeTakeFirst()

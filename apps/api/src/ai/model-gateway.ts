@@ -10,10 +10,10 @@ import { TenantDatabase } from "../db/tenant-database.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SPEND_CONFIG } from "../spend/spend-config.js"
 import { type CostAction, SpendLedger } from "../spend/spend-ledger.js"
-import { type SpendConfig, aiActualMicros, aiEstimateMicros, aiInputMicros } from "../spend/spend-math.js"
+import { type AiPrices, DEFAULT_DOCUMENTS_AI_PRICES, type SpendConfig, aiActualMicros, aiEstimateMicros, aiInputMicros, pricesForModel } from "../spend/spend-math.js"
 import { AiCallRepository, NO_USAGE } from "./ai-call.repository.js"
 import { AiProviderRepository } from "./ai-provider.repository.js"
-import { INVALID_OUTPUT, MODEL_CLIENT, type ModelClient } from "./model-client.js"
+import { INVALID_OUTPUT, MODEL_CLIENT, type ModelClient, type ModelEffort } from "./model-client.js"
 
 export type GatewayRequest<Schema extends z.ZodType> = Readonly<{
   purpose: string
@@ -22,6 +22,10 @@ export type GatewayRequest<Schema extends z.ZodType> = Readonly<{
   schema: Schema
   maxOutputTokens: number
   timeoutMs: number
+  /** "documents": the tailored-documents model and its prices. Default: the scoring model. */
+  tier?: "default" | "documents"
+  /** How much the model thinks. Thinking counts against maxOutputTokens. Unset: the model's own default. */
+  effort?: ModelEffort
   resumeUploadId?: string
   jobPostingId?: string
   applicationId?: string
@@ -79,9 +83,10 @@ export class ModelGateway {
     const apiKey = this.config.anthropic.readApiKey()
     if (apiKey === undefined) return { ok: false, failure: "not_configured" }
 
+    const { model, prices } = this.modelFor(request.tier ?? "default")
     const promptChars = request.system.length + request.prompt.length
-    const estimate = aiEstimateMicros(this.spend.ai, promptChars, request.maxOutputTokens)
-    const inputCost = aiInputMicros(this.spend.ai, promptChars)
+    const estimate = aiEstimateMicros(prices, promptChars, request.maxOutputTokens)
+    const inputCost = aiInputMicros(prices, promptChars)
     const reservation = await this.ledger.reserve({
       category: "ai",
       purpose: request.purpose,
@@ -98,7 +103,7 @@ export class ModelGateway {
     await this.calls.start({
       id: callId,
       purpose: request.purpose,
-      model: this.config.anthropic.model,
+      model,
       resumeUploadId: request.resumeUploadId ?? null,
       jobPostingId: request.jobPostingId ?? null,
       applicationId: request.applicationId ?? null,
@@ -107,11 +112,12 @@ export class ModelGateway {
     const abort = new AbortController()
     const call = this.client.generateObject({
       apiKey,
-      model: this.config.anthropic.model,
+      model,
       system: request.system,
       prompt: request.prompt,
       schema: request.schema,
       maxOutputTokens: request.maxOutputTokens,
+      ...(request.effort !== undefined && { effort: request.effort }),
       abortSignal: abort.signal,
     })
     // The client may settle (or reject) after the deadline; that late result is
@@ -134,11 +140,23 @@ export class ModelGateway {
       return { ok: false, failure: "provider_error" }
     }
     const result = outcome.value
-    await this.ledger.settle(reservation.id, aiActualMicros(this.spend.ai, result.usage, inputCost, estimate))
+    await this.ledger.settle(reservation.id, aiActualMicros(prices, result.usage, inputCost, estimate))
     const parsed = result.object === INVALID_OUTPUT ? undefined : request.schema.safeParse(result.object)
     const valid = parsed?.success === true
     await this.calls.finish(callId, valid ? "succeeded" : "invalid_output", result.usage, this.clock.now())
     return valid ? { ok: true, object: parsed.data } : { ok: false, failure: "invalid_output" }
+  }
+
+  /**
+   * The model and prices for a tier. A documents model equal to the default model uses the default prices.
+   * Either way the prices are never below the model's list price (pricesForModel).
+   */
+  private modelFor(tier: "default" | "documents"): Readonly<{ model: string; prices: AiPrices }> {
+    const { model, documentsModel } = this.config.anthropic
+    if (tier === "documents" && documentsModel !== undefined && documentsModel !== model) {
+      return { model: documentsModel, prices: pricesForModel(documentsModel, this.spend.documentsAi ?? DEFAULT_DOCUMENTS_AI_PRICES) }
+    }
+    return { model, prices: pricesForModel(model, this.spend.ai) }
   }
 
   /** Resolves when the global pause turns on; polled every PAUSE_POLL_MS (AC 10.1: within one minute). */

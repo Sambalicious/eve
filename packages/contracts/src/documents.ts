@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { applicationOverrideSchema, applicationPostingStateSchema, createApplicationAcknowledgementSchema, latestDropSchema } from "./override.js"
+
 /** v1.5.0 (slice 4): Applications in the prepared state and Tailored Documents. */
 export const APPLICATIONS_PATH = "/v1/applications"
 export const applicationPath = (id: string) => `/v1/applications/${id}`
@@ -42,6 +44,21 @@ export const documentFailureSchema = z.enum([
   "interrupted",
 ])
 
+/**
+ * ATS match of a tailored resume against its posting's keywords (technologies and key skills).
+ * `missing`: in the Career Profile but not in this resume; `gaps`: not in the Career Profile either.
+ */
+export const atsScoreSchema = z
+  .object({
+    score: z.int().min(0).max(100),
+    total: z.int().nonnegative(),
+    matched: z.array(z.string()),
+    missing: z.array(z.string()),
+    gaps: z.array(z.string()),
+  })
+  .strict()
+export type AtsScore = z.infer<typeof atsScoreSchema>
+
 export const tailoredDocumentSchema = z
   .object({
     kind: documentKindSchema,
@@ -52,6 +69,8 @@ export const tailoredDocumentSchema = z
     docxUrl: z.string().startsWith("/v1/"),
     /** The rendered text in reading order, for an accessible preview next to the PDF. */
     previewText: z.array(z.string()),
+    /** Resumes only, and only those written after ATS scoring shipped; otherwise null. */
+    ats: atsScoreSchema.nullable(),
   })
   .strict()
 export type TailoredDocument = z.infer<typeof tailoredDocumentSchema>
@@ -62,8 +81,21 @@ export const applicationSummarySchema = z
     jobPostingId: z.uuid(),
     company: z.string().nullable(),
     roleTitle: z.string().nullable(),
+    /** v1.27.0: `pasted:<posting id>` for a pasted-description Application; synthetic, never shown. */
     requisitionId: z.string(),
-    applicationUrl: z.string(),
+    /** v1.27.0: null for an Application made from a description-only paste (no link). */
+    applicationUrl: z.string().nullable(),
+    /**
+     * v1.27.0 (EPIC-0010 PD-4.4): true when the posting's origin is `pasted_description`
+     * (C-PD-51 "Pasted, manual only"; never the Override badge). Required (strict schema).
+     */
+    pastedDescription: z.boolean(),
+    /**
+     * v1.27.0 (PD-4.1): true when the posting's apply mode is `manual`: never queued, sampled or
+     * submitted automatically. Hide Queue, Make sample and Approve. True for every pasted-description
+     * Application. Required (strict schema).
+     */
+    manualOnly: z.boolean(),
     state: applicationStateSchema,
     /** "Career Profile version {n}" in the Application header; null until documents are generated. */
     careerProfileVersion: z.int().positive().nullable(),
@@ -93,6 +125,11 @@ export const applicationSummarySchema = z
      * api's response still parses.
      */
     expiresOn: z.iso.date().nullable().optional(),
+    /**
+     * v1.24.0 (AA-4.3 r1): the Candidate override, or null when none is recorded or the details are deleted.
+     * `applies` and `notAppliesReason` are computed when the response is built. Required (strict schema).
+     */
+    override: applicationOverrideSchema.nullable(),
   })
   .strict()
 export type ApplicationSummary = z.infer<typeof applicationSummarySchema>
@@ -101,6 +138,10 @@ export const applicationDetailSchema = applicationSummarySchema
   .extend({
     /** Only documents that passed validation. A blocked document has no entry and no download. */
     documents: z.array(tailoredDocumentSchema),
+    /** v1.24.0 (AA-4.5): the posting's current status and visibility; null when the Candidate no longer holds it or the details are deleted. */
+    posting: applicationPostingStateSchema.nullable(),
+    /** v1.24.0 (AA-2.5, design B3a): the latest drop from the automatic queue, for C-AA-40 / C-AA-41; null when none applies. */
+    latestDrop: latestDropSchema.nullable(),
   })
   .strict()
 export type ApplicationDetail = z.infer<typeof applicationDetailSchema>
@@ -108,7 +149,13 @@ export type ApplicationDetail = z.infer<typeof applicationDetailSchema>
 export const applicationsResponseSchema = z.object({ applications: z.array(applicationSummarySchema) }).strict()
 export type ApplicationsResponse = z.infer<typeof applicationsResponseSchema>
 
-export const createApplicationRequestSchema = z.object({ jobPostingId: z.uuid() }).strict()
+export const createApplicationRequestSchema = z
+  .object({
+    jobPostingId: z.uuid(),
+    /** v1.24.0 (AA-2.1): required for an overridable posting; ignored for a ranked one. Absent or null means none. */
+    acknowledgement: createApplicationAcknowledgementSchema.nullable().optional(),
+  })
+  .strict()
 export type CreateApplicationRequest = z.infer<typeof createApplicationRequestSchema>
 
 export const createApplicationResponseSchema = z
@@ -126,6 +173,8 @@ export const documentsListRowSchema = z
     company: z.string().nullable(),
     roleTitle: z.string().nullable(),
     requisitionId: z.string(),
+    /** v1.27.0 (PD-4.4, design B4): as `ApplicationSummary.pastedDescription`. Required. */
+    pastedDescription: z.boolean(),
     coverLetterStatus: z.enum(["not_submitted", "uploaded", "no_field"]),
     resume: tailoredDocumentSchema.omit({ previewText: true }).nullable(),
     coverLetter: tailoredDocumentSchema.omit({ previewText: true }).nullable(),
@@ -135,10 +184,17 @@ export const documentsListResponseSchema = z.object({ rows: z.array(documentsLis
 export type DocumentsListResponse = z.infer<typeof documentsListResponseSchema>
 
 export const CONTACT_LINE_MAX = 120
+/** Six, so a resume header can hold a headline, location, phone, email and a profile link (raised from 4). */
+export const CONTACT_LINES_LIMIT = 6
 export const candidateContactSchema = z
   .object({
     fullName: z.string().trim().min(1).max(120),
-    lines: z.array(z.string().trim().min(1).max(CONTACT_LINE_MAX)).max(4),
+    lines: z.array(z.string().trim().min(1).max(CONTACT_LINE_MAX)).max(CONTACT_LINES_LIMIT),
   })
   .strict()
 export type CandidateContact = z.infer<typeof candidateContactSchema>
+
+/** v1.26.0 (ATS): the minimum ATS match for automatic submission, 0 to 100; 0 turns the gate off. Default 40. */
+export const ATS_MINIMUM_PATH = "/v1/candidate-settings/ats"
+export const atsMinimumSchema = z.object({ minAtsPercent: z.int().min(0).max(100) }).strict()
+export type AtsMinimum = z.infer<typeof atsMinimumSchema>

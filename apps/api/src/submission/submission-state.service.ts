@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 
 import { Inject, Injectable } from "@nestjs/common"
 import {
+  type ApplicationOverride,
   DAILY_AUTOMATIC_CAP,
   type CreateExistingApplicationRequest,
   type ExistingApplication,
@@ -20,7 +21,9 @@ import { sql } from "../db/sql.js"
 import type { ApplicationTable, ExistingApplicationTable } from "../db/schema.js"
 import { normaliseApplicationUrl } from "../discovery/application-url.js"
 import { summaryOf } from "../documents/documents.service.js"
+import { overridesFor } from "../documents/override-reader.js"
 import { readGraceEnd } from "../records/retention-view.js"
+import { sharePreferences } from "../preferences/preferences-lock.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SubmissionRepository } from "./submission.repository.js"
@@ -86,7 +89,7 @@ export class SubmissionStateService {
   /** One query for the Blocked, Uncertain and same-company review lists (newest block or submit time first, at most 500). */
   async list(view: SubmissionListView): Promise<SubmissionListResponse> {
     const now = this.clock.now()
-    const { rows, graceEnd } = await this.repository.run(async (tx, candidateId) => {
+    const { rows, graceEnd, overrides } = await this.repository.run(async (tx, candidateId) => {
       const rows = await tx
         .selectFrom("application")
         .selectAll()
@@ -106,15 +109,22 @@ export class SubmissionStateService {
         .orderBy("id")
         .limit(500)
         .execute()
-      return { rows, graceEnd: await readGraceEnd(tx, candidateId, now) }
+      return { rows, graceEnd: await readGraceEnd(tx, candidateId, now), overrides: await overridesFor(tx, candidateId, rows, now) }
     })
-    return { rows: rows.map((row) => ({ application: summaryOf(row, graceEnd), submission: submissionOf(row) })) }
+    return {
+      rows: rows.map((row) => {
+        const override = overrides.get(row.id) ?? null
+        return { application: summaryOf(row, graceEnd, override), submission: submissionOf(row, override) }
+      }),
+    }
   }
 
   async submission(id: string): Promise<Submission> {
     const row = await this.repository.findApplication(id)
     if (!row) throw new ApiException("not_found")
-    return submissionOf(row)
+    const now = this.clock.now()
+    const overrides = await this.repository.run((tx, candidateId) => overridesFor(tx, candidateId, [row], now))
+    return submissionOf(row, overrides.get(row.id) ?? null)
   }
 
   /** Makes a documents-ready Application an Activation Gate sample awaiting review. After the gate: `409 gate_passed`. */
@@ -125,10 +135,16 @@ export class SubmissionStateService {
       if (!row) throw new ApiException("not_found")
       // EPIC-0006 (AC-3.9): a posting hidden for this Candidate starts no sample; nothing changes. Criteria FOR SHARE.
       if (await this.repository.postingHiddenFor(trx, candidateId, row.job_posting_id, this.clock.now())) throw new ApiException("posting_hidden")
+      // v1.27.0 (PD-4.1): a manual-only Application is never a sample; nothing changes.
+      if (await this.repository.manualOnly(trx, row)) throw new ApiException("manual_application_only")
       if (row.sample_state !== null) return
       // SEC-507 / F-QA5B-01: samples exist only before the gate; the gate row is locked against a concurrent pass.
       const activation = await trx.selectFrom("activation_state").select("gate_passed_at").where("candidate_id", "=", candidateId).forShare().executeTakeFirstOrThrow()
       if (activation.gate_passed_at !== null) throw new ApiException("gate_passed")
+      // v1.24.0 (AA-3.1, D4): an override (applying or not, legacy included) or a posting that isn't ranked is never a sample.
+      if (row.override_created_at !== null || row.candidate_override_at !== null) throw new ApiException("sample_not_allowed")
+      const posting = await trx.selectFrom("candidate_posting").select("status").where("candidate_id", "=", candidateId).where("job_posting_id", "=", row.job_posting_id).executeTakeFirst()
+      if (posting?.status !== "ranked") throw new ApiException("sample_not_allowed")
       if (row.state !== "documents_ready" || row.submission_state !== null) throw new ApiException("application_state_conflict")
       await trx.updateTable("application").set({ sample_state: "awaiting_review", updated_at: this.clock.now() }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
     })
@@ -145,23 +161,32 @@ export class SubmissionStateService {
    */
   async approveSample(id: string): Promise<SampleResult> {
     const decision = await this.repository.run(async (trx, candidateId) => {
+      // EPIC-0002 B1 lock order (merge with main 0422b14): the Job Preferences row FOR SHARE before any application
+      // row or job_criteria lock, so a running preferences save's re-decision commits before the posting check below.
+      await sharePreferences(trx, candidateId)
       const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
+      // v1.27.0 (PD-4.1): a manual-only Application is never approved or sent as a sample; nothing is written.
+      if (await this.repository.manualOnly(trx, row)) throw new ApiException("manual_application_only")
       if (row.sample_state === "approved") return "already" as const
       if (row.sample_state !== "awaiting_review") throw new ApiException("not_a_sample")
       const control = await trx.selectFrom("control_state").select(["global_paused", "cost_paused"]).executeTakeFirstOrThrow()
       if (control.global_paused || control.cost_paused) return "paused" as const
+      // v1.24.0 (AA-3.2): the posting check reads the current status under the Job criteria share lock.
+      await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", candidateId).forShare().executeTakeFirstOrThrow()
       const posting = await trx.selectFrom("candidate_posting").select("status").where("candidate_id", "=", candidateId).where("job_posting_id", "=", row.job_posting_id).executeTakeFirstOrThrow()
       await trx.updateTable("application").set({ sample_state: "approved", updated_at: this.clock.now() }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
-      if (posting.status === "excluded") {
-        await trx.updateTable("application").set({ submission_state: "not_submitted", submission_kind: "sample" }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
-        return "excluded" as const
+      const refused = approvalRefusal(posting.status, row.override_created_at !== null || row.candidate_override_at !== null)
+      if (refused !== null) {
+        // Nothing is queued or sent and it does not count toward the five (AA-3.2).
+        await trx.updateTable("application").set({ submission_state: "not_submitted", submission_kind: "sample", sample_counts: false }).where("candidate_id", "=", candidateId).where("id", "=", id).execute()
+        return refused
       }
       await this.sampleQueue.enqueue(trx, id)
       return "pending" as const
     })
     if (decision === "already") return this.sampleResult(id, true)
-    if (decision === "excluded") return { ...(await this.sampleResult(id, false)), result: "excluded" }
+    if (decision === "excluded" || decision === "not_ranked" || decision === "not_allowed") return { ...(await this.sampleResult(id, false)), result: decision }
     if (decision === "paused") return { ...(await this.sampleResult(id, false)), result: "not_submitted" }
     return this.sampleResult(id, false)
   }
@@ -183,6 +208,8 @@ export class SubmissionStateService {
     await this.repository.run(async (trx, candidateId) => {
       const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
+      // v1.27.0 (PD-4.1): a manual-only Application is never queued, whatever its state; nothing changes.
+      if (await this.repository.manualOnly(trx, row)) throw new ApiException("manual_application_only")
       if (row.submission_state === "queued") return
       if (row.submission_state === "blocked" && row.blocked_reason === "automation_incomplete") throw new ApiException("automation_incomplete_not_requeueable")
       const fromBlocked = row.submission_state === "blocked" && row.blocked_reason !== "same_company_review"
@@ -195,6 +222,31 @@ export class SubmissionStateService {
         .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()
+    })
+    return this.submission(id)
+  }
+
+  /**
+   * v1.24.0 (AA-5): takes a queued Application out of the automatic queue. The
+   * row is locked FOR UPDATE, as the claim locks it, so a removal and a claim
+   * never both succeed (AA-5.3). No pause check (AA-5.4). State null is a no-op
+   * (R-4409); any state past the queue, or a minimal record, is refused.
+   */
+  async removeFromQueue(id: string): Promise<Submission> {
+    await this.repository.run(async (trx, candidateId) => {
+      const row = await trx.selectFrom("application").select(["submission_state", "details_deleted_at"]).where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
+      if (!row) throw new ApiException("not_found")
+      if (row.details_deleted_at !== null) throw new ApiException("application_state_conflict")
+      if (row.submission_state === null) return
+      if (row.submission_state !== "queued") throw new ApiException("application_state_conflict")
+      const now = this.clock.now()
+      await trx
+        .updateTable("application")
+        .set({ submission_state: null, submission_kind: null, queued_for_local_day: null, updated_at: now })
+        .where("candidate_id", "=", candidateId)
+        .where("id", "=", id)
+        .execute()
+      await this.repository.logEvent(id, "queue_removed", null, now, trx)
     })
     return this.submission(id)
   }
@@ -381,13 +433,32 @@ export class SubmissionStateService {
     return event !== undefined
   }
 
+  /**
+   * A not-submitted sample's result: `duplicate` when the worker refused it as a duplicate (C-SAMPLE-4); for a
+   * repeat approval (v1.24.0, AA-3.2), the refusal recorded at approval or at the pre-click check (`excluded`,
+   * `not_ranked`, `not_allowed`), read from the posting and the override as they are now.
+   */
+  private async notSubmittedResult(id: string, alreadyDone: boolean): Promise<SampleResult["result"]> {
+    if (await this.refusedAsDuplicate(id)) return "duplicate"
+    if (!alreadyDone) return "not_submitted"
+    const facts = await this.repository.run(async (tx, candidateId) => {
+      const app = await tx.selectFrom("application").select(["job_posting_id", "override_created_at", "candidate_override_at"]).where("candidate_id", "=", candidateId).where("id", "=", id).executeTakeFirstOrThrow()
+      const posting = await tx.selectFrom("candidate_posting").select("status").where("candidate_id", "=", candidateId).where("job_posting_id", "=", app.job_posting_id).executeTakeFirst()
+      const dropped = await tx.selectFrom("submission_event").select("detail").where("candidate_id", "=", candidateId).where("application_id", "=", id).where("kind", "=", "sample_posting_dropped").executeTakeFirst()
+      return { status: posting?.status ?? null, override: app.override_created_at !== null || app.candidate_override_at !== null, dropped: dropped?.detail ?? null }
+    })
+    if (facts.dropped === "override") return "not_allowed"
+    if (facts.dropped !== null) return "not_ranked"
+    return (facts.status === null ? null : approvalRefusal(facts.status, facts.override)) ?? "not_submitted"
+  }
+
   private async sampleResult(id: string, alreadyDone: boolean): Promise<SampleResult> {
     const row = await this.repository.findApplication(id)
     if (!row) throw new ApiException("not_found")
     const activation = await this.repository.readActivation()
     const outcome = sampleOutcome(row)
     return {
-      result: outcome === "not_submitted" && (await this.refusedAsDuplicate(id)) ? "duplicate" : outcome,
+      result: outcome === "not_submitted" ? await this.notSubmittedResult(id, alreadyDone) : outcome,
       alreadyDone,
       countingSamples: await this.repository.countingSamples(),
       gatePassedAt: activation.gate_passed_at?.toISOString() ?? null,
@@ -396,6 +467,13 @@ export class SubmissionStateService {
 }
 
 type ApplicationRow = Selectable<ApplicationTable> & { submitted_local_day: string | null; queued_for_local_day: string | null }
+
+/** v1.24.0 (AA-3.2): the approval's posting check. `excluded` first, then an override, then not ranked; null approves. */
+function approvalRefusal(status: string, overrideRecorded: boolean): "excluded" | "not_allowed" | "not_ranked" | null {
+  if (status === "excluded") return "excluded"
+  if (overrideRecorded) return "not_allowed"
+  return status === "ranked" ? null : "not_ranked"
+}
 
 function sampleOutcome(row: ApplicationRow): SampleResult["result"] {
   // Approved, waiting for the worker's job (F-QA5-01).
@@ -419,7 +497,7 @@ function reasonText(reason: string): string {
   return text
 }
 
-export function submissionOf(row: ApplicationRow): Submission {
+export function submissionOf(row: ApplicationRow, override: ApplicationOverride | null): Submission {
   const iso = (value: Date | null) => value?.toISOString() ?? null
   return {
     state: row.submission_state,
@@ -441,6 +519,7 @@ export function submissionOf(row: ApplicationRow): Submission {
     declinedAt: iso(row.declined_at),
     markedNotSubmittedAt: iso(row.marked_not_submitted_at),
     manualCompletedAt: iso(row.manual_completed_at),
+    override,
   }
 }
 

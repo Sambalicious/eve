@@ -17,6 +17,7 @@ import {
   SubmissionStatusBadge,
 } from "@/entities/application"
 import { EmployerPageLink, jobPostingCopy, jobPostingQueryOptions, UnverifiedLabels } from "@/entities/job-posting"
+import { GenerateDocumentsButton } from "@/features/generate-documents"
 import {
   criteriaNoteReason,
   FormAnswersPanel,
@@ -103,7 +104,7 @@ export function SampleReviewPage() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 {submission.data.state || isSampleSubmitting(submission.data) ? <SubmissionStatusBadge submission={submission.data} /> : <ApplicationStatusBadge state={app.data.state} />}
                 {app.data.careerProfileVersion !== null && <span>{applicationCopy.profileVersion(app.data.careerProfileVersion)}</span>}
-                <EmployerPageLink href={app.data.applicationUrl} />
+                {app.data.applicationUrl && <EmployerPageLink href={app.data.applicationUrl} />}
               </div>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:max-w-xl">
                 <dt className="text-muted-foreground">{jobPostingCopy.requisitionLabel}</dt>
@@ -131,13 +132,23 @@ export function SampleReviewPage() {
                 <span className="text-muted-foreground">{sc.rejectReasonLabel}</span> {sample.rejectReason}
               </p>
             )}
+            {/* A sample awaiting review can still get fresh documents (after a new Career Profile version, say);
+                the server refuses once it is approved or in submission. */}
+            {isAwaiting && submission.data.state === null && app.data.state === "documents_ready" && (
+              <GenerateDocumentsButton applicationId={applicationId} isRetry />
+            )}
+            {app.data.state === "generating" && (
+              <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+                {applicationCopy.writing}
+              </p>
+            )}
             <div className="grid gap-4 xl:grid-cols-12">
               <div className="flex min-w-0 flex-col gap-4 xl:col-span-7">
                 <DocumentsViewer documents={app.data.documents} coverLetterStatus={app.data.coverLetterStatus} initialTab="resume" name={name} />
                 <FormAnswersPanel applicationId={applicationId} company={company} />
               </div>
               <div className="flex min-w-0 flex-col gap-4 xl:col-span-5">
-                {posting.data?.eligibility && <EligibilityPanel eligibility={posting.data.eligibility} />}
+                {posting.data?.eligibility && <EligibilityPanel eligibility={posting.data.eligibility} employmentType={posting.data.employmentType} />}
                 {posting.data?.match && <MatchPanel match={posting.data.match} />}
               </div>
             </div>

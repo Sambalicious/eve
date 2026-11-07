@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, type ReactNode } from "react"
-import { FileQuestion, Hand, LoaderCircle, TriangleAlert } from "lucide-react"
-import { Link, useLocation, useParams } from "react-router-dom"
+import { useEffect, useRef, type ReactNode } from "react"
+import { FileQuestion, Hand, Info, LoaderCircle, TriangleAlert, UserRound } from "lucide-react"
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
 import {
@@ -17,7 +17,16 @@ import {
   applicationName,
   applicationQueryOptions,
   ApplicationStatusBadge,
+  dropLine,
   failureCopy,
+  type ApplicationDetailFocusState,
+  OverrideBadge,
+  overrideCopy,
+  PastedApplicationBadge,
+  pastedApplicationCopy,
+  overrideFactValue,
+  overrideInactiveBody,
+  showsOverrideInactive,
   submissionCopy,
   submissionQueryOptions,
   SubmissionStatusBadge,
@@ -30,6 +39,8 @@ import {
   EmployerPageLink,
   jobPostingCopy,
   jobPostingQueryOptions,
+  pastedWarning,
+  PastedWarningPanel,
   UnverifiedLabels,
 } from "@/entities/job-posting"
 import { finalStatusLabel, recordCopy, requisitionRecordsQueryOptions } from "@/entities/requisition-record"
@@ -38,6 +49,7 @@ import { ClearRecordButton } from "@/features/clear-requisition-record"
 import { DeleteRecordsMenu } from "@/features/delete-detailed-records"
 import { GenerateDocumentsButton } from "@/features/generate-documents"
 import { OutcomesList } from "@/features/record-outcome"
+import { RemoveFromQueue, useRemoveFromQueue } from "@/features/remove-from-queue"
 import { FormAnswersPanel } from "@/features/review-sample"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate, formatWatDateTime, watToday } from "@/shared/lib/format-wat"
@@ -116,18 +128,28 @@ export function ApplicationDetailPage() {
 
 function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const posting = useQuery(jobPostingQueryOptions(app.jobPostingId))
+  // PD-4.3 (MO:147): the decision comes from GET /v1/job-postings/{id}; a 404 (no longer held) shows no warning.
+  const warning = posting.data ? pastedWarning(posting.data) : null
   const submission = useQuery(submissionQueryOptions(app.id)).data
   const sent = submission ? howSent(submission) : null
   const line = submission ? statusLine(app, submission) : null
   const initialTab = useHashTab()
   useFocusHash(app.state === "documents_ready", submission !== undefined)
+  const titleRef = useFocusTitleOnArrival()
+  // "Generate again" also redoes ready documents (after a new Career Profile version, say) until the
+  // Application enters submission; a sample awaiting review still can, as nothing has been sent.
   const canGenerate =
-    app.state === "prepared" || app.state === "documents_blocked"
+    app.state === "prepared" ||
+    app.state === "documents_blocked" ||
+    (app.state === "documents_ready" &&
+      submission !== undefined &&
+      (submission.state === null || (submission.state === "blocked" && submission.blocked?.reason === "ats_below_minimum")))
   return (
     <>
       <header className="flex flex-col gap-4 border-b pb-6">
         <div className="flex items-start justify-between gap-3">
           <h1
+            ref={titleRef}
             tabIndex={-1}
             className="min-w-0 font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
           >
@@ -143,6 +165,8 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           ) : (
             <ApplicationStatusBadge state={app.state} />
           )}
+          {app.override && <OverrideBadge />}
+          {app.pastedDescription && <PastedApplicationBadge />}
           {app.careerProfileVersion !== null && (
             <span>
               {applicationCopy.profileVersion(app.careerProfileVersion)}
@@ -152,17 +176,20 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
             Created{" "}
             <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
           </span>
-          <EmployerPageLink href={app.applicationUrl} />
+          {app.applicationUrl && <EmployerPageLink href={app.applicationUrl} />}
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <dt className="text-xs text-muted-foreground">
-              {jobPostingCopy.requisitionLabel}
-            </dt>
-            <dd className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">
-              {app.requisitionId}
-            </dd>
-          </div>
+          {/* v1.27.0: a pasted Application's requisition ID is synthetic, never shown. */}
+          {!app.pastedDescription && (
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">
+                {jobPostingCopy.requisitionLabel}
+              </dt>
+              <dd className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere]">
+                {app.requisitionId}
+              </dd>
+            </div>
+          )}
           {sent && (
             <div className="flex min-w-0 flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">
@@ -191,12 +218,24 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
               <dd>{employmentTypeLabel[posting.data.employmentType]}</dd>
             </div>
           )}
+          {app.override && (
+            // C-AA-16 / C-AA-17 or C-AA-18: spans 2 columns because the reason can be long (B3).
+            <div className="col-span-2 flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">{overrideCopy.label}</dt>
+              <dd className="min-w-0 [overflow-wrap:anywhere]">
+                <DatedText text={overrideFactValue(app.override, formatWatDate(app.override.createdAt))} date={formatWatDate(app.override.createdAt)} dateTime={app.override.createdAt} />
+              </dd>
+            </div>
+          )}
           {app.expiresOn && <ExpiryItem expiresOn={app.expiresOn} app={app} submission={submission} />}
         </dl>
         {posting.data && posting.data.unverifiedLabels.length > 0 && (
           <UnverifiedLabels labels={posting.data.unverifiedLabels} />
         )}
         {line && <p className="text-sm text-pretty">{line}</p>}
+        {/* AA-5.1: every queued Application with details (Queued, for tomorrow, again, until you resume). */}
+        {/* PD-4.1: a manual-only Application never offers queue or sample actions. */}
+        {submission?.state === "queued" && app.detailsDeletedAt === null && !app.manualOnly && <RemoveFromQueueAction app={app} />}
         {submission?.state === "declined" && submission.declinedReason && (
           <div className="text-sm">
             <p className="text-muted-foreground">
@@ -208,6 +247,10 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           </div>
         )}
       </header>
+      {app.pastedDescription && <ManualOnlyNotice applicationUrl={app.applicationUrl} />}
+      {warning && <PastedWarningPanel warning={warning} body={pastedApplicationCopy.warningBody} />}
+      {/* The show rules need the submission state, so nothing shows until it has loaded. */}
+      {submission && <OverrideNotice app={app} submission={submission} />}
       {submission && <SubmissionEvidence submission={submission} />}
       {app.blocked && (
         <DocumentBlockedAlert
@@ -247,17 +290,69 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
             initialTab={initialTab}
             name={applicationName(app)}
           />
-          <FormAnswersPanel applicationId={app.id} company={app.company ?? app.requisitionId} title={ANSWERS_TITLE} showHelp={false} />
+          {/* Design r2 B3 (DR-03): a manual-only Application's form is never read, so no Answers used card. */}
+          {!app.manualOnly && (
+            <FormAnswersPanel applicationId={app.id} company={app.company ?? app.requisitionId} title={ANSWERS_TITLE} showHelp={false} />
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-7 border-t pt-7 xl:col-span-5 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
           {posting.data?.eligibility && (
-            <EligibilityPanel eligibility={posting.data.eligibility} />
+            <EligibilityPanel eligibility={posting.data.eligibility} employmentType={posting.data.employmentType} />
           )}
           {posting.data?.match && <MatchPanel match={posting.data.match} />}
           <OutcomesList applicationId={app.id} />
         </div>
       </div>
     </>
+  )
+}
+
+function RemoveFromQueueAction({ app }: { app: ApplicationDetail }) {
+  const remove = useRemoveFromQueue(app.id)
+  return (
+    <RemoveFromQueue
+      role={app.roleTitle}
+      company={app.company}
+      open={remove.open}
+      inlineError={remove.inlineError}
+      isPending={remove.isPending}
+      onOpen={remove.openDialog}
+      onClose={remove.close}
+      onConfirm={remove.confirm}
+    />
+  )
+}
+
+/**
+ * The first block under the header: the AA-4.5 "no longer applies" alert
+ * (C-AA-20, body by `notAppliesReason`, link C-AA-22), or else the B3a drop
+ * line (C-AA-40 / C-AA-41). Never both. Static: no live role.
+ */
+function OverrideNotice({ app, submission }: { app: ApplicationDetail; submission: Submission }) {
+  if (app.override && showsOverrideInactive(app, submission)) {
+    return (
+      <Alert role={undefined}>
+        <TriangleAlert aria-hidden="true" className="text-warning-text!" />
+        <AlertTitle>{overrideCopy.inactiveTitle}</AlertTitle>
+        <AlertDescription className="text-pretty">
+          {overrideInactiveBody(app.override)}{" "}
+          <Link to={`/postings/${app.jobPostingId}`} className="text-foreground underline underline-offset-4">
+            {overrideCopy.inactiveLink}
+          </Link>
+        </AlertDescription>
+      </Alert>
+    )
+  }
+  const dropDate = app.latestDrop ? formatWatDate(app.latestDrop.at) : ""
+  const line = app.latestDrop && dropLine(app, submission, dropDate)
+  if (!line || !app.latestDrop) return null
+  return (
+    <p className="flex items-start gap-1.5 text-sm text-pretty text-muted-foreground">
+      <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>
+        <DatedText text={line} date={dropDate} dateTime={app.latestDrop.at} />
+      </span>
+    </p>
   )
 }
 
@@ -321,6 +416,41 @@ function FailureAlert({ app }: { app: ApplicationDetail }) {
   )
 }
 
+/**
+ * A copy sentence with only its formatted date inside `<time>` (deck a11y,
+ * C-AA-17 and the drop line). The copy stays a single string from the deck;
+ * the date is found in it rather than re-assembling the sentence here.
+ */
+function DatedText({ text, date, dateTime }: { text: string; date: string; dateTime: string }) {
+  const at = date ? text.indexOf(date) : -1
+  if (at < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, at)}
+      <time dateTime={dateTime}>{date}</time>
+      {text.slice(at + date.length)}
+    </>
+  )
+}
+
+/**
+ * After "Prepare anyway" the route carries `focusTitle` (design B3): focus the
+ * title once the record renders, then clear the flag so a reload or Back
+ * doesn't move focus again.
+ */
+function useFocusTitleOnArrival() {
+  const ref = useRef<HTMLHeadingElement>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const wantsFocus = (location.state as Partial<ApplicationDetailFocusState> | null)?.focusTitle === true
+  useEffect(() => {
+    if (!wantsFocus || !ref.current) return
+    ref.current.focus()
+    void navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null })
+  }, [wantsFocus, navigate, location.pathname, location.search, location.hash])
+  return ref
+}
+
 function useHashTab(): DocumentKind {
   const { hash } = useLocation()
   return hash === "#cover-letter" ? "cover_letter" : "resume"
@@ -377,12 +507,16 @@ function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deleted
       </header>
       <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
         <MinimalField label={recordCopy.columns.company}>{company}</MinimalField>
-        <MinimalField label={recordCopy.columns.url}>
-          <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.applicationUrl}</span>
-        </MinimalField>
-        <MinimalField label={recordCopy.columns.requisitionId}>
-          <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.requisitionId}</span>
-        </MinimalField>
+        {app.applicationUrl && (
+          <MinimalField label={recordCopy.columns.url}>
+            <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.applicationUrl}</span>
+          </MinimalField>
+        )}
+        {!app.pastedDescription && (
+          <MinimalField label={recordCopy.columns.requisitionId}>
+            <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{app.requisitionId}</span>
+          </MinimalField>
+        )}
         <MinimalField label={recordCopy.columns.date}>
           <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
         </MinimalField>
@@ -392,6 +526,20 @@ function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deleted
         <ClearRecordButton applicationId={app.id} requisitionId={app.requisitionId} company={company} label={recordCopy.clearRecord} />
       </div>
     </>
+  )
+}
+
+/** Design B3: C-PD-60 with C-PD-61 and the employer link, or C-PD-62 when there is no link. */
+function ManualOnlyNotice({ applicationUrl }: { applicationUrl: string | null }) {
+  return (
+    <Alert role={undefined}>
+      <UserRound aria-hidden="true" />
+      <AlertTitle className="[overflow-wrap:anywhere]">{pastedApplicationCopy.manualOnlyTitle}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-1.5 [overflow-wrap:anywhere]">
+        <p>{applicationUrl ? pastedApplicationCopy.manualOnlyBody : pastedApplicationCopy.manualOnlyBodyNoLink}</p>
+        {applicationUrl && <EmployerPageLink href={applicationUrl} />}
+      </AlertDescription>
+    </Alert>
   )
 }
 

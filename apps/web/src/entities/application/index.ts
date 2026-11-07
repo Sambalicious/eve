@@ -1,6 +1,7 @@
 export type {
   Application,
   ApplicationDetail,
+  ApplicationOverride,
   ApplicationState,
   CoverLetterStatus,
   DocumentFiles,
@@ -9,7 +10,7 @@ export type {
   TailoredDocument,
 } from "./model/application"
 export { applicationName, documentDownloadUrl } from "./model/application"
-export { applicationCopy, coverLetterLine, failureCopy, type FailureAction, type FailureCopy } from "./model/copy"
+export { applicationCopy, coverLetterLine, failureCopy, overrideCopy, overrideReasonShort, type FailureAction, type FailureCopy, type OverrideReasonInput } from "./model/copy"
 export {
   applicationQueryOptions,
   applicationsQueryKey,
@@ -21,6 +22,10 @@ export {
 } from "./model/application-query"
 export { createApplication, generateDocuments } from "./api/application-repository"
 export { ApplicationStatusBadge } from "./ui/application-status-badge"
+export { OverrideBadge } from "./ui/override-badge"
+export { pastedApplicationCopy } from "./model/pasted-copy"
+export { PastedApplicationBadge } from "./ui/pasted-application-badge"
+export { dropLine, overrideFactValue, overrideInactiveBody, showsOverrideInactive, type ApplicationDetailFocusState } from "./model/override-view"
 export type {
   BlockedReason,
   BlockedSubReason,

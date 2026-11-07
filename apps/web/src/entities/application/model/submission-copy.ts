@@ -21,6 +21,7 @@ export const blockedReasonLabel: Record<BlockedReason, string> = {
   declaration: "Declaration",
   personal_data_request: "Personal data request",
   automation_incomplete: "Automation couldn't complete the form",
+  ats_below_minimum: "ATS match below your minimum",
 }
 
 /** C-BLOCK-10a to C-BLOCK-10d, fallback forms (the backend's detail line names the host or field when it knows them). */
@@ -63,9 +64,8 @@ export const submissionCopy = {
     title: "Activation Gate",
     navTitle: "Activation Gate",
     progress: (n: number) => `${n} of 5 samples approved`,
-    rows: { careerProfile: "Career Profile approved", existingApplications: "Existing applications marked complete", samples: "5 samples approved" },
-    /** C-GATE-7: this build has no `/existing-applications` screen, so the row gets this line and no link (C-GATE-6 is for when it exists). */
-    existingApplicationsLater: "You'll record existing applications on their own screen, coming in a later update.",
+    /** `existingApplications` is C-GATE-6's row label (owner decision 2026-10-30). */
+    rows: { careerProfile: "Career Profile approved", existingApplications: "List jobs you've already applied to", samples: "5 samples approved" },
     /** C-GATE-1. */
     before:
       "Automatic submission stays off until you approve your Career Profile, mark existing applications complete, and approve 5 sample Applications.",

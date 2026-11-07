@@ -31,7 +31,7 @@ async function setup(...args: Parameters<typeof openWithCriteria>) {
         .queryByRole("list", { name: list })
         ?.querySelectorAll("li") ?? [],
     chipTexts: (list: ListLabel) => [...ui.chips(list)].map((li) => li.textContent),
-    save: () => within(region).getByRole("button", { name: /Save changes|Saving…/ }),
+    save: () => within(region).getByRole("button", { name: /Save job criteria|Saving…/ }),
     async setMatch(text: string) {
       await view.user.clear(ui.match())
       if (text !== "") await view.user.type(ui.match(), text)
@@ -48,13 +48,19 @@ async function setup(...args: Parameters<typeof openWithCriteria>) {
 }
 
 describe("Settings: Job criteria section (job-criteria-settings.feature)", () => {
-  it("@ac-1.1 sits after Location and work authorization and before Contact details, with id job-criteria", async () => {
+  it("@ac-1.1 @superseded-by-B1 sits directly under Job preferences, then ATS minimum and Contact details, with id job-criteria", async () => {
+    // EPIC-0004 job-criteria-settings.feature:47 is superseded by EPIC-0002 settings-b1.feature:35.
     const { region } = await setup("/settings")
     const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
     const at = (title: string) => titles.indexOf(title)
-    expect(at("Location and work authorization")).toBeGreaterThanOrEqual(0)
-    expect(at("Job criteria")).toBe(at("Location and work authorization") + 1)
-    expect(at("Contact details")).toBe(at("Job criteria") + 1)
+    expect(at("Location and work authorization")).toBe(-1)
+    expect(at("Job preferences")).toBe(0)
+    expect(at("Job criteria")).toBe(at("Job preferences") + 1)
+    // ATS (v1.26.0): the ATS minimum sits between Job criteria and Contact details once it loads.
+    await screen.findByRole("heading", { level: 2, name: "ATS minimum" })
+    const loaded = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
+    expect(loaded.indexOf("ATS minimum")).toBe(loaded.indexOf("Job criteria") + 1)
+    expect(loaded.indexOf("Contact details")).toBe(loaded.indexOf("ATS minimum") + 1)
     expect(region).toHaveAttribute("id", "job-criteria")
   })
 
@@ -63,7 +69,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     expect(match()).toBeVisible()
     expect(input("Frameworks")).toBeVisible()
     expect(input("Technologies")).toBeVisible()
-    expect(within(region).getAllByRole("button", { name: "Save changes" })).toHaveLength(1)
+    expect(within(region).getAllByRole("button", { name: "Save job criteria" })).toHaveLength(1)
     expect(within(region).getByText("These criteria decide which postings Eve shows and ranks. Saving applies them to postings Eve already found.")).toBeVisible()
   })
 
@@ -100,7 +106,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     await view.addEntry("Technologies", "TypeScript")
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     server.events.removeAllListeners()
     expect(csrf).toBe(TEST_CSRF_TOKEN)
     expect(view.putRequests()).toEqual([
@@ -126,7 +132,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     await view.setMatch("75")
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(name).toHaveValue("Ada O. Obi")
     expect(view.documents.state.contact.fullName).toBe("Ada Obi")
     expect(view.documents.requests.filter((r) => r.path === CANDIDATE_CONTACT_PATH)).toEqual([])
@@ -137,7 +143,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     await view.user.click(within(view.region).getByRole("button", { name: "Remove Vue from Frameworks" }))
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria.frameworks).toEqual(["React"])
   })
 
@@ -148,7 +154,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     expect(within(view.region).getByText("With both lists empty, Eve doesn't skip postings for technology.")).toBeVisible()
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria).toMatchObject({ frameworks: [], technologies: [] })
   })
 
@@ -168,8 +174,8 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     expect(view.match()).toHaveAttribute("readonly")
     expect(view.input("Frameworks")).toHaveAttribute("readonly")
     release()
-    expect(await findToast("Saved.")).toBeInTheDocument()
-    expect(within(view.region).getByRole("button", { name: "Save changes" })).toBeEnabled()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
+    expect(within(view.region).getByRole("button", { name: "Save job criteria" })).toBeEnabled()
   })
 
   it("invalidates the postings queries after a save, so Postings shows re-decided statuses (AC 5.5)", async () => {
@@ -186,8 +192,8 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     const region = await criteriaSection()
     await view.user.clear(within(region).getByLabelText("Minimum core Match"))
     await view.user.type(within(region).getByLabelText("Minimum core Match"), "80")
-    await view.user.click(within(region).getByRole("button", { name: "Save changes" }))
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    await view.user.click(within(region).getByRole("button", { name: "Save job criteria" }))
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     // The cached Ranked list is marked stale by the save itself, not only by remounting.
     expect(view.app.queryClient.getQueryState(["job-postings", "list", "ranked", "", ""])?.isInvalidated).toBe(true)
 
@@ -215,7 +221,7 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     await waitFor(() => expect(alert).toHaveFocus())
     expect(view.match()).toHaveValue("85")
     expect(view.chipTexts("Frameworks")).toEqual(["Svelte"])
-    expect(screen.queryByText("Saved.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Job criteria saved.")).not.toBeInTheDocument()
   })
 
   it("SEC-006 (contract v1.15.0): a 429 too_many_requests shows the API message verbatim and keeps the unsaved input", async () => {
@@ -239,7 +245,7 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     expect(view.match()).toHaveValue("85")
     expect(view.chipTexts("Frameworks")).toEqual(["Svelte"])
     expect(view.career.state.jobCriteria).toMatchObject({ minCoreMatchPercent: 70, frameworks: [], version: 1 })
-    expect(screen.queryByText("Saved.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Job criteria saved.")).not.toBeInTheDocument()
   })
 
   it("a 500 with a message shows the retry line, never the server message, keeps the input and stores nothing", async () => {
@@ -256,7 +262,7 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     expect(view.match()).toHaveValue("85")
     expect(view.chipTexts("Frameworks")).toEqual(["Svelte"])
     expect(view.career.state.jobCriteria).toMatchObject({ minCoreMatchPercent: 70, frameworks: [], version: 1 })
-    expect(screen.queryByText("Saved.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Job criteria saved.")).not.toBeInTheDocument()
   })
 
   it("re-decision-on-save r5: a failure during re-decision shows the retry line, not the server's message, and changes nothing", async () => {
@@ -285,7 +291,7 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     await view.user.click(screen.getByRole("link", { name: "Job Postings" }))
     const ranked = await screen.findByRole("region", { name: "Job Postings, scrolls horizontally" })
     expect(within(ranked).getByRole("link", { name: "Frontend Engineer at Initech" })).toBeVisible()
-    await view.user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await view.user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
     expect(await screen.findAllByText("Skipped: core Match 60% is below your 70%.")).not.toHaveLength(0)
   })
 
@@ -404,7 +410,7 @@ describe("Job criteria: minimum core Match validation (AC 2.1, 2.2)", () => {
     await view.setMatch(input)
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria.minCoreMatchPercent).toBe(stored)
   })
 
@@ -476,7 +482,7 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     await view.addEntry("Technologies", "   Amazon Web Services Elastic Beanstalk v2   ")
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria.technologies).toEqual(["Amazon Web Services Elastic Beanstalk v2"])
   })
 
@@ -494,7 +500,7 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     await view.addEntry(list, entry)
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria[LIST_NAMES[list]]).toEqual([entry])
   })
 
@@ -503,7 +509,7 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     await view.addEntry(list, "Elixir")
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria[LIST_NAMES[list]]).toHaveLength(20)
   })
 
@@ -521,7 +527,7 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     await view.addEntry("Technologies", "Elixir")
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria.frameworks).toHaveLength(20)
     expect(view.career.state.jobCriteria.technologies).toHaveLength(20)
   })
@@ -568,7 +574,7 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     await view.addEntry(list, entry)
     await view.user.click(view.save())
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria[LIST_NAMES[list]]).toEqual([existing, entry])
   })
 
@@ -583,7 +589,7 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     await view.user.clear(view.input("Frameworks"))
     await view.user.type(view.input("Frameworks"), "Svelte")
     await view.user.click(view.save())
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria.frameworks).toEqual(["Svelte"])
   })
 
@@ -594,7 +600,7 @@ describe("Job criteria: list entries (AC 3.1 to 3.3)", () => {
     await view.user.click(view.save())
     await waitFor(() => expect(view.career.state.jobCriteria.version).toBe(3))
 
-    expect(await screen.findAllByText("Saved.")).not.toHaveLength(0)
+    expect(await screen.findAllByText("Job criteria saved.")).not.toHaveLength(0)
     expect(view.putRequests().map((r) => r.body)).toEqual([
       { minCoreMatchPercent: 75, frameworks: ["React"], technologies: [], targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" },
       { minCoreMatchPercent: 75, frameworks: ["React"], technologies: [], targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" },
@@ -664,7 +670,7 @@ describe("Job criteria: keyboard and screen reader (AC 1.5)", () => {
       within_.getByRole("button", { name: "Add to Frameworks" }),
       view.input("Technologies"),
       within_.getByRole("button", { name: "Add to Technologies" }),
-      within_.getByRole("button", { name: "Save changes" }),
+      within_.getByRole("button", { name: "Save job criteria" }),
     ]
     view.match().focus()
     const visited: (Element | null)[] = [document.activeElement]
@@ -690,7 +696,7 @@ describe("Job criteria: keyboard and screen reader (AC 1.5)", () => {
       view.input("Technologies"),
       within_.getByRole("button", { name: "Add to Technologies" }),
       within_.getByRole("button", { name: "Remove Go from Technologies" }),
-      within_.getByRole("button", { name: "Save changes" }),
+      within_.getByRole("button", { name: "Save job criteria" }),
     ]
     view.match().focus()
     const visited: (Element | null)[] = [document.activeElement]
@@ -719,7 +725,7 @@ describe("Job criteria: keyboard and screen reader (AC 1.5)", () => {
     expect(view.save()).toHaveFocus()
     await view.user.keyboard("{Enter}")
 
-    expect(await findToast("Saved.")).toBeInTheDocument()
+    expect(await findToast("Job criteria saved.")).toBeInTheDocument()
     expect(view.career.state.jobCriteria).toMatchObject({ frameworks: ["React"], technologies: ["Go"] })
   })
 

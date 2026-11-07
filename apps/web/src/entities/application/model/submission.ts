@@ -1,9 +1,10 @@
+import type { RuleNameValue } from "@eve/contracts"
 /**
  * Submission of an Application as the dashboard uses it (CONTEXT.md:
  * Confirmed Submission, Uncertain Submission, Blocked Application, Manual
  * Application, Activation Gate). Mapped from the contract's `Submission`.
  */
-import type { Application } from "./application"
+import type { Application, ApplicationOverride } from "./application"
 
 export type SubmissionState =
   | "queued"
@@ -26,6 +27,7 @@ export type BlockedReason =
   | "declaration"
   | "personal_data_request"
   | "automation_incomplete"
+  | "ats_below_minimum"
 
 export type BlockedSubReason = "budget" | "redirect" | "submit_attempt" | "value_mismatch"
 
@@ -58,6 +60,8 @@ export interface Submission {
   /** When the Candidate last marked it not submitted (C-UNC-6, C-UNC-10, C-SAMPLE-12). */
   readonly markedNotSubmittedAt: string | null
   readonly manualCompletedAt: string | null
+  /** v1.24.0: the same override object as the Application's. */
+  readonly override: ApplicationOverride | null
 }
 
 export interface SubmissionStatus {
@@ -75,7 +79,19 @@ export interface SubmissionStatus {
 }
 
 /** v1.8.0: `pending` means the approval is recorded and the worker is submitting; poll the Submission for the outcome. */
-export type SampleResultKind = "pending" | "confirmed" | "uncertain" | "blocked" | "excluded" | "duplicate" | "held" | "not_submitted"
+export type SampleResultKind =
+  | "pending"
+  | "confirmed"
+  | "uncertain"
+  | "blocked"
+  | "excluded"
+  | "duplicate"
+  | "held"
+  | "not_submitted"
+  /** v1.24.0 (AA-3.2): the posting isn't ranked and isn't excluded (C-AA-36). */
+  | "not_ranked"
+  /** v1.24.0 (AA-3.2): an override is recorded (C-AA-37). */
+  | "not_allowed"
 
 export interface SampleResult {
   readonly result: SampleResultKind
@@ -162,7 +178,7 @@ export interface SampleRow {
   readonly applicationSystem: string
   /** Match summary for C-MATCH-2; null when the posting has no Match on record. */
   readonly match: { readonly covered: number; readonly total: number } | null
-  readonly unverifiedLabels: readonly ("location" | "sponsorship" | "pay" | "hours" | "industry")[]
+  readonly unverifiedLabels: readonly RuleNameValue[]
 }
 
 /** Home's Needs you list and the sidebar badges, in one request. */

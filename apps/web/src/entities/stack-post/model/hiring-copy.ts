@@ -94,10 +94,10 @@ export const hiringCopy = {
   checkTitle: "Check this job",
   /** C-HP-CHECK-HELP: only while C-HP-HINT is on screen (Phase 1). */
   checkHelp:
-    "Paste the employer's application link from the post, not the LinkedIn post link. Eve checks that job with your usual rules.",
+    "Paste the employer's application link from the post, not the LinkedIn post link. No link? Add the job description. Eve checks that job with your usual rules.",
   /** C-HP-CHECK-HELP-SOLO: whenever C-HP-HINT is not on screen. */
   checkHelpSolo:
-    "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. Eve checks that job with your usual rules.",
+    "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. No link? Add the job description. Eve checks that job with your usual rules.",
   /** C-HP-CHECK-URL-LABEL. */
   checkUrlLabel: "Application link",
   /** C-HP-CHECK-CREATED. */
@@ -106,7 +106,7 @@ export const hiringCopy = {
   checkView: "View it",
   /** C-HP-LI-WARN. */
   linkedInWarning:
-    "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one.",
+    "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one, or add the job description.",
   /** C-HP-LI-WARN-SEND. */
   linkedInSend: "Save it anyway",
 
@@ -187,7 +187,7 @@ export const hiringCopy = {
   /** C-HP-ROW-CHECK-SR. */
   rowCheckSr: (title: string) => `Check this job from ${title}`,
   /** C-HP-ROW-HELP. */
-  rowHelp: "Paste the employer's application link from this post. Eve doesn't open the post.",
+  rowHelp: "Paste the employer's application link from this post, or add the job description. Eve doesn't open the post.",
   /** C-HP-ROW-URL-LABEL. */
   rowUrlLabel: (title: string) => `Application link for ${title}`,
   /** C-HP-ROW-CLOSE. */
@@ -211,4 +211,35 @@ export const hiringCopy = {
   /** C-HP-POSTS-EMPTY-WAITING-BODY. */
   postsEmptyWaitingBody:
     "Eve reads your Hiring Alert feeds at 02:00, 08:00, 14:00 and 20:00 WAT and keeps only LinkedIn posts and articles.",
+
+  // Explanatory help (EPIC-0009 copy deck, C-EH-HIRING-*)
+  /** C-EH-HIRING-LINE: under the view tabs, in every links-section state. */
+  helpLine:
+    "Eve doesn't open or read LinkedIn, so it can't find LinkedIn posts that match your job criteria by itself. The sections below help you find them.",
+  /** The Hiring view (i) popover. */
+  helpWhy: {
+    /** C-EH-HIRING-WHY-TRIGGER-SR. */
+    triggerSr: "Why Eve doesn't show LinkedIn posts",
+    /** C-EH-HIRING-WHY-TITLE. */
+    title: "Why Eve can't read LinkedIn",
+    /** C-EH-HIRING-WHY-REASON. */
+    reason: "LinkedIn's terms restrict automated access, so Eve never sends a request to linkedin.com.",
+    /** C-EH-HIRING-WHY-WAYS. */
+    waysLead: "Three ways to find them",
+    /** C-EH-HIRING-WHY-LINKS. */
+    links:
+      "Hiring search links open LinkedIn and Google searches in your own browser, where you're signed in. Eve doesn't see the results.",
+    /** C-EH-HIRING-WHY-LINKS-GO, to `#hiring-search-links`. */
+    linksGo: "Go to Hiring search links",
+    /** C-EH-HIRING-WHY-CHECK. */
+    check:
+      "Check this job needs the employer's application link from a post, not the post link. Eve checks it with your usual rules.",
+    /** C-EH-HIRING-WHY-CHECK-GO, to `#check-this-job`. */
+    checkGo: "Go to Check this job",
+    /** C-EH-HIRING-WHY-FEEDS. */
+    feeds:
+      "Hiring Alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you record permitted use. They miss some posts, and Eve hasn't vetted them.",
+    /** C-EH-HIRING-WHY-FEEDS-GO, to `#hiring-alert-feeds`. Same text as C-HP-POSTS-EMPTY-UNVERIFIED-ACTION; kept as its own key. */
+    feedsGo: "Go to Hiring Alert feeds",
+  },
 } as const

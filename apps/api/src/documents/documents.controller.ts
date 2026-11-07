@@ -9,6 +9,8 @@ import {
   applicationsRetentionFilterSchema,
   candidateContactSchema,
   createApplicationRequestSchema,
+  type AtsMinimum,
+  atsMinimumSchema,
 } from "@eve/contracts"
 import type { FastifyReply } from "fastify"
 import { z } from "zod"
@@ -39,7 +41,7 @@ export class ApplicationsController {
   @Post()
   @Header("cache-control", "no-store")
   async create(@Body() body: unknown, @Res({ passthrough: true }) reply: FastifyReply): Promise<CreateApplicationResponse> {
-    const result = await this.service.createApplication(parseRequest(createApplicationRequestSchema, body).jobPostingId)
+    const result = await this.service.createApplication(parseRequest(createApplicationRequestSchema, body))
     reply.status(result.created ? 201 : 200)
     return result
   }
@@ -100,6 +102,24 @@ export class CandidateContactController {
   @Header("cache-control", "no-store")
   update(@Body() body: unknown): Promise<CandidateContact> {
     return this.service.updateContact(parseRequest(candidateContactSchema, body))
+  }
+}
+
+/** v1.26.0 (ATS): the minimum ATS match for automatic submission. */
+@Controller("v1/candidate-settings/ats")
+export class AtsMinimumController {
+  constructor(private readonly service: DocumentsService) {}
+
+  @Get()
+  @Header("cache-control", "no-store")
+  read(): Promise<AtsMinimum> {
+    return this.service.atsMinimum()
+  }
+
+  @Put()
+  @Header("cache-control", "no-store")
+  update(@Body() body: unknown): Promise<AtsMinimum> {
+    return this.service.updateAtsMinimum(parseRequest(atsMinimumSchema, body))
   }
 }
 

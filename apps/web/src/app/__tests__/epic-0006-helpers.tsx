@@ -91,6 +91,11 @@ export function posting(over: Partial<JobPostingDetail> = {}): JobPostingDetail 
     postedDateKind: "published",
     ageDays: 4,
     hiddenReason: null,
+    // v1.24.0: no Application and no override offer in these EPIC-0006 fixtures.
+    applyAnyway: null,
+    applicationId: null,
+    // v1.27.0: not a pasted-description posting.
+    pastedPrepareOffered: false,
     technologies: null,
     postingText: "Acme builds payment APIs for merchants.\nRemote, open to candidates in Nigeria.",
     employmentType: "direct",
@@ -131,7 +136,7 @@ export type BoardState = {
 
 function summary(detail: JobPostingDetail): JobPostingSummary {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { postingText, employmentType, eligibility, match, technologies, ...rest } = detail
+  const { postingText, employmentType, eligibility, match, technologies, applyAnyway, applicationId, pastedPrepareOffered, ...rest } = detail
   return { ...rest, match: match && { coveredCount: match.coveredCount, totalCount: match.totalCount, thresholdPercent: match.thresholdPercent } }
 }
 
@@ -203,7 +208,9 @@ export function openBoard(path: string, initial: Partial<BoardState> = {}) {
       if (!state.paste) return apiErrorResponse("internal_error")
       const { status, created, posting: p } = state.paste
       if (created) state.hidden.push(p)
-      return json(pasteJobLinkResponseSchema, { created, posting: summary(p) }, status)
+      // v1.27.0: a link-only paste answers with `descriptionOutcome: null`.
+      const waitingReason = p.status === "waiting_to_be_checked" ? ("cost_pause" as const) : null
+      return json(pasteJobLinkResponseSchema, { created, posting: summary(p), descriptionOutcome: null, applicationId: null, waitingReason }, status)
     }),
     http.get(JOB_CRITERIA_PATH, () => json(jobCriteriaResponseSchema, state.criteria)),
     http.put(JOB_CRITERIA_PATH, async ({ request }) => {

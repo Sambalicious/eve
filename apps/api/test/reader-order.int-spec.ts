@@ -318,9 +318,10 @@ describe("the three readers of the ranking agree (8d.16, 8d.17)", () => {
     // The submission queue alone sees backend at tier 0 (as senior_frontend): the tier of backend changed for that reader only.
     const repository = app.get(SubmissionRepository)
     const original = repository.queuedForRanking.bind(repository)
-    vi.spyOn(repository, "queuedForRanking").mockImplementation(async () =>
-      (await original()).map((row) => (row.role_family === "backend" ? { ...row, role_family: "senior_frontend" } : row))
-    )
+    vi.spyOn(repository, "queuedForRanking").mockImplementation(async () => {
+      const { rows, tiers } = await original()
+      return { tiers, rows: rows.map((row) => (row.role_family === "backend" ? { ...row, role_family: "senior_frontend" } : row)) }
+    })
     const broken = await submissionQueue()
     expect(broken).toHaveLength(ranked.length)
     expect(broken).not.toEqual(ranked)

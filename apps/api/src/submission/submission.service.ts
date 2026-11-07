@@ -16,7 +16,7 @@ import { FORM_SESSION_FACTORY, type EvidenceStage, type FormRead, type FormSessi
 import { rankApplications } from "./rank-applications.js"
 import { captchaVisible, detectPageBlock, judgeResult } from "./page-rules.js"
 import { QUESTION_SCHEMAS, type QuestionSchemaSource, attachSchema } from "./question-schema.js"
-import { type ClaimRefusal, DAILY_CAP, SubmissionRepository, isSubmittableStatus } from "./submission.repository.js"
+import { type ClaimRefusal, DAILY_CAP, SubmissionRepository } from "./submission.repository.js"
 import { nextWatDay, watDay } from "./wat-day.js"
 import { CandidateFiles } from "../files/candidate-files.js"
 import { type StoredDocument, storedDocument } from "./stored-document.js"
@@ -119,9 +119,9 @@ export class SubmissionService {
     const activation = await this.repository.readActivation()
     if (activation.gate_passed_at === null) return { submitted: 0, carriedOver: 0, stoppedBy: "gate_not_passed" }
     if (!activation.automatic_enabled) return { submitted: 0, carriedOver: 0, stoppedBy: "automatic_disabled" }
-    const rows = await this.repository.queuedForRanking()
-    // Slice 8d (RF-27): the Ranked tab order, tie broken on the posting id.
-    const order = rankApplications(rows)
+    const { rows, tiers } = await this.repository.queuedForRanking()
+    // Slice 8d (RF-27): the Ranked tab order under the Candidate's tiers (B1), tie broken on the posting id.
+    const order = rankApplications(rows, tiers)
     let submitted = 0
     for (const [index, id] of order.entries()) {
       const outcome = await this.submit(id, "automatic")
@@ -167,13 +167,24 @@ export class SubmissionService {
     const app = await this.repository.findApplication(applicationId)
     const posting = await this.repository.findPostingForApplication(applicationId)
     if (!app || !posting || app.state !== "documents_ready" || posting.apply_mode !== "automatic") return { result: "refused", refusal: "not_ready" }
-    if (kind === "automatic" && !isSubmittableStatus(posting.status, posting.candidate_override_at) && app.submission_state === "queued") {
+    if (kind === "automatic" && app.submission_state === "queued") {
       // AC 6.2 (EPIC-0004 prd.r2 AC 4.6, 5.6): a status check, not an evaluation. It makes no model call and
-      // reads the stored status, which every Job criteria save has already re-decided. A queued posting no longer
-      // ranked (closed, excluded, or skipped by the criteria) is dropped, unless the Candidate chose "apply anyway"
-      // for it, which keeps skipped and excluded postings submittable.
-      await this.repository.dropQueued(applicationId, now)
-      return { result: "refused", refusal: "posting_closed" }
+      // reads the stored decision, which every Job criteria save has already re-decided. v1.24.0 (AA-2.3 to 2.5):
+      // a queued posting that is not submittable (not ranked and no applying override, hidden, or closed) returns
+      // to documents ready. The locked checks repeat this; this unlocked pass only drops early.
+      const detail = await this.repository.dropDetailUnlocked(applicationId, now)
+      if (detail !== null) {
+        await this.repository.dropQueued(applicationId, detail, now)
+        return { result: "refused", refusal: "posting_closed" }
+      }
+    }
+    // ATS minimum (0030): an automatic submission whose resume scores below the Candidate's minimum is held
+    // in Blocked Applications before any page opens. Samples are the Candidate's own review, so not gated.
+    if (kind === "automatic") {
+      const ats = await this.repository.atsGate(applicationId)
+      if (ats !== null && ats.score < ats.minimum) {
+        return this.blockBeforeClaim(applicationId, kind, "ats_below_minimum", `ATS match ${ats.score}% is below your minimum of ${ats.minimum}%.`, null)
+      }
     }
     const control = await this.repository.readControl()
     if (control.global_paused || control.cost_paused) return { result: "refused", refusal: "paused" }
@@ -212,8 +223,8 @@ export class SubmissionService {
       const page = await session.open(applyUrl)
       if (page.host !== applicationHost) throw new IncompleteError("redirect", INCOMPLETE_DETAIL.redirect(page.host))
       const pageBlock = detectPageBlock(page.text)
-      if (pageBlock) return await this.blockBeforeClaim(applicationId, pageBlock.reason, pageBlock.detail, null)
-      const sources = await this.answerSources()
+      if (pageBlock) return await this.blockBeforeClaim(applicationId, kind, pageBlock.reason, pageBlock.detail, null)
+      const sources = await this.answerSources(applicationId)
       // Scope 05d: the employer's question schema, fetched by backend code outside the browser.
       const schema = await this.schemas.forPosting({ applicationSystem: target.applicationSystem, applyUrl })
       const controls = attachSchema(page.controls, schema)
@@ -222,7 +233,7 @@ export class SubmissionService {
       if (!agentReady) {
         // No agent: code alone decides, and the first unanswerable field in form order is the reason.
         const only = assignAnswers(controls, sources)
-        if (only.block) return await this.blockBeforeClaim(applicationId, only.block.reason, only.block.detail, blockedQuestion(only.block))
+        if (only.block) return await this.blockBeforeClaim(applicationId, kind, only.block.reason, only.block.detail, blockedQuestion(only.block))
       }
       const assignment = { answers: [...plan.answers], coverLetterField: plan.coverLetterField }
 
@@ -299,7 +310,7 @@ export class SubmissionService {
         return { result: "refused", refusal: "paused" }
       }
       if (error instanceof IncompleteError) {
-        await this.repository.block(applicationId, attemptId, { reason: "automation_incomplete", subReason: error.subReason, detail: error.detail }, this.clock.now())
+        await this.repository.block(applicationId, attemptId, { reason: "automation_incomplete", subReason: error.subReason, detail: error.detail }, this.clock.now(), kind)
         return { result: "blocked" }
       }
       if (attemptId !== null) {
@@ -387,8 +398,8 @@ export class SubmissionService {
     }
   }
 
-  private async blockBeforeClaim(applicationId: string, reason: BlockedReason, detail: string, question: string | null): Promise<SubmitOutcome> {
-    await this.repository.block(applicationId, null, { reason, detail, question }, this.clock.now())
+  private async blockBeforeClaim(applicationId: string, kind: "automatic" | "sample", reason: BlockedReason, detail: string, question: string | null): Promise<SubmitOutcome> {
+    await this.repository.block(applicationId, null, { reason, detail, question }, this.clock.now(), kind)
     return { result: "blocked" }
   }
 
@@ -399,7 +410,8 @@ export class SubmissionService {
         applicationId,
         null,
         { reason: "same_company_review", detail: `Held for your review: you have an active Application at ${company ?? "this company"}.` },
-        now
+        now,
+        kind
       )
       return { result: "blocked" }
     }
@@ -410,6 +422,8 @@ export class SubmissionService {
           .set({ queued_for_local_day: nextWatDay(watDay(now)), updated_at: now })
           .where("candidate_id", "=", candidateId)
           .where("id", "=", applicationId)
+          // TM-F-02: only while still queued, so a removal is never undone.
+          .where("submission_state", "=", "queued")
           .execute()
       )
     }
@@ -502,8 +516,8 @@ export class SubmissionService {
     return { resume: document("resume"), cover_letter: document("cover_letter") }
   }
 
-  private answerSources(): Promise<AnswerSources> {
-    return this.repository.loadAnswerSources()
+  private answerSources(applicationId: string): Promise<AnswerSources> {
+    return this.repository.loadAnswerSources(applicationId)
   }
 }
 

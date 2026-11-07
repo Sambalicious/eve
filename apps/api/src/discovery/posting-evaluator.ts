@@ -2,12 +2,14 @@ import { Inject, Injectable, Logger } from "@nestjs/common"
 
 import { ModelGateway } from "../ai/model-gateway.js"
 import type { StoredSection } from "../db/schema.js"
+import { atsFit, atsKeywords } from "../ats/ats-score.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { Semaphore } from "../shared/semaphore.js"
 import { DiscoveryRepository } from "./discovery.repository.js"
 import { FX_RATES } from "./fx-rates.js"
 import {
   type CareerFact,
+  POSTING_EXTRACTION_EFFORT,
   POSTING_EXTRACTION_MAX_OUTPUT_TOKENS,
   POSTING_EXTRACTION_PURPOSE,
   POSTING_EXTRACTION_SYSTEM_PROMPT,
@@ -80,6 +82,18 @@ export class PostingEvaluator {
     }
     const posting = await this.repository.findPosting(postingId)
     if (!posting) return "not_claimed"
+    // EPIC-0002 B1 (R6-2 steps 2 and 3): an excluded family or a saved keyword the title lacks skips here, before any
+    // reservation or model call. The verdict transaction re-applies both under the then-current version (AC 5.10 widening).
+    // EPIC-0010 (architecture "Evaluation reuse"): a pasted description takes no early exit, so its keywords, Eligibility
+    // and Match are always recorded; the verdict transaction still records the same preference skip.
+    const pasted = posting.origin === "pasted_description"
+    const preferenceSkip = pasted ? null : await this.repository.skipByPreferences(postingId, this.clock.now())
+    if (preferenceSkip !== null) {
+      this.logger.log(JSON.stringify({ event: "posting.skipped_by_preferences", postingId, reason: preferenceSkip }))
+      return "evaluated"
+    }
+    // B1 (r1 E4): one preferences version per evaluation, read at its start; the Eligibility rules use only it.
+    const { version: preferencesVersion, preferences } = await this.repository.readEligibilityPreferences()
     const profile = await this.repository.approvedFacts()
     if (!profile) {
       await this.repository.markFailed(postingId, "no_career_profile", this.clock.now())
@@ -93,6 +107,7 @@ export class PostingEvaluator {
         prompt: buildExtractionPrompt(posting.posting_text, facts),
         schema: postingExtractionSchema,
         maxOutputTokens: POSTING_EXTRACTION_MAX_OUTPUT_TOKENS,
+        effort: POSTING_EXTRACTION_EFFORT,
         timeoutMs: POSTING_EXTRACTION_TIMEOUT_MS,
         jobPostingId: postingId,
         cost: { action: "Eligibility and Match check" },
@@ -106,7 +121,6 @@ export class PostingEvaluator {
         await this.repository.markFailed(postingId, result.failure, this.clock.now())
         return "failed"
       }
-      const settings = await this.repository.readSettings()
       const evaluatedAt = this.clock.now()
       // AC 4.3, 5.6: everything up to here reads no Job criteria. They are read under lock when the verdict is written.
       const assessment = assessPosting({
@@ -115,7 +129,7 @@ export class PostingEvaluator {
         structured: structuredOf(posting.structured),
         extraction: result.object,
         approvedFactIds: new Set(facts.map((fact) => fact.id)),
-        hours: { hoursCutoff: settings.hoursCutoff, hoursTimeZone: settings.hoursTimeZone },
+        preferences,
         rates: FX_RATES,
         evaluatedOn: evaluatedAt,
       })
@@ -125,6 +139,7 @@ export class PostingEvaluator {
         postingId,
         {
           roleFamily: assessment.roleFamily,
+          preferencesVersion,
           eligibility: {
             arrangement: assessment.eligibility.arrangement,
             relocationCountry: assessment.eligibility.relocationCountry,
@@ -145,6 +160,8 @@ export class PostingEvaluator {
             ],
           },
           technologies: assessment.technologies,
+          keySkills: assessment.keySkills,
+          atsFit: atsFitOf(assessment, posting.company, profile.sections),
           evaluatedAt,
         },
         (stored) => {
@@ -180,9 +197,21 @@ export class PostingEvaluator {
 }
 
 export function careerFacts(sections: readonly StoredSection[]): CareerFact[] {
-  return sections.flatMap((section) => section.facts.map((fact) => ({ id: fact.id, text: fact.text })))
+  return sections.flatMap((section) => section.facts.map((fact) => ({ id: fact.id, text: fact.text, section: sectionLabel(section) })))
+}
+
+/** "Senior Frontend Engineer, Acme" for a role; the bare title otherwise. */
+function sectionLabel(section: StoredSection): string {
+  return section.organization ? `${section.title}, ${section.organization}` : section.title
 }
 
 function structuredOf(value: Record<string, unknown>): StructuredFields {
   return { ...EMPTY_STRUCTURED, ...(value as Partial<StructuredFields>) }
+}
+
+/** ATS fit of the posting against the approved profile (titles and facts), or null when the posting names no keywords. */
+function atsFitOf(assessment: Readonly<{ technologies: readonly { name: string; quote: string }[] | null; keySkills: readonly { name: string; quote: string }[] | null }>, company: string | null, sections: readonly StoredSection[]): number | null {
+  const keywords = atsKeywords(assessment.technologies, assessment.keySkills, company)
+  if (keywords.length === 0) return null
+  return atsFit(keywords, sections.flatMap((section) => [section.title, ...section.facts.map((fact) => fact.text)]).join("\n"))
 }

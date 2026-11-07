@@ -2,10 +2,15 @@ import { createHash, randomUUID } from "node:crypto"
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common"
 import type {
+  ApiErrorCode,
+  ApplicationOverride,
+  CreateApplicationRequest,
+  LatestDrop,
   ApplicationsRetentionFilter,
   ApplicationDetail,
   ApplicationSummary,
   ApplicationsResponse,
+  AtsMinimum,
   CandidateContact,
   CreateApplicationResponse,
   DocumentFormatValue,
@@ -13,7 +18,7 @@ import type {
   DocumentsListResponse,
   TailoredDocument,
 } from "@eve/contracts"
-import { documentDownloadPath } from "@eve/contracts"
+import { documentDownloadPath, latestDropReasonOf, queuedPostingDroppedDetailSchema } from "@eve/contracts"
 import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
@@ -23,8 +28,14 @@ import { type LocalDate, watDate } from "../records/expiry-date.js"
 import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { validateDocument } from "./document-claims.js"
+import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
+import { type LetterTarget, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
+import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_SYSTEM_PROMPT, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, supportedTexts } from "./meaning-check.js"
 import {
+  GENERATION_EFFORT,
+  aliasFacts,
+  resolveFactIds,
+  withRoleHeadings,
   GENERATION_MAX_OUTPUT_TOKENS,
   GENERATION_PURPOSE,
   GENERATION_SYSTEM_PROMPT,
@@ -36,11 +47,14 @@ import {
   toResumeContent,
   withoutContactFacts,
 } from "./document-generation.js"
-import { type ContactHeader, type DocumentContent, type DocumentKind, plainTextOf } from "./document-model.js"
+import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type ResumeContent, plainTextOf } from "./document-model.js"
 import { STORAGE_NAME } from "./document-storage.js"
 import { CandidateFiles } from "../files/candidate-files.js"
 import { CandidateScope } from "../db/candidate-scope.js"
-import { DocumentsRepository, type StoredDocument } from "./documents.repository.js"
+import { type CreateOutcome, DocumentsRepository, type StoredDocument } from "./documents.repository.js"
+import { applicationOverride } from "./override.js"
+import { manualPostingIds, overridesFor } from "./override-reader.js"
+import { publicLink } from "../discovery/pasted-description-store.js"
 import { renderDocx, renderPdf, verifyPdfText, wordIntegrity } from "./render.js"
 
 export type GenerationOutcome = "ready" | "blocked" | "failed" | "busy"
@@ -79,15 +93,17 @@ export class DocumentsService implements OnApplicationBootstrap {
     }
   }
 
-  /** Scope item 1: a ranked Job Posting becomes an Application, once per requisition. Apply anyway: skipped and excluded postings too. */
-  async createApplication(jobPostingId: string): Promise<CreateApplicationResponse> {
-    const result = await this.repository.createIfRanked(jobPostingId, this.clock.now())
-    if (result.outcome === "not_found") throw new ApiException("not_found")
-    if (result.outcome === "hidden") throw new ApiException("posting_hidden")
-    if (result.outcome === "not_eligible") throw new ApiException("application_not_eligible")
+  /**
+   * Scope item 1 and v1.24.0 apply anyway: a ranked Job Posting becomes an
+   * Application, once per requisition; an overridable one only with an
+   * acknowledgement of its current decision (api-contract.md "Order of checks").
+   */
+  async createApplication(request: CreateApplicationRequest): Promise<CreateApplicationResponse> {
+    const result = await this.repository.createIfRanked(request.jobPostingId, request.acknowledgement?.decision ?? null, this.clock.now())
+    if (result.outcome !== "ok") throw new ApiException(CREATE_REFUSAL[result.outcome])
     const row = await this.repository.findApplication(result.id)
     if (!row) throw new ApiException("internal_error")
-    return { created: result.created, application: summaryOf(row, await this.graceEnd()) }
+    return { created: result.created, application: await this.summary(row) }
   }
 
   /**
@@ -97,13 +113,13 @@ export class DocumentsService implements OnApplicationBootstrap {
    */
   async list(retention: ApplicationsRetentionFilter | null = null): Promise<ApplicationsResponse> {
     const graceEnd = await this.graceEnd()
-    if (retention === null) return { applications: (await this.repository.listApplications()).map((row) => summaryOf(row, graceEnd)) }
+    if (retention === null) return { applications: await this.summaries(await this.repository.listApplications(), graceEnd) }
     const today = watDate(this.clock.now())
     const rows = (await this.repository.listLiveApplications())
       .filter((row) => matchesRetentionFilter(row, retention, today, graceEnd))
       .map((row) => ({ row, expiry: expiresOn(row, graceEnd)! }))
       .sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : a.row.created_at.getTime() - b.row.created_at.getTime() || (a.row.id < b.row.id ? -1 : 1)))
-    return { applications: rows.slice(0, 500).map(({ row }) => summaryOf(row, graceEnd)) }
+    return { applications: await this.summaries(rows.slice(0, 500).map(({ row }) => row), graceEnd) }
   }
 
   async detail(id: string): Promise<ApplicationDetail> {
@@ -111,7 +127,14 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (!row) throw new ApiException("not_found")
     const documents = await this.repository.listDocuments([id])
     const contact = await this.contactHeader()
-    return { ...summaryOf(row, await this.graceEnd()), documents: sortKinds(documents).map((document) => documentView(document, contact)) }
+    const facts = await this.repository.detailFacts(row, this.clock.now())
+    const override = applicationOverride(row, facts.posting)
+    return {
+      ...summaryOf(row, await this.graceEnd(), override, await this.tenant.run((tx) => manualPostingIds(tx, [row.job_posting_id]))),
+      documents: sortKinds(documents).map((document) => documentView(document, contact)),
+      posting: row.details_deleted_at === null && facts.posting !== null ? { status: facts.posting.decision.status, hidden: facts.posting.hidden } : null,
+      latestDrop: latestDropOf(row, override, facts.latestQueueEvent),
+    }
   }
 
   async documentsList(): Promise<DocumentsListResponse> {
@@ -123,8 +146,8 @@ export class DocumentsService implements OnApplicationBootstrap {
       const view = (kind: DocumentKind) => {
         const document = own.find((candidate) => candidate.kind === kind)
         if (!document) return null
-        const { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl } = documentView(document, null)
-        return { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl }
+        const { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl, ats } = documentView(document, null)
+        return { kind: documentKind, careerProfileVersion, createdAt, pdfUrl, docxUrl, ats }
       }
       return [
         {
@@ -132,6 +155,7 @@ export class DocumentsService implements OnApplicationBootstrap {
           company: application.company,
           roleTitle: application.role_title,
           requisitionId: application.requisition_id,
+          pastedDescription: isPastedRequisition(application.requisition_id),
           coverLetterStatus: application.cover_letter_status,
           resume: view("resume"),
           coverLetter: view("cover_letter"),
@@ -153,7 +177,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const contact = await this.repository.readContact()
     if (contact.full_name.trim() === "") throw new ApiException("contact_details_missing")
     if (!(await this.repository.startGenerating(id, this.clock.now()))) {
-      return summaryOf(row, await this.graceEnd())
+      return this.summary(row)
     }
     const task = this.generate(id)
       .catch((error: unknown) => {
@@ -163,7 +187,45 @@ export class DocumentsService implements OnApplicationBootstrap {
       .finally(() => this.inFlight.delete(task))
     this.inFlight.add(task)
     const started = await this.repository.findApplication(id)
-    return summaryOf(started ?? row, await this.graceEnd())
+    return this.summary(started ?? row)
+  }
+
+  /**
+   * The meaning check: lines that fail the word check only on lower-case wording go to one model call.
+   * Returns the texts it explicitly marked supported. Any failure returns none, so nothing extra passes.
+   */
+  private async checkMeaning(
+    applicationId: string,
+    resume: ResumeContent,
+    letter: CoverLetterContent,
+    facts: ReadonlyMap<string, string>,
+    letterTarget: LetterTarget,
+    contact: ContactHeader
+  ): Promise<Set<string>> {
+    const resumeLines = [...resume.summary, ...resume.experience.flatMap((entry) => entry.bullets), ...resume.skills]
+    const items: MeaningCheckItem[] = [
+      ...resumeLines.filter((line) => needsMeaningCheck(line, facts, null, contact)),
+      ...letter.paragraphs.filter((line) => needsMeaningCheck(line, facts, letterTarget, contact)),
+    ].map((line) => ({ line, facts: line.factIds.map((factId) => facts.get(factId) ?? "") }))
+    if (items.length === 0) return new Set()
+    const result = await this.gateway.generateObject({
+      purpose: MEANING_CHECK_PURPOSE,
+      system: MEANING_CHECK_SYSTEM_PROMPT,
+      prompt: buildMeaningCheckPrompt(items),
+      schema: meaningCheckSchema,
+      maxOutputTokens: MEANING_CHECK_MAX_OUTPUT_TOKENS,
+      effort: MEANING_CHECK_EFFORT,
+      timeoutMs: MEANING_CHECK_TIMEOUT_MS,
+      applicationId,
+      cost: { action: "document generation", haltOnGlobalPause: true },
+    })
+    if (!result.ok) {
+      this.logger.log(JSON.stringify({ event: "documents.meaning_check_failed", applicationId, failure: result.failure }))
+      return new Set()
+    }
+    const supported = supportedTexts(items, result.object)
+    this.logger.log(JSON.stringify({ event: "documents.meaning_checked", applicationId, checked: items.length, supported: supported.size }))
+    return supported
   }
 
   /** Waits for generations started by this process. Used by tests. */
@@ -185,12 +247,22 @@ export class DocumentsService implements OnApplicationBootstrap {
     const contact = await this.contactHeader()
     const sections = withoutContactFacts(profile.sections as StoredSection[], contact)
     const target = { company: application.company, roleTitle: application.role_title, text: posting?.posting_text ?? "" }
+    const aliased = aliasFacts(sections)
+    // ATS: the posting's keywords, and those the profile states with the (aliased) facts that state them.
+    const keywords = atsKeywords(posting?.technologies ?? null, posting?.ats_skills ?? null, application.company)
+    const profileText = sections.flatMap((section) => [section.title, ...section.facts.map((fact) => fact.text)]).join("\n")
+    const atsTargets = keywords.flatMap(({ keyword }) => {
+      const stating = aliased.sections.flatMap((section) => section.facts.filter((fact) => containsKeyword(normaliseForAts(fact.text), keyword)).map((fact) => fact.id))
+      return stating.length > 0 ? [{ keyword, factIds: stating.slice(0, 3) }] : []
+    })
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
       system: GENERATION_SYSTEM_PROMPT,
-      prompt: buildGenerationPrompt(sections, target, emphasisThemes(sections)),
+      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+      tier: "documents",
+      effort: GENERATION_EFFORT,
       timeoutMs: GENERATION_TIMEOUT_MS,
       applicationId: id,
       cost: { action: "document generation", haltOnGlobalPause: true },
@@ -206,14 +278,27 @@ export class DocumentsService implements OnApplicationBootstrap {
       await this.repository.markFailed(id, result.failure, now())
       return "failed"
     }
+    const generated = resolveFactIds(result.object, aliased.realId)
     const facts = new Map(sections.flatMap((section) => factsOf(section)))
     const letterTarget = { employer: application.company ?? "", roleTitle: application.role_title ?? "" }
+    const sectionOfFact = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, section.id] as const)))
+    const wording = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, fact.text] as const)))
+    const draftResume = withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact)
+    const draftLetter = toCoverLetterContent(generated.coverLetter, target)
+    const meaningChecked = await this.checkMeaning(id, draftResume, draftLetter, facts, letterTarget, contact)
+    const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked)
+    const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked)
+    if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
+    if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
+    // Scored on exactly what will be stored and printed, after every check.
+    const ats = scoreAts(keywords, plainTextOf(tailoredResume.resume, contact).join("\n"), profileText)
+    this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", toResumeContent(result.object.resume)],
-      ["cover_letter", toCoverLetterContent(result.object.coverLetter, target)],
+      ["resume", { ...tailoredResume.resume, ats }],
+      ["cover_letter", tailoredLetter.letter],
     ]
     for (const [kind, content] of documents) {
-      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact)
+      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked)
       if (!validation.ok) {
         await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
         return "blocked"
@@ -259,6 +344,8 @@ export class DocumentsService implements OnApplicationBootstrap {
       throw error
     }
     await this.removeFiles(outcome.remove)
+    // An automatic submission held below the ATS minimum goes back to the queue once its new resume reaches it.
+    if (outcome.recorded) await this.repository.requeueAtsHeld(now(), id)
     return outcome.recorded ? "ready" : "failed"
   }
 
@@ -299,6 +386,18 @@ export class DocumentsService implements OnApplicationBootstrap {
     return { bytes, filename: downloadName(application, kind, format) }
   }
 
+  /** v1.26.0 (ATS): the Candidate's minimum ATS match for automatic submission (default 40 without a row). */
+  async atsMinimum(): Promise<AtsMinimum> {
+    return { minAtsPercent: await this.repository.readAtsMinimum() }
+  }
+
+  async updateAtsMinimum(request: AtsMinimum): Promise<AtsMinimum> {
+    await this.repository.writeAtsMinimum(request.minAtsPercent, this.clock.now())
+    // Lowering the minimum releases every held Application whose resume now reaches it.
+    await this.repository.requeueAtsHeld(this.clock.now())
+    return this.atsMinimum()
+  }
+
   async contact(): Promise<CandidateContact> {
     const row = await this.repository.readContact()
     return { fullName: row.full_name, lines: row.lines }
@@ -307,6 +406,21 @@ export class DocumentsService implements OnApplicationBootstrap {
   async updateContact(contact: CandidateContact): Promise<CandidateContact> {
     await this.repository.updateContact(contact.fullName, contact.lines, this.clock.now())
     return this.contact()
+  }
+
+  /** One Application's summary with its override (v1.24.0). */
+  private async summary(row: Selectable<ApplicationTable>): Promise<ApplicationSummary> {
+    return (await this.summaries([row], await this.graceEnd()))[0]!
+  }
+
+  /** Summaries with `override` from one posting-state read for all rows (no N+1). */
+  private async summaries(rows: readonly Selectable<ApplicationTable>[], graceEnd: LocalDate): Promise<ApplicationSummary[]> {
+    const now = this.clock.now()
+    const { overrides, manual } = await this.tenant.run(async (tx, candidateId) => ({
+      overrides: await overridesFor(tx, candidateId, rows, now),
+      manual: await manualPostingIds(tx, rows.map((row) => row.job_posting_id)),
+    }))
+    return rows.map((row) => summaryOf(row, graceEnd, overrides.get(row.id) ?? null, manual))
   }
 
   /** The scope's Candidate's launch grace end (E4.6), read in their transaction. */
@@ -327,15 +441,27 @@ function factsOf(section: StoredSection): Array<[string, string]> {
   return section.facts.map((fact) => [fact.id, heading === "" ? fact.text : `${fact.text}. ${heading}`])
 }
 
-/** `graceEnd`: the launch grace end from `readGraceEnd` (E4.6), so `expiresOn` matches the job's date. */
-export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate): ApplicationSummary {
+/** v1.27.0: an Application made from a pasted description has the synthetic requisition `pasted:<posting id>`. */
+export function isPastedRequisition(requisitionId: string): boolean {
+  return requisitionId.startsWith("pasted:")
+}
+
+/**
+ * `graceEnd`: the launch grace end from `readGraceEnd` (E4.6), so `expiresOn` matches the job's date.
+ * `manualPostings` (v1.27.0): the posting ids whose apply mode is manual (`manualPostingIds`). Lists that only
+ * hold automatic Applications (submissions, samples) leave it out; a pasted Application is manual either way.
+ */
+export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate, override: ApplicationOverride | null, manualPostings: ReadonlySet<string> = new Set()): ApplicationSummary {
+  const pastedDescription = isPastedRequisition(row.requisition_id)
   return {
     id: row.id,
     jobPostingId: row.job_posting_id,
     company: row.company,
     roleTitle: row.role_title,
     requisitionId: row.requisition_id,
-    applicationUrl: row.application_url,
+    applicationUrl: publicLink(row.application_url),
+    pastedDescription,
+    manualOnly: pastedDescription || manualPostings.has(row.job_posting_id),
     state: row.state,
     careerProfileVersion: row.career_profile_version,
     blockedDocument: row.blocked_document,
@@ -346,7 +472,41 @@ export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate
     updatedAt: row.updated_at.toISOString(),
     detailsDeletedAt: row.details_deleted_at?.toISOString() ?? null,
     expiresOn: expiresOn(row, graceEnd),
+    // v1.27.0: never an override for a pasted Application (none is ever recorded).
+    override: pastedDescription ? null : override,
   }
+}
+
+/** api-contract.md v1.24.0 refusal codes of `POST /v1/applications`, by create outcome. */
+const CREATE_REFUSAL = {
+  not_found: "not_found",
+  hidden: "posting_hidden",
+  not_eligible: "application_not_eligible",
+  override_not_allowed: "override_not_allowed",
+  override_acknowledgement_missing: "override_acknowledgement_missing",
+  override_decision_changed: "override_decision_changed",
+  override_application_state: "override_application_state",
+} as const satisfies Record<Exclude<CreateOutcome["outcome"], "ok">, ApiErrorCode>
+
+/** Event kinds that drop a queued Application (contract drop table; EPIC-0002 B1 "Drop event"). */
+const DROP_EVENT_KINDS: ReadonlySet<string> = new Set(["queued_posting_dropped", "queued_posting_preferences_changed"])
+
+/**
+ * `ApplicationDetail.latestDrop` (design B3a): only with no submission state and
+ * details present, when the latest queue-leaving event is a drop later than the
+ * override's time. Events before v1.24.0 have detail null (not_submittable).
+ * EPIC-0002 B1 (merge with main 0422b14): `queued_posting_preferences_changed`
+ * is the same drop, caused by the Candidate's rules, with the same detail.
+ */
+export function latestDropOf(
+  row: Readonly<{ submission_state: string | null; details_deleted_at: Date | null }>,
+  override: ApplicationOverride | null,
+  event: Readonly<{ kind: string; detail: string | null; created_at: Date }> | null
+): LatestDrop | null {
+  if (row.submission_state !== null || row.details_deleted_at !== null || event === null || !DROP_EVENT_KINDS.has(event.kind)) return null
+  if (override !== null && event.created_at.getTime() <= Date.parse(override.createdAt)) return null
+  const detail = queuedPostingDroppedDetailSchema.safeParse(event.detail)
+  return { at: event.created_at.toISOString(), reason: latestDropReasonOf(detail.success ? detail.data : null) }
 }
 
 function documentView(row: Selectable<TailoredDocumentTable>, contact: ContactHeader | null): TailoredDocument {
@@ -358,6 +518,7 @@ function documentView(row: Selectable<TailoredDocumentTable>, contact: ContactHe
     pdfUrl: documentDownloadPath(row.application_id, row.kind, "pdf"),
     docxUrl: documentDownloadPath(row.application_id, row.kind, "docx"),
     previewText: contact === null ? [] : plainTextOf(content, contact),
+    ats: content.kind === "resume" && content.ats ? content.ats : null,
   }
 }
 
@@ -380,6 +541,8 @@ export function downloadName(application: Pick<ApplicationTable, "company" | "re
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 60)
-  const parts = [label, safe(application.company ?? ""), safe(application.requisition_id)].filter((part) => part !== "")
+  // v1.27.0: a pasted Application's synthetic requisition key never appears in the name ("Resume - Paystack.pdf").
+  const requisition = isPastedRequisition(application.requisition_id) ? "" : safe(application.requisition_id)
+  const parts = [label, safe(application.company ?? ""), requisition].filter((part) => part !== "")
   return `${parts.join(" - ")}.${format}`
 }

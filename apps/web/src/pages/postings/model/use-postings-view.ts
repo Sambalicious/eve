@@ -62,8 +62,7 @@ export function usePostingsView({
     tab !== "all" &&
     !!latest &&
     rows.length === 0 &&
-    !isPlaceholder &&
-    (tab === "ranked" || latest.hiddenCounts.total > 0)
+    !isPlaceholder
   const any = useQuery({ ...anyJobPostingQueryOptions(), enabled: needsAnyCheck })
 
   // What a settled view shows (design-spec r2 B2), or undefined while it isn't settled: a
@@ -175,7 +174,8 @@ export function usePostingsView({
 }
 
 /** What the tab section shows once a view has settled: the list or one of the B2 empty states. */
-export type PostingsContent = "list" | "filterEmpty" | "allHidden" | "criteriaEmpty" | "firstRun" | "rankedEmpty"
+/** v1.23.0 (B1): Skipped by rules and Excluded families have their own empty states (F18a steps 6, 8). */
+export type PostingsContent = "list" | "filterEmpty" | "allHidden" | "criteriaEmpty" | "firstRun" | "rankedEmpty" | "skippedEmpty" | "excludedEmpty"
 
 /**
  * EPIC-0006 design-spec.r1 B4 precedence for a settled page (the load error is handled
@@ -203,8 +203,9 @@ export function settledContent(view: {
     if (view.anyPending) return undefined
     if (view.anyExists === false) return "allHidden"
   }
-  if (tab !== "ranked") return "firstRun"
-  if (!isFiltered && latest.criteriaEmptyState) return "criteriaEmpty"
+  if (tab === "ranked" && !isFiltered && latest.criteriaEmptyState) return "criteriaEmpty"
   if (view.anyPending) return undefined
-  return view.anyExists === false ? "firstRun" : "rankedEmpty"
+  // First run (nothing on any tab) shows the first-run state on every tab, as built (F18a step 8).
+  if (view.anyExists === false) return "firstRun"
+  return tab === "ranked" ? "rankedEmpty" : tab === "skipped" ? "skippedEmpty" : "excludedEmpty"
 }

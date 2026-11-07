@@ -40,8 +40,9 @@ import { type VisibilityContext, hiddenReasonSql, visibleSql } from "./visibilit
  * `job_posting p`. Status, skip reason, origin and discovery time come from
  * `cp`; title, `title_folded`, `role_family` and the employer board from `p`.
  * Match evidence joins on `(candidate_id, job_posting_id)`. Rank, counts and
- * cursors therefore cover only this Candidate's postings. The tier map is still
- * the built TIER (slice B reads it from the Candidate's preferences).
+ * cursors therefore cover only this Candidate's postings. EPIC-0002 B1: the tier
+ * map is the Candidate's (`rankTiersOf(preferences.roleFamilyTiers)`), read once
+ * per request in the same transaction.
  *
  * EPIC-0006 (AC-3.2, AC-3.3): every query ANDs `visibleSql('p', ctx)`, so
  * hidden postings appear on no tab and count in no total, and ranks number
@@ -53,8 +54,8 @@ import { type VisibilityContext, hiddenReasonSql, visibleSql } from "./visibilit
 export type PageFilter = Readonly<{ families: readonly RoleFamilyValue[]; foldedKeyword: string | null }>
 
 /** A posting as one Candidate sees it: the shared facts plus their own `candidate_posting` state. */
-export type CandidatePostingView = Omit<Selectable<JobPostingTable>, "posting_text" | "structured" | "title_folded" | "technologies" | "prefilter_skip" | "seniority_marker"> &
-  Omit<Selectable<CandidatePostingTable>, "candidate_id" | "job_posting_id" | "checking_since">
+export type CandidatePostingView = Omit<Selectable<JobPostingTable>, "posting_text" | "structured" | "title_folded" | "technologies" | "ats_skills" | "prefilter_skip" | "seniority_marker" | "owner_candidate_id" | "paste_fingerprint"> &
+  Omit<Selectable<CandidatePostingTable>, "candidate_id" | "job_posting_id" | "preferences_version" | "checking_since">
 
 export type PageRow = Readonly<
   CandidatePostingView & {
@@ -66,6 +67,10 @@ export type PageRow = Readonly<
     /** EPIC-0004 AC 4.5: `technologies is null`; the list never carries the technology items. */
     technologies_missing: boolean
     tier: number
+    /** Ranked tab only: ATS fit 0 to 100, -1 without one (0029). */
+    ats_fit?: number | null
+    /** Newest-first tabs: the stored ATS fit, null without one. */
+    posting_ats_fit?: number | null
     from_employer_board: boolean
     discovered_us: string
     rank_discovered_us: string
@@ -73,13 +78,29 @@ export type PageRow = Readonly<
 >
 
 const SKIPPED_STATUSES = ["excluded", "skipped"] as const
+/** EPIC-0002 B1 (D17): the reason that moves a skip from Skipped by rules and All to Excluded families. */
+const EXCLUDED_FAMILY = sql.lit("excluded_role_family")
 
-/** `CASE role_family WHEN … END`, generated from the one TIER table; anything else (null included) gets `other`'s tier. */
-export function tierSql(column: RawBuilder<unknown>): RawBuilder<number> {
-  const whens = (Object.entries(TIER) as [RoleFamily, number][])
-    .filter(([family]) => family !== "other")
-    .map(([family, tier]) => sql`when ${sql.lit(family)} then ${sql.lit(tier)}`)
-  return sql<number>`(case ${column} ${sql.join(whens, sql` `)} else ${sql.lit(TIER.other)} end)`
+/** A Candidate's tier sort keys (`rankTiersOf(preferences.roleFamilyTiers)`), one per catalog family. */
+export type TierMap = Readonly<Record<RoleFamily, number>>
+
+/**
+ * `CASE role_family WHEN … END` over the Candidate's tier map (EPIC-0002 B1,
+ * r4 "tierSql(tiers)"). Every family and tier is an integer literal from a
+ * closed set (the catalog keys and 0 to 3), so nothing user-typed reaches the
+ * SQL text. Anything else (null included) gets `other`'s tier. `rankPostings`
+ * takes the same map, so the SQL order and the in-memory order cannot drift.
+ */
+export function tierSql(column: RawBuilder<unknown>, tiers: TierMap = TIER): RawBuilder<number> {
+  const whens = (Object.keys(TIER) as RoleFamily[])
+    .filter((family) => family !== "other")
+    .map((family) => sql`when ${sql.lit(family)} then ${sql.lit(integerTier(tiers[family]))}`)
+  return sql<number>`(case ${column} ${sql.join(whens, sql` `)} else ${sql.lit(integerTier(tiers.other))} end)`
+}
+
+function integerTier(value: number | undefined): number {
+  if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 9) throw new Error("tier sort key out of range")
+  return value as number
 }
 
 const coverageSql = (covered: RawBuilder<unknown>, total: RawBuilder<unknown>) =>
@@ -97,17 +118,19 @@ const POSTINGS = sql`candidate_posting cp join job_posting p on p.id = cp.job_po
   left join match_evidence m on m.job_posting_id = cp.job_posting_id and m.candidate_id = cp.candidate_id`
 
 /** Every ranked posting with its sort columns and global rank. */
-function rankedRows(candidateId: string, ctx: VisibilityContext): RawBuilder<unknown> {
-  const tier = tierSql(sql.ref("p.role_family"))
+function rankedRows(candidateId: string, ctx: VisibilityContext, tiers: TierMap): RawBuilder<unknown> {
+  const tier = tierSql(sql.ref("p.role_family"), tiers)
   const covered = sql`coalesce(m.covered_count, 0)`
   const total = sql`coalesce(m.total_count, 0)`
   const ms = sql`date_trunc('milliseconds', cp.discovered_at)`
   const fromEmployer = sql`(cp.origin = 'employer_board')`
+  // ATS fit (0029) right after the Candidate's tier: -1 without one, so those sort last within a tier.
+  const atsFit = sql`coalesce(m.ats_fit, -1)`
   return sql`
     select ${COLUMNS}, p.title_folded, m.covered_count, m.total_count, m.threshold,
-      ${tier} as tier, ${coverageSql(covered, total)} as coverage, ${fromEmployer} as from_employer_board,
+      ${tier} as tier, ${atsFit} as ats_fit, ${coverageSql(covered, total)} as coverage, ${fromEmployer} as from_employer_board,
       ${ms} as rank_discovered_at, ${usOf(sql.ref("cp.discovered_at"))} as discovered_us, ${usOf(ms)} as rank_discovered_us,
-      (row_number() over (order by ${tier}, ${coverageSql(covered, total)} desc, ${fromEmployer} desc, ${ms}, p.id))::int as rank
+      (row_number() over (order by ${tier}, ${atsFit} desc, ${coverageSql(covered, total)} desc, ${fromEmployer} desc, ${ms}, p.id))::int as rank
     from ${POSTINGS}
     where cp.candidate_id = ${candidateId}::uuid and cp.status = 'ranked' and ${visibleSql("p", ctx)}`
 }
@@ -119,10 +142,18 @@ function filterParts(alias: string, filter: PageFilter): RawBuilder<unknown>[] {
   return parts
 }
 
+/**
+ * EPIC-0002 B1 four tabs (api-contract-b1 "Skip reasons and tabs", r4 "B: four
+ * tabs"). Each posting is on exactly one of All and Excluded families; a
+ * skipped row with a null reason stays on Skipped by rules (`is distinct from`).
+ */
 function tabParts(alias: string, tab: PostingsTabValue): RawBuilder<unknown>[] {
-  if (tab === "ranked") return [sql`${sql.ref(`${alias}.status`)} = 'ranked'`]
-  if (tab === "skipped") return [sql`${sql.ref(`${alias}.status`)} in (${sql.join(SKIPPED_STATUSES.map((status) => sql.lit(status)))})`]
-  return []
+  const status = sql.ref(`${alias}.status`)
+  const reason = sql.ref(`${alias}.skip_reason`)
+  if (tab === "ranked") return [sql`${status} = 'ranked'`]
+  if (tab === "skipped") return [sql`${status} in (${sql.join(SKIPPED_STATUSES.map((value) => sql.lit(value)))})`, sql`${reason} is distinct from ${EXCLUDED_FAMILY}`]
+  if (tab === "excluded_family") return [sql`${status} = 'skipped'`, sql`${reason} = ${EXCLUDED_FAMILY}`]
+  return [sql`not (${status} = 'skipped' and ${reason} is not distinct from ${EXCLUDED_FAMILY})`]
 }
 
 const and = (parts: RawBuilder<unknown>[]) => (parts.length === 0 ? sql`true` : sql.join(parts, sql` and `))
@@ -130,9 +161,9 @@ const and = (parts: RawBuilder<unknown>[]) => (parts.length === 0 ? sql`true` : 
 function rankedAfter(key: Extract<PostingKey, { kind: "ranked" }>): RawBuilder<unknown> {
   const cov = coverageSql(sql`${key.covered}::int`, sql`${key.total}::int`)
   const at = timestampOf(key.discoveredUs)
-  return sql`(r.tier > ${key.tier} or (r.tier = ${key.tier} and (r.coverage < ${cov} or (r.coverage = ${cov} and (
+  return sql`(r.tier > ${key.tier} or (r.tier = ${key.tier} and (r.ats_fit < ${key.atsFit} or (r.ats_fit = ${key.atsFit} and (r.coverage < ${cov} or (r.coverage = ${cov} and (
     r.from_employer_board < ${key.fromEmployerBoard} or (r.from_employer_board = ${key.fromEmployerBoard} and (
-      r.rank_discovered_at > ${at} or (r.rank_discovered_at = ${at} and r.id > ${key.id}::uuid))))))))`
+      r.rank_discovered_at > ${at} or (r.rank_discovered_at = ${at} and r.id > ${key.id}::uuid))))))))))`
 }
 
 function newestAfter(key: Extract<PostingKey, { kind: "newest" }>): RawBuilder<unknown> {
@@ -148,29 +179,29 @@ function newestAfter(key: Extract<PostingKey, { kind: "newest" }>): RawBuilder<u
 export async function readPage(
   db: Kysely<Database>,
   candidateId: string,
-  input: Readonly<{ tab: PostingsTabValue; filter: PageFilter; after: PostingKey | null; limit: number; ctx: VisibilityContext }>
+  input: Readonly<{ tab: PostingsTabValue; filter: PageFilter; after: PostingKey | null; limit: number; ctx: VisibilityContext; tiers: TierMap }>
 ): Promise<PageRow[]> {
   const take = input.limit + 1
   if (input.tab === "ranked") {
     const parts = filterParts("r", input.filter)
     if (input.after?.kind === "ranked") parts.push(rankedAfter(input.after))
-    const result = await sql<PageRow>`with r as (${rankedRows(candidateId, input.ctx)})
+    const result = await sql<PageRow>`with r as (${rankedRows(candidateId, input.ctx, input.tiers)})
       select * from r where ${and(parts)}
-      order by r.tier, r.coverage desc, r.from_employer_board desc, r.rank_discovered_at, r.id
+      order by r.tier, r.ats_fit desc, r.coverage desc, r.from_employer_board desc, r.rank_discovered_at, r.id
       limit ${take}`.execute(db)
     return result.rows
   }
   const parts = [sql`cp.candidate_id = ${candidateId}::uuid`, ...tabParts("cp", input.tab), ...filterParts("p", input.filter), visibleSql("p", input.ctx)]
   if (input.after?.kind === "newest") parts.push(newestAfter(input.after))
   const result = await sql<Omit<PageRow, "rank">>`
-    select ${COLUMNS}, m.covered_count, m.total_count, m.threshold, ${tierSql(sql.ref("p.role_family"))} as tier,
+    select ${COLUMNS}, m.covered_count, m.total_count, m.threshold, m.ats_fit as posting_ats_fit, ${tierSql(sql.ref("p.role_family"), input.tiers)} as tier,
       (cp.origin = 'employer_board') as from_employer_board,
       ${usOf(sql.ref("cp.discovered_at"))} as discovered_us, ${usOf(sql`date_trunc('milliseconds', cp.discovered_at)`)} as rank_discovered_us
     from ${POSTINGS}
     where ${and(parts)}
     order by cp.discovered_at desc, cp.job_posting_id
     limit ${take}`.execute(db)
-  const ranks = await ranksOf(db, candidateId, input.ctx, result.rows.filter((row) => row.status === "ranked").map((row) => row.id))
+  const ranks = await ranksOf(db, candidateId, input.ctx, input.tiers, result.rows.filter((row) => row.status === "ranked").map((row) => row.id))
   return result.rows.map((row) => ({ ...row, rank: ranks.get(row.id) ?? null }))
 }
 
@@ -182,9 +213,9 @@ export async function countMatching(db: Kysely<Database>, candidateId: string, t
 }
 
 /** Global ranks of the given postings, from the same SQL order as the Ranked tab. Non-ranked and hidden ids are absent. */
-export async function ranksOf(db: Kysely<Database>, candidateId: string, ctx: VisibilityContext, ids: readonly string[]): Promise<Map<string, number>> {
+export async function ranksOf(db: Kysely<Database>, candidateId: string, ctx: VisibilityContext, tiers: TierMap, ids: readonly string[]): Promise<Map<string, number>> {
   if (ids.length === 0) return new Map()
-  const result = await sql<{ id: string; rank: number }>`with r as (${rankedRows(candidateId, ctx)})
+  const result = await sql<{ id: string; rank: number }>`with r as (${rankedRows(candidateId, ctx, tiers)})
     select r.id, r.rank from r where r.id in (${sql.join(ids.map((id) => sql`${id}::uuid`))})`.execute(db)
   return new Map(result.rows.map((row) => [row.id, row.rank]))
 }
@@ -196,6 +227,7 @@ export function keyOf(tab: PostingsTabValue, row: PageRow): PostingKey {
   return {
     kind: "ranked",
     tier: Number(row.tier),
+    atsFit: Number(row.ats_fit ?? -1),
     covered: total > 0 ? (row.covered_count ?? 0) : 0,
     total,
     fromEmployerBoard: row.from_employer_board,

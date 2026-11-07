@@ -33,11 +33,13 @@ import { insertPostingFor } from "./support/candidate-posting.js"
 
 /** Every table, classified (architecture r2 table classification). A new table fails the catalog test until it is listed. */
 const SHARED_TABLES = [
-  "job_posting", "employer_board", "remote_board", "employer_list_state", "evaluation_setting", "control_state",
+  "employer_board", "remote_board", "employer_list_state", "evaluation_setting", "control_state",
   "notification_sender_state", "ai_provider_approval", "spend_month", "spend_entry", "ai_terms_record",
   // Legacy, unread since EPIC-0008, dropped later (kept for rollback path A, AR-5).
   "alert_feed_verification",
 ]
+/** EPIC-0010 (0031): the shared posting table is owner-scoped, not candidate_id-scoped: forced RLS, policy job_posting_owner. */
+const OWNER_SCOPED_TABLES = ["job_posting"]
 const IDENTITY_TABLES = ["candidate", "dashboard_session", "sign_in_attempt", "migration_marker"]
 const BOOKKEEPING_TABLES = ["kysely_migration", "kysely_migration_lock"]
 
@@ -208,7 +210,7 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
 
   it("every application table is classified, so a new table cannot skip the decision", async () => {
     const { rows } = await sql<{ name: string }>`select tablename as name from pg_tables where schemaname = 'public' order by tablename`.execute(database.db)
-    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES, ...MIXED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
+    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES, ...MIXED_TABLES, ...OWNER_SCOPED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
     expect(rows.map((row) => row.name)).toEqual(classified)
   })
 
@@ -216,7 +218,17 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
     const { rows } = await sql<{ name: string }>`
       select relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity`.execute(database.db)
-    for (const row of rows) expect([...RLS_TABLES, ...INSTALLATION_TABLES], row.name).toContain(row.name)
+    for (const row of rows) expect([...RLS_TABLES, ...INSTALLATION_TABLES, ...OWNER_SCOPED_TABLES], row.name).toContain(row.name)
+  })
+
+  it("job_posting forces RLS under its owner policy (shared rows plus the session Candidate's pasted rows)", async () => {
+    const { rows } = await sql<{ enabled: boolean; forced: boolean; policies: string[] }>`
+      select c.relrowsecurity as enabled, c.relforcerowsecurity as forced,
+        coalesce(array_agg(p.polname::text order by p.polname) filter (where p.polname is not null), '{}')::text[] as policies
+      from pg_class c left join pg_policy p on p.polrelid = c.oid
+      where c.relname = 'job_posting' and c.relnamespace = 'public'::regnamespace
+      group by c.relrowsecurity, c.relforcerowsecurity`.execute(database.db)
+    expect(rows).toEqual([{ enabled: true, forced: true, policies: ["job_posting_owner"] }])
   })
 })
 

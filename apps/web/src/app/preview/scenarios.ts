@@ -1,7 +1,12 @@
-import type { JobPostingDetail } from "@eve/contracts"
+import type { ApplicationDetail, JobPostingDetail, Submission } from "@eve/contracts"
 
 import { approvedState, defaultJobCriteria, type CareerSetupState } from "@/shared/testing/career-setup-api"
-import { dated, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
+import { storedOverride } from "@/shared/testing/apply-anyway-fake"
+import { dated, pastedPosting, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
+import { preferencesRecord, type PreferencesApiState } from "@/shared/testing/preferences-api"
+import { DEFAULT_ROLE_FAMILY_TIERS } from "@eve/contracts"
+import { readyApplication } from "@/shared/testing/documents-api"
+import { submission } from "@/shared/testing/submission-api"
 import { FEED_A, FEED_B, HFEED_A, HFEED_B, storedFeed, storedPost, verifiedOn20Oct, type StackPostsApiState } from "@/shared/testing/stack-posts-api"
 
 /**
@@ -15,6 +20,13 @@ export interface PreviewScenario {
   readonly career?: Partial<CareerSetupState>
   /** EPIC-0007 Phase 3: Stack posts and Hiring feeds, record and posts. */
   readonly stack?: Partial<StackPostsApiState>
+  /** EPIC-0002 B1: the session Candidate's Job Preferences. */
+  readonly preferences?: Partial<PreferencesApiState>
+  /** Apply anyway (v1.24.0): Applications with their Submissions, and a forced answer for the next create. */
+  readonly applications?: readonly { readonly app: ApplicationDetail; readonly submission: Submission }[]
+  readonly nextCreate?: "network" | "override_decision_changed" | "override_not_allowed" | "posting_hidden" | "override_application_state"
+  /** The next remove-from-queue answers this way once. */
+  readonly nextRemove?: "network" | "conflict"
 }
 
 /** The stored, hidden link the `paste-hidden` scenario answers as "already have". */
@@ -69,6 +81,139 @@ function hiddenOnes(): JobPostingDetail[] {
     ...dated(84),
   })
   return [off, entry, undated, old]
+}
+
+/** Fixed ids for the apply-anyway preview links (frontend report). */
+export const aaIds = {
+  weak: "70000000-0000-4000-8000-000000000001",
+  uncovered: "70000000-0000-4000-8000-000000000002",
+  noCore: "70000000-0000-4000-8000-000000000003",
+  industry: "70000000-0000-4000-8000-000000000004",
+  location: "70000000-0000-4000-8000-000000000005",
+  rankedWithApp: "70000000-0000-4000-8000-000000000006",
+  appOverride: "71000000-0000-4000-8000-000000000001",
+  appInactive: "71000000-0000-4000-8000-000000000002",
+  appHidden: "71000000-0000-4000-8000-000000000003",
+  appLegacy: "71000000-0000-4000-8000-000000000004",
+  appDropClosed: "71000000-0000-4000-8000-000000000005",
+  appDropOther: "71000000-0000-4000-8000-000000000006",
+  appQueuedPlain: "71000000-0000-4000-8000-000000000007",
+  appBlocked: "71000000-0000-4000-8000-000000000008",
+  appUncertain: "71000000-0000-4000-8000-000000000009",
+  appRanked: "71000000-0000-4000-8000-00000000000a",
+} as const
+
+const LONG = "Active security clearance at the Secret level or higher, held continuously for the last five years and verifiable through the national vetting register"
+const industryRules = (violated: readonly string[]) =>
+  (["location", "sponsorship", "pay", "hours", "industry"] as const).map((rule) => ({ rule, result: violated.includes(rule) ? ("violated" as const) : ("met" as const), quote: null }))
+
+function aaPostings(): JobPostingDetail[] {
+  const weak = { ...strongMatch(), verdict: "weak" as const, weakReason: "coverage_below_threshold" as const, coveredCount: 6, totalCount: 10 }
+  const excluded = (id: string, company: string, violated: string[]) => {
+    const p = rankedPosting({ id, title: "Frontend Engineer", company, status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: violated[0], ...dated(5) })
+    return { ...p, eligibility: { ...p.eligibility!, rules: industryRules(violated) } }
+  }
+  return [
+    rankedPosting({ id: aaIds.weak, title: "Senior Frontend Engineer", company: "Acme Payments", status: "skipped", rank: null, skipReason: "weak_core_match", match: weak, ...dated(3) }),
+    rankedPosting({ id: aaIds.uncovered, title: "Staff Frontend Engineer, Payments Platform and Merchant Experience", company: "Initech International Holdings", status: "skipped", rank: null, skipReason: "uncovered_mandatory_prerequisite", skipDetail: LONG, ...dated(4) }),
+    rankedPosting({ id: aaIds.noCore, title: "Frontend Engineer", company: "Contoso", status: "skipped", rank: null, skipReason: "no_core_responsibilities", ...dated(6) }),
+    excluded(aaIds.industry, "Lucky Odds Ltd", ["industry"]),
+    excluded(aaIds.location, "Umbrella", ["location"]),
+    rankedPosting({ id: aaIds.rankedWithApp, title: "Frontend Lead", company: "Globex", rank: 1, ...dated(2) }),
+  ]
+}
+
+/** EPIC-0010 fixed ids, so the design review can open each pasted screen. */
+export const pdIds = {
+  ranked: "70000000-0000-4000-8000-000000000001",
+  skipped: "70000000-0000-4000-8000-000000000002",
+  excluded: "70000000-0000-4000-8000-000000000003",
+  checking: "70000000-0000-4000-8000-000000000004",
+  linked: "70000000-0000-4000-8000-000000000005",
+  /** Skipped and excluded with no Application: "Prepare documents" beside the warning, C-PD-43 last (DR coverage gap). */
+  skippedNoApp: "70000000-0000-4000-8000-000000000006",
+  excludedNoApp: "70000000-0000-4000-8000-000000000007",
+  appNoLink: "70000000-0000-4000-8000-0000000000a1",
+  appExcluded: "70000000-0000-4000-8000-0000000000a2",
+}
+
+const PD_LONG_TITLE = "Staff Frontend Engineer, Payments Platform and Merchant Experience (Remote, EMEA) ".repeat(2).trim()
+
+function pdPostings(): JobPostingDetail[] {
+  const weak = { ...strongMatch(), verdict: "weak" as const, weakReason: "coverage_below_threshold" as const, coveredCount: 6, totalCount: 10, thresholdPercent: 70 }
+  const excluded = pastedPosting({ id: pdIds.excluded, title: PD_LONG_TITLE, company: "Initech International Holdings", status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: "location" })
+  return [
+    pastedPosting({ id: pdIds.ranked, postingText: `Senior Frontend Engineer\n\n<script>alert(1)</script> **bold**\n${"Build merchant dashboards in React. ".repeat(60)}` }),
+    pastedPosting({ id: pdIds.skipped, status: "skipped", rank: null, skipReason: "weak_core_match", match: weak }),
+    {
+      ...excluded,
+      eligibility: excluded.eligibility && {
+        ...excluded.eligibility,
+        rules: excluded.eligibility.rules.map((r) => (r.rule === "location" || r.rule === "pay" ? { ...r, result: "violated" as const } : r.rule === "hours" ? { ...r, result: "unverified" as const } : r)),
+      },
+    },
+    pastedPosting({ id: pdIds.skippedNoApp, title: "Frontend Engineer, Growth", company: "Kuda", status: "skipped", rank: null, skipReason: "weak_core_match", match: weak }),
+    {
+      ...excluded,
+      id: pdIds.excludedNoApp,
+      requisitionId: `pasted:${pdIds.excludedNoApp}`,
+      title: "Senior React Engineer",
+      company: "Moniepoint",
+      eligibility: excluded.eligibility && {
+        ...excluded.eligibility,
+        rules: excluded.eligibility.rules.map((r) => (r.rule === "sponsorship" ? { ...r, result: "violated" as const } : r.rule === "hours" ? { ...r, result: "unverified" as const } : r)),
+      },
+    },
+    pastedPosting({ id: pdIds.checking, status: "checking", rank: null, eligibility: null, match: null }),
+    pastedPosting({ id: pdIds.linked, applicationUrl: "https://www.linkedin.com/jobs/view/4012345678", applyUrl: "https://www.linkedin.com/jobs/view/4012345678", applicationSystem: "linkedin.com" }),
+    ...board(),
+  ]
+}
+
+function pdApplications(): { app: ApplicationDetail; submission: Submission }[] {
+  const app = (id: string, jobPostingId: string, title: string | null, company: string | null, url: string | null) =>
+    readyApplication({ id, jobPostingId, roleTitle: title, company, requisitionId: `pasted:${jobPostingId}`, applicationUrl: url, pastedDescription: true, manualOnly: true })
+  return [
+    { app: app(pdIds.appNoLink, pdIds.skipped, "Senior Frontend Engineer", "Paystack", null), submission: submission({ state: null, kind: null }) },
+    { app: app(pdIds.appExcluded, pdIds.excluded, PD_LONG_TITLE, "Initech International Holdings", null), submission: submission({ state: null, kind: null }) },
+  ]
+}
+
+function aaApplications(): { app: ApplicationDetail; submission: Submission }[] {
+  const at = "2026-10-29T10:00:00+01:00"
+  const app = (id: string, jobPostingId: string, roleTitle: string, company: string, o: Partial<ApplicationDetail>) =>
+    readyApplication({ id, jobPostingId, roleTitle, company, requisitionId: `R-${id.slice(-3)}`, ...o })
+  const queued = submission({ state: "queued", kind: "automatic" })
+  return [
+    { app: app(aaIds.appOverride, aaIds.weak, "Senior Frontend Engineer", "Acme Payments", { override: storedOverride({ createdAt: at }), posting: { status: "skipped", hidden: false } }), submission: queued },
+    {
+      app: app(aaIds.appInactive, aaIds.uncovered, "Staff Frontend Engineer, Payments Platform and Merchant Experience", "Initech International Holdings", {
+        override: storedOverride({ createdAt: at, skipReason: "uncovered_mandatory_prerequisite", skipDetail: LONG, applies: false, notAppliesReason: "decision_changed" }),
+        posting: { status: "excluded", hidden: false },
+      }),
+      submission: submission({ state: "queued", kind: "automatic", queuedForWatDay: "2026-10-30" }),
+    },
+    { app: app(aaIds.appHidden, aaIds.noCore, "Frontend Engineer", "Contoso", { override: storedOverride({ createdAt: at, applies: false, notAppliesReason: "hidden" }), posting: { status: "skipped", hidden: true } }), submission: submission() },
+    {
+      app: app(aaIds.appLegacy, aaIds.industry, "Frontend Engineer", "Lucky Odds Ltd", {
+        override: storedOverride({ createdAt: "2026-10-28T12:00:00+01:00", status: null, skipReason: null, skipDetail: null, violatedRules: null, applies: false, notAppliesReason: "legacy_no_decision" }),
+        posting: { status: "excluded", hidden: false },
+      }),
+      submission: submission(),
+    },
+    { app: app(aaIds.appDropClosed, aaIds.location, "Frontend Engineer", "Umbrella", { posting: { status: "evaluation_failed", hidden: false }, latestDrop: { at, reason: "closed" } }), submission: submission() },
+    { app: app(aaIds.appDropOther, aaIds.location, "Platform Engineer", "Hooli", { posting: { status: "skipped", hidden: false }, latestDrop: { at, reason: "not_submittable" } }), submission: submission() },
+    { app: app(aaIds.appQueuedPlain, aaIds.rankedWithApp, "Frontend Lead", "Globex", { posting: { status: "ranked", hidden: false } }), submission: submission({ state: "queued", kind: "automatic", attemptNumber: 1, markedNotSubmittedAt: at }) },
+    {
+      app: app(aaIds.appBlocked, aaIds.weak, "Frontend Lead", "Initech", { override: storedOverride({ createdAt: at }), posting: { status: "skipped", hidden: false } }),
+      submission: submission({ state: "blocked", kind: "automatic", blockedReason: "missing_approved_answer", blockedDetail: "The form asks: \"Why do you want to work here?\"", blockedQuestion: "Why do you want to work here?", blockedAt: at }),
+    },
+    {
+      app: app(aaIds.appUncertain, aaIds.weak, "Mobile Engineer", "Globex", { override: storedOverride({ createdAt: at }), posting: { status: "skipped", hidden: false } }),
+      submission: submission({ state: "uncertain", kind: "automatic", attemptNumber: 1, submittedAt: at, submittedWatDay: "2026-10-29", captchaAfterSubmit: true }),
+    },
+    { app: app(aaIds.appRanked, aaIds.weak, "Senior Frontend Engineer", "Pied Piper", { override: storedOverride({ createdAt: at }), posting: { status: "ranked", hidden: false } }), submission: queued },
+  ]
 }
 
 const hiringFeedA = storedFeed({ url: HFEED_A, label: "Frontend hiring" })
@@ -277,6 +422,112 @@ export const scenarios = {
     },
   },
 
+  // ── EPIC-0002 B1: Job preferences and the four tabs ──
+  "b1-prefs": {
+    description: "B1 Settings > Job preferences: Kenya, version 3, keyword react, Mobile excluded; four tabs with each skip reason",
+    discovery: { postings: [...board(), ...b1Skips()] },
+    preferences: { record: b1Record() },
+  },
+  "b1-settings-hidden": {
+    description: "B1 interim Settings: board families leave out DevOps and SRE, Data and ML, Solutions and customer engineering and Other: four Hidden badges and the plural note",
+    discovery: { postings: board() },
+    preferences: { record: b1Record() },
+    career: {
+      jobCriteria: {
+        ...defaultJobCriteria(),
+        frameworks: ["React", "Next.js", "NestJS"],
+        technologies: ["TypeScript", "Playwright", "AWS"],
+        version: 1,
+        targetRoleFamilies: ["senior_frontend", "technical_lead", "fullstack", "product_engineering", "software_engineering", "backend", "mobile", "platform_engineering", "people_management"],
+      },
+    },
+  },
+  "b1-prefs-new": {
+    description: "B1 no record yet: GET returns version null and STEP3_DEFAULTS (as wizard step 3 starts); first save creates version 1",
+    discovery: { postings: board() },
+    preferences: { record: null },
+  },
+  "b1-prefs-stale": {
+    description: "B1 every save is stale (another tab saved): C-PREF-CONFLICT (D30) at the top, Reload preferences",
+    discovery: { postings: board() },
+    preferences: { record: b1Record(), staleEverySave: true },
+  },
+  "b1-prefs-network": {
+    description: "B1 the next save fails with 500: prefs.save.error.network above the primary, Try again",
+    discovery: { postings: board() },
+    preferences: { record: b1Record(), nextSave: "internal_error" },
+  },
+  "b1-prefs-ratelimited": {
+    description: "B1 10 saves already this minute: prefs.save.error.rateLimited",
+    discovery: { postings: board() },
+    preferences: { record: b1Record(), attempts: 10 },
+  },
+  "b1-tabs-none-excluded": {
+    description: "B1 Operator-like: nothing excluded, no keyword: Excluded families shows postings.excludedEmpty.none, All has no hint",
+    discovery: { postings: board() },
+    preferences: { record: preferencesRecord(2) },
+  },
+  "b1-worst": {
+    description: "B1 worst case: 100-character keyword, every family excluded but one, 3 themes of 60, long chips",
+    discovery: { postings: [...board(), ...b1Skips()] },
+    preferences: {
+      record: preferencesRecord(9, {
+        titleKeyword: "SuperLongKeywordWithoutAnySpacesAtAllSoItMustWrapSomewhereInTheUiOrItWillOverflowTheColumnBadly12345",
+        roleFamilyTiers: Object.fromEntries(Object.keys(DEFAULT_ROLE_FAMILY_TIERS).map((k) => [k, k === "solutions_customer" ? 1 : "excluded"])) as typeof DEFAULT_ROLE_FAMILY_TIERS,
+        workAuthorizedCountries: ["KE", "GB", "DE", "US", "AE", "SA", "QA", "NL", "IE", "SG"],
+        excludedRelocationCountries: ["OM", "TR", "JO", "LB", "TH"],
+        excludedIndustries: ["adult_content", "video_games_and_gaming_platforms", "gambling", "betting", "crypto_and_web3", "weapons_and_defense", "tobacco_and_vaping"],
+        emphasisThemes: ["x".repeat(60), "designing reliable payment APIs used by millions of people", "mentoring developers"],
+        payFloor: { amount: "99999999.99", currency: "CHF", period: "year", basis: "gross" },
+      }),
+    },
+  },
+  "apply-anyway": {
+    description: "Apply anyway (v1.24.0): overridable postings, Override badges, no-longer-applies alerts, drop lines, Remove from queue",
+    discovery: { postings: aaPostings() },
+    applications: aaApplications(),
+  },
+  "apply-anyway-network": {
+    description: "Apply anyway: the next create and the next remove fail with a network error (inline retry in the dialog)",
+    discovery: { postings: aaPostings() },
+    applications: aaApplications(),
+    nextCreate: "network",
+    nextRemove: "network",
+  },
+  "apply-anyway-decision-changed": {
+    description: "Apply anyway: the next create answers 409 override_decision_changed (C-AA-9 panel)",
+    discovery: { postings: aaPostings() },
+    applications: aaApplications(),
+    nextCreate: "override_decision_changed",
+  },
+  "apply-anyway-hidden": {
+    description: "Apply anyway: the next create answers 409 posting_hidden (hidden-posting panel)",
+    discovery: { postings: aaPostings() },
+    applications: aaApplications(),
+    nextCreate: "posting_hidden",
+  },
+  "apply-anyway-remove-conflict": {
+    description: "Apply anyway: the next remove-from-queue answers 409 (C-AA-30 toast)",
+    discovery: { postings: aaPostings() },
+    applications: aaApplications(),
+    nextRemove: "conflict",
+  },
+  pasted: {
+    description:
+      "EPIC-0010 pasted descriptions: paste panel on /postings, Home and Hiring; pasted postings (ranked, skipped, excluded, checking, with a link); pasted Applications. Greenhouse links containing 4019999 fail their lookup.",
+    discovery: { postings: pdPostings() },
+    applications: pdApplications(),
+  },
+  "pasted-cost-pause": {
+    description: "EPIC-0010: a pasted description is saved as waiting (C-PD-36)",
+    discovery: { postings: pdPostings(), pasteWaitingReason: "cost_pause" },
+    applications: pdApplications(),
+  },
+  "pasted-invitee": {
+    description: "EPIC-0010: an invitee's pasted description waits for checks (C-PD-37)",
+    discovery: { postings: pdPostings(), pasteWaitingReason: "checks_not_enabled" },
+    applications: pdApplications(),
+  },
 } satisfies Record<string, PreviewScenario>
 
 export type ScenarioName = keyof typeof scenarios
@@ -290,4 +541,16 @@ export const previewCareer: Partial<CareerSetupState> = {
     technologies: ["TypeScript", "Playwright", "AWS"],
     version: 1,
   },
+}
+
+function b1Record() {
+  return preferencesRecord(3, { titleKeyword: "react", roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS, mobile: "excluded" } })
+}
+
+/** B1 skip rows: one excluded family (Excluded families tab), one keyword mismatch (Skipped by rules and All). */
+function b1Skips(): JobPostingDetail[] {
+  return [
+    rankedPosting({ title: "Flutter Developer", company: "Beta Ltd", status: "skipped", rank: null, roleFamily: "mobile", skipReason: "excluded_role_family", match: null, eligibility: null, ...dated(5) }),
+    rankedPosting({ title: "Senior Vue Engineer", company: "Gamma", status: "skipped", rank: null, roleFamily: "senior_frontend", skipReason: "keyword_mismatch", match: null, eligibility: null, ...dated(6) }),
+  ]
 }

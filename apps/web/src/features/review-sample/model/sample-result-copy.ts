@@ -1,4 +1,4 @@
-import { blockedReasonLabel, evidenceLabel, submissionCopy, type SampleResult, type Submission } from "@/entities/application"
+import { blockedReasonLabel, evidenceLabel, overrideCopy, submissionCopy, type SampleResult, type Submission } from "@/entities/application"
 
 const sc = submissionCopy.sample
 
@@ -60,6 +60,12 @@ export function sampleOutcome(result: SampleResult, ctx: Context): SampleOutcome
         tone: "neutral",
       }
     }
+    case "not_ranked":
+      // v1.24.0 (AA-3.2): C-AA-36, then C-SAMPLE-10.
+      return { title: null, line: overrideCopy.sampleNotRanked, countLine: sc.doesntCount(n), link: null, tone: "neutral" }
+    case "not_allowed":
+      // v1.24.0 (AA-3.2): the contract suggests the sample_not_allowed message (C-AA-37) as the line, then C-SAMPLE-10.
+      return { title: null, line: overrideCopy.sampleNotAllowed, countLine: sc.doesntCount(n), link: null, tone: "neutral" }
     case "not_submitted":
       return {
         title: sc.notSent.title,

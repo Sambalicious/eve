@@ -27,6 +27,7 @@ export {
   UNDATED,
   type DiscoveryApi,
   type DiscoveryState,
+  pastedPosting,
 } from "./discovery-api"
 export {
   applicationId,
@@ -41,6 +42,8 @@ export {
   awaitingSample,
   blocked,
   createSubmissionApi,
+  existingApplication,
+  existingApplicationsHandler,
   formAnswer,
   submission,
   submissionStatus,
@@ -48,6 +51,7 @@ export {
   type SubmissionApi,
   type SubmissionApiState,
 } from "./submission-api"
+export { applyAnywayFor, decideCreate, decisionOf, linkFakes, storedOverride, type ExistingApplication } from "./apply-anyway-fake"
 export { freshNotificationHandlers, notificationFailure, notificationStatusHandler } from "./notifications-api"
 export { controls, costPause, createControlsApi, retention, type ControlsApi, type ControlsApiState } from "./controls-api"
 export { createAccessRequestApi, TEST_PROOF, type AccessRequestApi } from "./access-request-api"
@@ -73,3 +77,12 @@ export {
   type HiringSearchInputsApi,
   type HiringSearchInputsApiState,
 } from "./hiring-search-inputs-api"
+export {
+  createPreferencesApi,
+  matchedRegionsFor,
+  preferencesRecord,
+  savedPreferences,
+  type PreferencesApi,
+  type PreferencesApiState,
+  type PreferencesRecord,
+} from "./preferences-api"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { CoverLetterContent, ResumeContent } from "./document-model.js"
-import { validateDocument } from "./document-claims.js"
+import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
 
 /** Gherkin r5 tailored-documents.feature background. */
 const FACTS = new Map([
@@ -382,5 +382,101 @@ describe("CR4-01: numbers come in order from one cited fact", () => {
     ["As a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024, I cut our release cycle from 2 weeks to 3 days.", ["F2", "F4"]],
   ])("passes: %s", (line, ids) => {
     expect(validateDocument(resume(line, ids), FACTS)).toEqual({ ok: true })
+  })
+})
+
+describe("a tailored line that goes too far falls back instead of blocking", () => {
+  it("a resume bullet with an unsupported claim takes its first fact's wording, and the resume passes", () => {
+    const { resume: fixed, replaced } = fallBackToFactWording(resume("Cut release cycle from 2 weeks to 3 days using Kubernetes.", ["F4"]), FACTS, FACTS, null)
+    expect(replaced).toBe(1)
+    expect(fixed.experience[0]?.bullets).toEqual([{ text: "Cut release cycle from 2 weeks to 3 days", factIds: ["F4"] }])
+    expect(validateDocument(fixed, FACTS)).toEqual({ ok: true })
+  })
+
+  it("keeps a bullet's passing sentences before using the fact's wording", () => {
+    const { resume: fixed } = fallBackToFactWording(resume("Mentored 6 junior developers. Expert in Kubernetes.", ["F3"]), FACTS, FACTS, null)
+    expect(fixed.experience[0]?.bullets[0]?.text).toBe("Mentored 6 junior developers.")
+  })
+
+  it("doesn't split a bullet after an abbreviation", () => {
+    const { resume: fixed } = fallBackToFactWording(resume("Mentored 6 junior developers, e.g. Ada and Bo, in Kubernetes.", ["F3"]), FACTS, FACTS, null)
+    expect(fixed.experience[0]?.bullets[0]?.text).toBe("Mentored 6 junior developers")
+  })
+
+  it("drops a failing summary line rather than putting a role's fact there", () => {
+    const withSummary: ResumeContent = { ...resume("Mentored 6 junior developers.", ["F3"]), summary: [{ text: "World-class Kubernetes expert.", factIds: ["F1"] }] }
+    expect(fallBackToFactWording(withSummary, FACTS, FACTS, null).resume.summary).toEqual([])
+  })
+
+  it("leaves passing lines, unknown facts and headings untouched", () => {
+    const passing = resume("Mentored 6 junior developers.", ["F3"])
+    expect(fallBackToFactWording(passing, FACTS, FACTS, null)).toEqual({ resume: passing, replaced: 0 })
+    const unknown = resume("Led 40 engineers.", ["F99"])
+    expect(fallBackToFactWording(unknown, FACTS, FACTS, null).resume.experience[0]?.bullets[0]?.text).toBe("Led 40 engineers.")
+    expect(validateDocument(fallBackToFactWording(unknown, FACTS, FACTS, null).resume, FACTS).ok).toBe(false)
+  })
+
+  it("drops a fallback that would repeat a bullet already in the role", () => {
+    const twice: ResumeContent = {
+      ...resume("Mentored 6 junior developers", ["F3"]),
+      experience: [{ heading: { text: "Senior Frontend Engineer, Brightwave Ltd, 2021–2024", factIds: ["F2"] }, bullets: [{ text: "Mentored 6 junior developers", factIds: ["F3"] }, { text: "Mentored 6 junior developers in Rust.", factIds: ["F3"] }] }],
+    }
+    expect(fallBackToFactWording(twice, FACTS, FACTS, null).resume.experience[0]?.bullets).toEqual([{ text: "Mentored 6 junior developers", factIds: ["F3"] }])
+  })
+
+  it("a cover letter drops only the unsupported sentence, and a paragraph with nothing supported", () => {
+    const letter: CoverLetterContent = {
+      kind: "cover_letter",
+      greeting: "Dear Hiring Team at Acme,",
+      opening: null,
+      closingLine: null,
+      closing: "Kind regards,",
+      paragraphs: [
+        { text: "I mentored 6 junior developers. Leadership is a skill I rely on.", factIds: ["F3"] },
+        { text: "I am a world-class Kubernetes expert.", factIds: ["F1"] },
+        { text: "I cut our release cycle from 2 weeks to 3 days.", factIds: ["F4"] },
+      ],
+    }
+    const target = { employer: "Acme", roleTitle: "Engineer" }
+    const { letter: fixed, dropped } = dropUnsupportedSentences(letter, FACTS, target, null)
+    expect(dropped).toBe(2)
+    expect(fixed.paragraphs.map((p) => p.text)).toEqual(["I mentored 6 junior developers.", "I cut our release cycle from 2 weeks to 3 days."])
+    expect(validateDocument(fixed, FACTS, target)).toEqual({ ok: true })
+  })
+
+  it("never trims a letter line that names the target employer", () => {
+    const letter: CoverLetterContent = {
+      kind: "cover_letter", greeting: "Dear Hiring Team at Acme,", opening: null, closingLine: null, closing: "Kind regards,",
+      paragraphs: [{ text: "I mentored 6 junior developers. I love Acme.", factIds: ["F3"] }],
+    }
+    const target = { employer: "Acme", roleTitle: "Engineer" }
+    expect(dropUnsupportedSentences(letter, FACTS, target, null).letter).toEqual(letter)
+    expect(validateDocument(letter, FACTS, target).ok).toBe(false)
+  })
+})
+
+describe("smarter word matching and the meaning check", () => {
+  const WORDS = new Map([
+    ...FACTS,
+    ["F7", "Applied functional patterns to improve code predictability and re-use"],
+    ["F8", "Identified and resolved stability issues"],
+  ])
+  it("accepts derived forms and plain verbs of the facts' own words", () => {
+    expect(validateDocument(resume("Applied functional patterns to make code predictable and reusable.", ["F7"]), WORDS)).toEqual({ ok: true })
+    expect(validateDocument(resume("Fixed stability issues.", ["F8"]), WORDS)).toEqual({ ok: true })
+  })
+
+  it("sends only lines whose numbers and names already come from their facts", () => {
+    const line = (text: string, factIds: string[]) => ({ text, factIds })
+    expect(needsMeaningCheck(line("Mentored 6 junior developers through weekly pairing.", ["F3"]), FACTS, null, null)).toBe(true)
+    expect(needsMeaningCheck(line("Mentored 9 junior developers.", ["F3"]), FACTS, null, null)).toBe(false)
+    expect(needsMeaningCheck(line("Mentored 6 junior developers in Kubernetes.", ["F3"]), FACTS, null, null)).toBe(false)
+    expect(needsMeaningCheck(line("Mentored 6 junior developers.", ["F3"]), FACTS, null, null)).toBe(false)
+    expect(needsMeaningCheck(line("Mentored 6 developers weekly.", []), FACTS, null, null)).toBe(false)
+  })
+
+  it("a meaning-checked line still needs its numbers from one fact", () => {
+    const checked = new Set(["Mentored 6 junior developers weekly for 3 days."])
+    expect(validateDocument(resume("Mentored 6 junior developers weekly for 3 days.", ["F3"]), FACTS, null, null, checked).ok).toBe(false)
   })
 })

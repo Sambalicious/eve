@@ -35,6 +35,7 @@ export function groupByReason<T extends { submission: Submission }>(rows: readon
     "declaration",
     "personal_data_request",
     "automation_incomplete",
+    "ats_below_minimum",
   ]
   return order
     .map((reason) => ({ reason, rows: rows.filter((r) => r.submission.blocked?.reason === reason) }))

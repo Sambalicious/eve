@@ -203,10 +203,28 @@ export async function targetEveryFamily(db: Kysely<Database>, candidateId: strin
  * undated or old one, is hidden.
  */
 export function visibleFilter(ctx: VisibilityContext) {
-  return (row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null }>) =>
-    hiddenReason({ titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at }, ctx) === null
+  return (row: Readonly<{ title_folded: string | null; prefilter_skip: string | null; role_family: string | null; seniority_marker: string | null; posted_at: Date | null; origin?: string }>) =>
+    hiddenReason({ titled: row.title_folded !== null, prefilterSkip: row.prefilter_skip, roleFamily: row.role_family, seniorityMarker: row.seniority_marker, postedAt: row.posted_at, pastedDescription: row.origin === "pasted_description" }, ctx) === null
 }
 
 export function everyFamilyContext(now: Date): VisibilityContext {
   return buildVisibilityContext({ targetRoleFamilies: [...roleFamilySchema.options], seniorityFloor: "all_levels" }, now)
+}
+
+/**
+ * EPIC-0002 B1 unit 6: the Eligibility result evaluation stores for a ranked
+ * posting, which answer assignment reads for the role's location (sponsorship
+ * answer, PRD r4 E5). Submission fixtures that skip evaluation add it here: a
+ * relocation to the United States reproduces slice 5's fixed sponsorship "Yes"
+ * for the Operator (architecture r4: "a role located outside Nigeria").
+ */
+export async function insertEligibilityFor(db: Kysely<Database>, candidateId: string, postingId: string, destination = "United States"): Promise<void> {
+  await db
+    .insertInto("eligibility_result")
+    .values({
+      candidate_id: candidateId, job_posting_id: postingId, arrangement: "relocation", relocation_country: destination, employment_type: null,
+      rules: JSON.stringify([{ rule: "location", result: "met", quote: `Relocation to ${destination}` }]), eligible: true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date(),
+    })
+    .onConflict((oc) => oc.columns(["candidate_id", "job_posting_id"]).doNothing())
+    .execute()
 }

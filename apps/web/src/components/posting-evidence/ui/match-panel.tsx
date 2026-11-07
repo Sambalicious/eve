@@ -45,6 +45,11 @@ export function MatchPanel({ match }: { match: Match }) {
             {lines.coverage}
           </p>
         )}
+        {match.atsFit !== null && match.atsFit !== undefined && (
+          <p className="text-sm tabular-nums">
+            ATS fit {match.atsFit}%: your Career Profile meets {match.atsFit}% of this posting's ATS requirements.
+          </p>
+        )}
         {lines.reason && (
           <p
             id={`${id}-reason`}

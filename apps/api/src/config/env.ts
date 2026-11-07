@@ -52,6 +52,9 @@ export function invalidKeysMessage(issues: readonly Readonly<{ path: readonly Pr
 
 export const optionalApiKeySchema = z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().min(1).optional())
 
+/** Tailoring writes what employers read, so it gets a stronger model than scoring. */
+export const DEFAULT_DOCUMENTS_MODEL = "claude-sonnet-5-5"
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   HOST: z.string().min(1).default("0.0.0.0"),
@@ -76,6 +79,8 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: optionalApiKeySchema,
   /** Cheapest current model: platform.claude.com/docs/en/about-claude/models/overview (2026-10-17). */
   ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
+  /** Tailored resume and cover letter only. Scoring and everything else stay on ANTHROPIC_MODEL. */
+  ANTHROPIC_DOCUMENTS_MODEL: z.string().trim().min(1).default(DEFAULT_DOCUMENTS_MODEL),
   /**
    * EPIC-0002 A2: the per-Candidate file root, `<root>/<candidate_id>/{resumes,documents,exports}`.
    * The api refuses to start until `storage:migrate` has marked it complete.
@@ -131,14 +136,18 @@ export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic" | 
  * reveals it: JSON.stringify and util.inspect see only `apiKeyConfigured`.
  */
 export type AnthropicConfig = Readonly<{
+  /** Scoring, Career Profile drafting and the form agent. */
   model: string
+  /** Tailored documents. Unset means `model`. */
+  documentsModel?: string
   apiKeyConfigured: boolean
   readApiKey(): string | undefined
 }>
 
-export function anthropicConfig(apiKey: string | undefined, model: string): AnthropicConfig {
+export function anthropicConfig(apiKey: string | undefined, model: string, documentsModel: string = model): AnthropicConfig {
   return Object.freeze({
     model,
+    documentsModel,
     apiKeyConfigured: apiKey !== undefined,
     readApiKey: () => apiKey,
   })
@@ -175,7 +184,7 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     publicOrigin: parsed.PUBLIC_ORIGIN,
     googleClientId: parsed.GOOGLE_CLIENT_ID,
     googleClientSecret: parsed.GOOGLE_CLIENT_SECRET,
-    anthropic: anthropicConfig(parsed.ANTHROPIC_API_KEY, parsed.ANTHROPIC_MODEL),
+    anthropic: anthropicConfig(parsed.ANTHROPIC_API_KEY, parsed.ANTHROPIC_MODEL, parsed.ANTHROPIC_DOCUMENTS_MODEL),
     candidateStorageDir: parsed.CANDIDATE_STORAGE_DIR,
     formAgentEnabled: parsed.SUBMISSION_FORM_AGENT_ENABLED === "1",
     spend,

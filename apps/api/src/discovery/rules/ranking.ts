@@ -123,6 +123,8 @@ export type Rankable = Readonly<{
   id: string
   family: RoleFamily
   coverage: number
+  /** ATS fit 0 to 100; absent or -1 sorts last within its tier. Ranked right after the tier. */
+  atsFit?: number | null
   discoveredAt: Date
   /** Found on an employer board (Greenhouse, Lever, Ashby) from the employer list, rather than on a remote board or a pasted link. */
   fromEmployerBoard: boolean
@@ -131,13 +133,16 @@ export type Rankable = Readonly<{
 /**
  * Role Preference tier, then higher Match coverage, then (slice 5 prework) an
  * employer-board posting before an equally matched one from a remote board,
- * then earlier discovery, then id for stability.
+ * then earlier discovery, then id for stability. EPIC-0002 B1: `tiers` is the
+ * Candidate's sort keys (`rankTiersOf(preferences.roleFamilyTiers)`); the built
+ * `TIER` (the Operator's migrated tiers) is the default.
  */
-export function rankPostings(postings: readonly Rankable[]): string[] {
+export function rankPostings(postings: readonly Rankable[], tiers: Readonly<Record<RoleFamily, number>> = TIER): string[] {
   return [...postings]
     .sort(
       (a, b) =>
-        TIER[a.family] - TIER[b.family] ||
+        (tiers[a.family] ?? tiers.other) - (tiers[b.family] ?? tiers.other) ||
+        (b.atsFit ?? -1) - (a.atsFit ?? -1) ||
         b.coverage - a.coverage ||
         Number(b.fromEmployerBoard) - Number(a.fromEmployerBoard) ||
         a.discoveredAt.getTime() - b.discoveredAt.getTime() ||

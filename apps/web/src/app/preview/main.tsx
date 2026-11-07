@@ -4,22 +4,39 @@
  * by `preview.html`, which the dev server serves for app paths when
  * `EVE_PREVIEW=1`; `vite build` never includes it.
  */
+import { http, HttpResponse } from "msw"
 import { setupWorker } from "msw/browser"
 
 // Direct module imports: the testing index also loads the msw/node server, which can't run in a browser.
 // contract-handlers comes first, as in the testing index: it imports the other fakes, which only call it lazily.
-import { logoutEndpoint, signedInSession } from "@/shared/testing/contract-handlers"
+import { apiErrorResponse, logoutEndpoint, signedInSession } from "@/shared/testing/contract-handlers"
 import { createCareerSetupApi } from "@/shared/testing/career-setup-api"
 import { createControlsApi } from "@/shared/testing/controls-api"
 import { createDiscoveryApi } from "@/shared/testing/discovery-api"
 import { createDocumentsApi } from "@/shared/testing/documents-api"
+import { linkFakes } from "@/shared/testing/apply-anyway-fake"
 import { createHiringSearchInputsApi, OPERATOR_PREFERENCES } from "@/shared/testing/hiring-search-inputs-api"
 import { createStackPostsApi } from "@/shared/testing/stack-posts-api"
 import { freshNotificationHandlers } from "@/shared/testing/notifications-api"
 import { createSubmissionApi } from "@/shared/testing/submission-api"
+import { createPreferencesApi } from "@/shared/testing/preferences-api"
 import { previewCareer, scenarios, type ScenarioName } from "./scenarios"
 
 const SCENARIO_KEY = "eve-preview-scenario"
+
+/** Apply-anyway preview: one forced answer for the next create or remove, then the contract fake answers. */
+function onceHandlers(scenario: (typeof scenarios)[ScenarioName]) {
+  const handlers = []
+  if ("nextCreate" in scenario && scenario.nextCreate) {
+    const next = scenario.nextCreate
+    handlers.push(http.post("/v1/applications", () => (next === "network" ? HttpResponse.error() : apiErrorResponse(next)), { once: true }))
+  }
+  if ("nextRemove" in scenario && scenario.nextRemove) {
+    const next = scenario.nextRemove
+    handlers.push(http.post("/v1/applications/:id/remove-from-queue", () => (next === "network" ? HttpResponse.error() : apiErrorResponse("application_state_conflict")), { once: true }))
+  }
+  return handlers
+}
 
 function chosenScenario(): ScenarioName {
   const fromUrl = new URLSearchParams(window.location.search).get("scenario")
@@ -33,18 +50,24 @@ async function start() {
   const name = chosenScenario()
   const scenario = scenarios[name]
   const discovery = createDiscoveryApi(scenario.discovery)
-  const documents = createDocumentsApi()
+  const seeded = "applications" in scenario ? scenario.applications : []
+  const documents = createDocumentsApi({ applications: seeded.map((e) => ({ ...e.app })) })
+  linkFakes(discovery, documents)
+  const submissions = Object.fromEntries(seeded.map((e) => [e.app.id, { ...e.submission }]))
+  // One-shot scenario handlers go first: MSW uses the first matching handler, and documents.handlers also serves POST /v1/applications.
   const worker = setupWorker(
+    ...onceHandlers(scenario),
     signedInSession,
     logoutEndpoint,
-    ...createCareerSetupApi(previewCareer).handlers,
+    ...createCareerSetupApi({ ...previewCareer, ...("career" in scenario ? scenario.career : {}) }).handlers,
     ...createControlsApi().handlers,
     ...discovery.handlers,
     ...documents.handlers,
-    ...createSubmissionApi(documents).handlers,
+    ...createSubmissionApi(documents, { submissions }).handlers,
     ...createStackPostsApi("stack" in scenario ? scenario.stack : {}).handlers,
     ...createHiringSearchInputsApi({ preferences: OPERATOR_PREFERENCES }).handlers,
-    ...freshNotificationHandlers
+    ...freshNotificationHandlers,
+    ...createPreferencesApi({ now: () => new Date(), ...("preferences" in scenario ? scenario.preferences : {}) }).handlers
   )
   await worker.start({ quiet: true })
   // Drop the scenario parameter so the app sees its own URL; the choice stays in sessionStorage for reloads.
@@ -52,6 +75,7 @@ async function start() {
   url.searchParams.delete("scenario")
   window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
   console.info(`[preview] scenario "${name}": ${scenario.description}`)
+  if (url.pathname === "/preview/step-3") return (await import("./step3-mount")).mountStep3()
   await import("@/app/main")
 }
 

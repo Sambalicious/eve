@@ -770,7 +770,7 @@ Feature: Onboarding wizard
     Given Kofi has step 3 open in 2 browser tabs, both loaded at preferences version 1
     When Kofi saves daily cap 3 in one tab and daily cap 4 in the other at the same instant
     Then exactly one save is applied and Kofi's preferences are at version 2
-    And the other tab shows "Your preferences changed in another tab. Reload to see the latest."
+    And the other tab shows "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved."
 
   @concurrent @ac-3.5
   Scenario: Progressing in one tab does not let a stale tab skip forward

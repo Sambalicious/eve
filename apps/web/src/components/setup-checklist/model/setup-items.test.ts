@@ -33,10 +33,12 @@ const sources = (approvedAt: string | null, enabled = false): JobSources => ({
   remoteBoards: [{ key: "himalayas", name: "Himalayas", verification: { on: "2026-10-19", basis: "b" }, enabled, unavailableReason: null }],
   scheduledDiscoveryOn: approvedAt !== null,
 })
-const base: SetupData = { aiProvider: provider(false), careerProfile: profile(), answers: [], salary: noSalary, jobSources: sources(null) }
+const noExisting = { applications: [], completedAt: null }
+const base: SetupData = { aiProvider: provider(false), careerProfile: profile(), answers: [], salary: noSalary, existingApplications: noExisting, jobSources: sources(null) }
 
 const states = (data: SetupData) => deriveSetupItems(data).slice(0, 3).map((item) => item.state)
-const sourcesState = (data: SetupData) => deriveSetupItems(data)[3].state
+const itemState = (data: SetupData, id: string) => deriveSetupItems(data).find((item) => item.id === id)?.state
+const sourcesState = (data: SetupData) => itemState(data, "job-sources")
 
 describe("setup checklist", () => {
   it("on first run asks to approve Anthropic, and the profile item waits for it", () => {
@@ -54,6 +56,20 @@ describe("setup checklist", () => {
     const policy = { kind: "gross", amount: 48000, currency: "USD", period: "year", display: "USD 48,000 per year" } as const
     expect(states({ ...base, answers: [answer] })[2]).toBe("continue")
     expect(states({ ...base, answers: [answer], salary: { ...noSalary, grossSalaryPolicy: policy } })[2]).toBe("done")
+  })
+
+  it("item 4: Start, Continue once one is recorded, Done once the step is marked complete (2026-10-30)", () => {
+    const one = { id: "e", company: "Globex", roleTitle: "Frontend Lead", applicationUrl: "https://x.test/1", requisitionId: null, appliedOn: "2026-09-30" }
+    expect(itemState(base, "existing-applications")).toBe("start")
+    expect(itemState({ ...base, existingApplications: { applications: [one], completedAt: null } }, "existing-applications")).toBe("continue")
+    expect(itemState({ ...base, existingApplications: { applications: [], completedAt: "2026-10-17T09:00:00Z" } }, "existing-applications")).toBe("done")
+    const item = deriveSetupItems(base)[3]
+    expect(item).toMatchObject({
+      id: "existing-applications",
+      label: "Record existing applications and mark the step complete",
+      href: "/existing-applications",
+      requiredForAutomaticSubmission: true,
+    })
   })
 
   it("item 5: Start, Continue once a remote board is enabled, Done once the employer list is approved", () => {

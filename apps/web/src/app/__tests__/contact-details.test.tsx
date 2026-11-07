@@ -46,20 +46,22 @@ describe("Settings: contact details (C-SET-3 to C-SET-6)", () => {
     ).toBeVisible()
     expect(within(region).getByLabelText("Full name (Required)")).toHaveValue("Ada Okafor")
     const lines = within(region).getByRole("group", { name: "Contact lines" })
-    expect(within(lines).getByText("Up to 4 lines, such as your city, email, phone and a profile link.")).toBeVisible()
+    expect(within(lines).getByText("Up to 6 lines, such as your job title, city, email, phone and a profile link.")).toBeVisible()
     expect(within(lines).getByLabelText("Contact line 1")).toHaveValue("Lagos, Nigeria")
     expect(within(lines).getByLabelText("Contact line 2")).toHaveValue("ada@example.com")
     expect(within(lines).getByRole("button", { name: "Remove line 2" })).toBeVisible()
   })
 
-  it("adds lines up to 4, then disables Add line", async () => {
+  it("adds lines up to 6, then disables Add line", async () => {
     const { user } = openDocuments("/settings")
 
     const lines = within(await card()).getByRole("group", { name: "Contact lines" })
     await user.click(within(lines).getByRole("button", { name: "Add line" }))
     await waitFor(() => expect(within(lines).getByLabelText("Contact line 3")).toHaveFocus())
     await user.click(within(lines).getByRole("button", { name: "Add line" }))
-    expect(within(lines).getByLabelText("Contact line 4")).toBeVisible()
+    await user.click(within(lines).getByRole("button", { name: "Add line" }))
+    await user.click(within(lines).getByRole("button", { name: "Add line" }))
+    expect(within(lines).getByLabelText("Contact line 6")).toBeVisible()
     expect(within(lines).getByRole("button", { name: "Add line" })).toBeDisabled()
   })
 

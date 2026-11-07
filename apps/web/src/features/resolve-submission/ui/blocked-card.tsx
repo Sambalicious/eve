@@ -11,6 +11,7 @@ import {
   subReasonFallback,
   submissionCopy,
   type SubmissionRow,
+  OverrideBadge,
 } from "@/entities/application"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
@@ -59,6 +60,7 @@ export function BlockedCard({ row, onAddAnswer }: BlockedCardProps) {
             <CircleAlert aria-hidden="true" />
             {blockedReasonLabel[blocked.reason]}
           </Badge>
+          {application.override && <OverrideBadge />}
           {blocked.at && <span className="text-xs text-muted-foreground">{c.blockedAt(blocked.at)}</span>}
         </div>
         <h3 id={`${id}-title`} className="text-base font-semibold [overflow-wrap:anywhere]">
@@ -79,6 +81,12 @@ export function BlockedCard({ row, onAddAnswer }: BlockedCardProps) {
           </>
         ) : (
           blocked.detail && <p className="[overflow-wrap:anywhere]">{blocked.detail}</p>
+        )}
+        {blocked.reason === "ats_below_minimum" && (
+          <p>
+            Add the missing experience to your <Link to="/profile" className="underline underline-offset-2">Career Profile</Link> and generate the documents again, or lower your{" "}
+            <Link to="/settings#ats" className="underline underline-offset-2">ATS minimum</Link>. It goes back to the queue on its own once its ATS match reaches your minimum.
+          </p>
         )}
         {card.answerSaved && (
           <p role="status" className="flex items-start gap-1.5">
@@ -103,7 +111,7 @@ export function BlockedCard({ row, onAddAnswer }: BlockedCardProps) {
         {actions.addAnswer && answerTarget && !card.answerSaved && (
           <Button size="sm" onClick={() => onAddAnswer(answerTarget, card.onAnswerSaved)}>{c.addAnswer}</Button>
         )}
-        {actions.employerForm && <ExternalButton href={application.applicationUrl} label={c.openEmployerForm} />}
+        {actions.employerForm && application.applicationUrl && <ExternalButton href={application.applicationUrl} label={c.openEmployerForm} />}
         {actions.downloads && hasDocs && (
           <>
             <ExternalButton download href={documentDownloadUrl(application.id, "resume", "pdf")} label={c.downloadResume} />

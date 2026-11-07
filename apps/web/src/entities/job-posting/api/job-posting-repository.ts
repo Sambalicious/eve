@@ -12,7 +12,7 @@ import {
 } from "@eve/contracts"
 
 import { apiRequest } from "@/shared/api"
-import type { CheckAgainResult, JobPosting, JobPostingDetail, JobPostingPage, PostingFilter, PostingsTab } from "../model/job-posting"
+import type { CheckAgainResult, JobPosting, JobPostingDetail, JobPostingPage, PasteRequest, PasteResult, PostingFilter, PostingsTab } from "../model/job-posting"
 
 export interface JobPostingsPageRequest {
   readonly tab: PostingsTab
@@ -55,14 +55,21 @@ export async function fetchJobPosting(id: string): Promise<JobPostingDetail> {
   return toJobPostingDetail(jobPostingDetailSchema.parse(await response.json()))
 }
 
-/** `created: false` means the link resolved to a stored Job Posting (C-LINK-2). */
-export async function pasteJobLink(
-  url: string,
-  csrfToken: string
-): Promise<{ created: boolean; posting: JobPosting }> {
-  const response = await apiRequest(JOB_POSTING_LINKS_PATH, { method: "POST", csrfToken, json: { url } })
+/**
+ * `created: false` means the link resolved to a stored Job Posting (C-LINK-2).
+ * v1.27.0: a link-only paste sends exactly `{ url }`; a paste with a description
+ * sends the keys it was given. `descriptionOutcome` is null exactly for link-only.
+ */
+export async function pasteJobLink(request: PasteRequest, csrfToken: string): Promise<PasteResult> {
+  const response = await apiRequest(JOB_POSTING_LINKS_PATH, { method: "POST", csrfToken, json: request })
   const body = pasteJobLinkResponseSchema.parse(await response.json())
-  return { created: body.created, posting: toJobPosting(body.posting) }
+  return {
+    created: body.created,
+    posting: toJobPosting(body.posting),
+    descriptionOutcome: body.descriptionOutcome,
+    applicationId: body.applicationId,
+    waitingReason: body.waitingReason,
+  }
 }
 
 function toJobPosting(body: JobPostingSummary): JobPosting {
@@ -75,6 +82,7 @@ function toJobPosting(body: JobPostingSummary): JobPosting {
     applicationSystem: body.applicationSystem,
     applyUrl: body.applyUrl,
     isManual: body.applyMode === "manual",
+    pastedDescription: body.origin === "pasted_description",
     attribution: body.attribution && { name: body.attribution.name, url: body.attribution.url },
     status: body.status,
     skipReason: body.skipReason,
@@ -87,6 +95,7 @@ function toJobPosting(body: JobPostingSummary): JobPosting {
       covered: body.match.coveredCount,
       total: body.match.totalCount,
       thresholdPercent: body.match.thresholdPercent,
+      atsFit: body.match.atsFit ?? null,
     },
     technologiesNotChecked: body.technologiesNotChecked,
     discoveredAt: body.discoveredAt,
@@ -109,6 +118,16 @@ function toJobPostingDetail(body: JobPostingDetailBody): JobPostingDetail {
     postingText: body.postingText,
     technologies: body.technologies && body.technologies.map((t) => ({ name: t.name, quote: t.quote, inCriteria: t.inCriteria })),
     employmentType: body.employmentType,
+    applyAnyway: body.applyAnyway && {
+      decision: {
+        status: body.applyAnyway.decision.status,
+        skipReason: body.applyAnyway.decision.skipReason,
+        skipDetail: body.applyAnyway.decision.skipDetail,
+        violatedRules: [...body.applyAnyway.decision.violatedRules],
+      },
+    },
+    applicationId: body.applicationId,
+    pastedPrepareOffered: body.pastedPrepareOffered,
     eligibility: eligibility && {
       arrangement: eligibility.arrangement,
       relocationCountry: eligibility.relocationCountry,
@@ -123,6 +142,7 @@ function toJobPostingDetail(body: JobPostingDetailBody): JobPostingDetail {
       covered: match.coveredCount,
       total: match.totalCount,
       thresholdPercent: match.thresholdPercent,
+      atsFit: match.atsFit ?? null,
       careerProfileVersion: match.careerProfileVersion,
       coreResponsibilities: match.coreResponsibilities.map(toItem),
       mandatoryPrerequisites: match.mandatoryPrerequisites.map(toItem),

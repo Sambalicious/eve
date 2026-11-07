@@ -409,7 +409,7 @@ describe("Tab changes and restarts (8W.4)", () => {
     const { user, app, currentPath } = openDiscovery("/postings?tab=ranked&families=backend&keyword=senior", { postings: many(3) })
     await screen.findByRole("search")
 
-    await user.click(screen.getByRole("tab", { name: "Skipped and excluded" }))
+    await user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
     expect(currentPath()).toBe("/postings?tab=skipped&families=backend&keyword=senior")
     expect(search()).toHaveValue("senior")
     await act(() => app.router.navigate(-1))
@@ -595,7 +595,7 @@ describe("Client dedupe (8W.9)", () => {
         index += 1
         const body = jobPostingsResponseSchema.parse({
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          postings: page.map(({ postingText: _t, employmentType: _e, eligibility: _l, match: _m, technologies: _x, ...summary }) => ({ ...summary, match: null })),
+          postings: page.map(({ postingText: _t, employmentType: _e, eligibility: _l, match: _m, technologies: _x, applyAnyway: _a, applicationId: _i, pastedPrepareOffered: _p, ...summary }) => ({ ...summary, match: null })),
           waitingToBeCheckedCount: 0,
           nextCursor: hasCursor ? pages.length > 2 ? "c2" : null : "c1",
           totalCount: 49,

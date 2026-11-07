@@ -5,9 +5,9 @@ import {
   type JobPostingDetail,
   type JobPostingsResponse,
   type JobSourcesResponse,
+  type PasteJobLinkRequest,
   type PasteJobLinkResponse,
   checkAgainRequestSchema,
-  eligibilitySettingsSchema,
   jobPostingsQuerySchema,
   pasteJobLinkRequestSchema,
   remoteBoardKeySchema,
@@ -87,16 +87,24 @@ export class JobPostingsController {
     return this.service.posting(id)
   }
 
-  /** 201 with `created: true` for a new posting; 200 with `created: false` when already stored (C-LINK-2). */
+  /**
+   * 201 with `created: true` for a new posting; 200 with `created: false` when already stored (C-LINK-2).
+   * v1.27.0 (EPIC-0010): an optional `description`, `title` and `company` beside `url`. The body is never logged.
+   */
   @Post("links")
   @Header("cache-control", "no-store")
   async paste(@Body() body: unknown, @Res({ passthrough: true }) reply: FastifyReply): Promise<PasteJobLinkResponse> {
-    const result = await this.service.pasteLink(parseLink(body))
+    const result = await this.service.paste(parsePaste(body))
     reply.status(result.created ? 201 : 200)
     return result
   }
 }
 
+/**
+ * v1.25.0 (EPIC-0002 B1): only the read stays. It returns the installation row,
+ * now frozen and read by no rule; `PUT` was removed (404) because the hours live
+ * in each Candidate's Job Preferences (`/v1/me/preferences`).
+ */
 @Controller("v1/eligibility-settings")
 export class EligibilitySettingsController {
   constructor(private readonly service: DiscoveryService) {}
@@ -106,14 +114,6 @@ export class EligibilitySettingsController {
   read(): Promise<EligibilitySettings> {
     return this.service.eligibilitySettings()
   }
-
-  /** EPIC-0002 A2: a shared singleton until slice B moves it into Job Preferences; the Operator's only. */
-  @OperatorOnly()
-  @Put()
-  @Header("cache-control", "no-store")
-  update(@Body() body: unknown): Promise<EligibilitySettings> {
-    return this.service.updateEligibilitySettings(parseRequest(eligibilitySettingsSchema, body))
-  }
 }
 
 function boardKey(key: string): string {
@@ -121,7 +121,7 @@ function boardKey(key: string): string {
   return key
 }
 
-/** A body without a string `url` is a 400; an empty or non-http(s) string is the C-VAL-LINK error. */
-function parseLink(body: unknown): string {
-  return parseRequest(pasteJobLinkRequestSchema, body).url
+/** A body that does not fit the schema (no `url` or `description` key, unknown keys, non-strings, over the raw caps) is a 400. */
+function parsePaste(body: unknown): PasteJobLinkRequest {
+  return parseRequest(pasteJobLinkRequestSchema, body)
 }

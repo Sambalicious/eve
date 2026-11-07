@@ -39,7 +39,7 @@ describe("Job Postings list (F4)", () => {
     )
   })
 
-  it("Skipped and excluded tab shows each reason from C-SKIP-*, including C-SKIP-4a and the Manual Application label", async () => {
+  it("Skipped by rules tab shows each reason from C-SKIP-*, including C-SKIP-4a and the Manual Application label", async () => {
     const { user, currentPath } = openDiscovery("/postings", {
       postings: [
         rankedPosting({ status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: "location" }),
@@ -59,7 +59,7 @@ describe("Job Postings list (F4)", () => {
       ],
     })
 
-    await user.click(await screen.findByRole("tab", { name: "Skipped and excluded" }))
+    await user.click(await screen.findByRole("tab", { name: "Skipped by rules" }))
     expect(currentPath()).toBe("/postings?tab=skipped")
     const region = await table()
     for (const text of [

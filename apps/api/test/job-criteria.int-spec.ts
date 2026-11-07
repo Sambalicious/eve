@@ -720,7 +720,10 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     return { pid, commit: async () => (commit(), await done) }
   }
 
-  it("a create that starts while a save is skipping the posting waits for it and becomes an apply-anyway override", async () => {
+  // r-AA (AA-2.1, AA-7.5, apply-anyway.feature:1174 "the save" row): the create reads the committed decision after the
+  // save, so a create with no acknowledgement of the new skip is refused and nothing is created (supersedes v1.23.0's
+  // automatic override).
+  it("a create that starts while a save is skipping the posting waits for it and reads the new decision: 409 override_acknowledgement_missing, no Application", async () => {
     const postingId = await seed({ covered: 7 })
     const held = await holdSaveThatSkips(postingId)
     let settled = false
@@ -736,11 +739,56 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     }
     const response = await request
     expect(settledWhileHeld).toBe(false)
-    expect(response.status).toBe(201)
-    // It read the committed skip, so the Application is marked as the Candidate's override.
-    const rows = await database.db.selectFrom("application").select("candidate_override_at").where("job_posting_id", "=", postingId).execute()
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.candidate_override_at).not.toBeNull()
+    expect(response.status).toBe(409)
+    expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("override_acknowledgement_missing")
+    expect(await applications(postingId)).toEqual([])
+  })
+
+  /** Holds a save that re-decides a skipped posting from one prerequisite to weak_core_match (R-4604). */
+  async function holdSaveThatRedecides(postingId: string) {
+    let commit!: () => void
+    let done!: Promise<void>
+    let pid!: number
+    await new Promise<void>((resolve) => {
+      done = database.db.transaction().execute(async (trx) => {
+        pid = await backendPid(trx)
+        await trx.selectFrom("job_criteria").select("version").where("candidate_id", "=", database.operatorId).forUpdate().execute()
+        await trx.updateTable("candidate_posting").set({ status: "skipped", skip_reason: "weak_core_match", skip_detail: null }).where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", postingId).execute()
+        resolve()
+        await new Promise<void>((release) => (commit = release))
+      })
+    })
+    return { pid, commit: async () => (commit(), await done) }
+  }
+
+  const PREREQUISITE = { status: "skipped", skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Active security clearance", violatedRules: [] } as const
+  const createAcknowledged = (jobPostingId: string) => candidate.post("/v1/applications").send({ jobPostingId, acknowledgement: { confirmed: true, decision: PREREQUISITE } })
+
+  it("AA-7.5 (apply-anyway.feature:1174, the save first): the create waits, reads the new decision and answers 409 override_decision_changed with the C-AA-9 message", async () => {
+    const postingId = await seed({ status: "skipped", skipReason: "uncovered_mandatory_prerequisite", covered: 8 })
+    await setCandidatePosting(database.db, database.operatorId, postingId, { skip_detail: "Active security clearance" })
+    const held = await holdSaveThatRedecides(postingId)
+    let request: Promise<Awaited<ReturnType<typeof create>>>
+    try {
+      request = createAcknowledged(postingId).then((response) => response)
+      await untilLockWait(database.db, "the create", "row", held.pid)
+    } finally {
+      await held.commit()
+    }
+    const response = await request
+    expect(response.status).toBe(409)
+    expect(apiErrorResponseSchema.parse(response.body).error).toEqual({ code: "override_decision_changed", message: "This posting's decision changed after you opened the dialog, so your override wasn't recorded. Review its new reason, then try again." })
+    expect(await applications(postingId)).toEqual([])
+  })
+
+  it("AA-7.5 (apply-anyway.feature:1174, the create first): the override stores the pre-save decision and the save then re-decides the posting", async () => {
+    const postingId = await seed({ status: "skipped", skipReason: "uncovered_mandatory_prerequisite", covered: 8 })
+    await setCandidatePosting(database.db, database.operatorId, postingId, { skip_detail: "Active security clearance" })
+    expect((await createAcknowledged(postingId)).status).toBe(201)
+    await (await holdSaveThatRedecides(postingId)).commit()
+    const rows = await database.db.selectFrom("application").select(["override_skip_reason", "override_skip_detail"]).where("job_posting_id", "=", postingId).execute()
+    expect(rows).toEqual([{ override_skip_reason: "uncovered_mandatory_prerequisite", override_skip_detail: "Active security clearance" }])
+    expect((await posting(postingId)).skip_reason).toBe("weak_core_match")
   })
 
   it("a save that starts while a create is inside its transaction waits for it; the Application stays (AC 5.8)", async () => {
@@ -809,7 +857,7 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     expect(await applications(postingId)).toEqual([])
   }, 40_000)
 
-  describe("insertOnce copies only a ranked, skipped or excluded posting (QA-G6-2, apply anyway)", () => {
+  describe("insertOnce copies only a ranked posting without an override decision (QA-G6-2, r-AA)", () => {
     const insertOnce = (postingId: string) =>
       app.get(TenantDatabase).asOperator(() => app.get(TenantDatabase).run((trx) => app.get(DocumentsRepository).insertOnce(trx, postingId, clock.now())))
 
@@ -819,12 +867,11 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
       expect(await applications(postingId)).toEqual([])
     })
 
-    it("a skipped posting with no Application is inserted as an apply-anyway override", async () => {
+    // r-AA (AA-2.1): without an override decision, insertOnce copies only a ranked posting (the ranked path).
+    it("a skipped posting with no Application and no override decision gives undefined and inserts no row", async () => {
       const postingId = await seed({ status: "skipped", skipReason: "weak_core_match", covered: 3 })
-      expect(await insertOnce(postingId)).toMatchObject({ created: true })
-      const rows = await database.db.selectFrom("application").select("candidate_override_at").where("job_posting_id", "=", postingId).execute()
-      expect(rows).toHaveLength(1)
-      expect(rows[0]?.candidate_override_at).not.toBeNull()
+      expect(await insertOnce(postingId)).toBeUndefined()
+      expect(await applications(postingId)).toEqual([])
     })
 
     it("a skipped posting that already has an Application gives that Application with created: false", async () => {
@@ -837,15 +884,17 @@ describe("SEC-003: a criteria save and creating an Application (AC 5.8)", () => 
     })
   })
 
-  it("interleaved real saves and creates never deadlock, and a create after the skip is marked as an override", async () => {
+  // r-AA (AA-2.1, AA-7.5): a create that reads the skip without an acknowledgement is refused, not an override.
+  it("interleaved real saves and creates never deadlock; a create after the skip is refused, one before it creates the Application", async () => {
     for (let round = 0; round < 10; round += 1) {
       await database.db.deleteFrom("application").execute()
       await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).where("candidate_id", "=", database.operatorId).execute()
       const postingId = await seed({ covered: 7 })
       const [saved, created] = await Promise.all([save({ minCoreMatchPercent: 80 }), create(postingId)])
       expect(saved.status).toBe(200)
-      expect(created.status).toBe(201)
-      expect(await applications(postingId)).toHaveLength(1)
+      expect([201, 409]).toContain(created.status)
+      if (created.status === 409) expect(apiErrorResponseSchema.parse(created.body).error.code).toBe("override_acknowledgement_missing")
+      expect(await applications(postingId)).toHaveLength(created.status === 201 ? 1 : 0)
       expect((await posting(postingId)).skip_reason).toBe("weak_core_match")
     }
   })

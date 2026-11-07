@@ -13,6 +13,14 @@
 # Posting status names follow the existing job_posting statuses: ranked, skipped, excluded, evaluation failed,
 #   checking, waiting to be checked.
 
+# B1 copy (EPIC-0002 slice B1, copy-deck.r6.md "B1 interim", Copywriter 05a2881; design-spec.r6.md "B1 interim Settings",
+#   Designer 498caad). In steps below, the Job criteria strings read as B1 renames them; each changed step carries a
+#   "was" note. Legend "Role families" is "Families on your board" (settings.jc.b1.families.legend); legend "Seniority"
+#   is "Entry-level roles on your board" (settings.jc.b1.seniority.legend); button "Save changes" is "Save job criteria"
+#   (settings.jc.b1.save); toast "Saved." is "Job criteria saved." (settings.jc.b1.saved). Behaviour is unchanged.
+#   B2 removes the Job criteria section (EPIC-0002 design-spec.r6.md F23); these scenarios are then superseded again.
+#   Scenarios B1 contradicts in behaviour carry @superseded-by-B1 and are not renamed.
+
 Feature: Re-deciding stored postings when Job criteria are saved
   As the Candidate
   I want a saved change to my Job criteria to apply at once to postings Eve already found
@@ -153,14 +161,17 @@ Feature: Re-deciding stored postings when Job criteria are saved
 
   # ── Applications ────────────────────────────────────────────
 
+  # r-AA: AC 5.8 amended by EPIC-0001 prd-apply-anyway.md: no-override case; the dropped Application returns to documents ready (AA-2.5, D8)
   @sad @ac-5.8
   Scenario: A queued automatic Application whose posting is no longer ranked is dropped before submission
     Given the Activation Gate has passed
     And a queued automatic Application exists for the ranked Job Posting "Frontend Engineer at Initech" with stored core Match 7 of 10
+    And the Application has no Candidate override
     When the Candidate saves minimum core Match 80
     And the assistant reaches that Application in the submission run
     Then the Application is not submitted
     And it is dropped by the existing pre-submission check
+    And the Application returns to documents ready, not queued, with its documents kept
 
   @sad @ac-5.8
   Scenario: Re-decision never deletes, withdraws or edits an existing Application
@@ -244,7 +255,8 @@ Feature: Re-deciding stored postings when Job criteria are saved
   Scenario: A save with no stored postings succeeds
     Given no Job Posting is stored
     When the Candidate saves minimum core Match 80 with frameworks "React"
-    Then the toast "Saved." is shown
+    # B1 copy (05a2881): was Then the toast "Saved." is shown
+    Then the toast "Job criteria saved." is shown
     And the stored minimum core Match is 80
 
   # ── Concurrent / race ───────────────────────────────────────

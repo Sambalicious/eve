@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { type AnthropicConfig, RETIRED_STORAGE_KEYS, anthropicConfig, invalidKeysMessage, optionalApiKeySchema, retiredSubSchema } from "../config/env.js"
+import { type AnthropicConfig, DEFAULT_DOCUMENTS_MODEL, RETIRED_STORAGE_KEYS, anthropicConfig, invalidKeysMessage, optionalApiKeySchema, retiredSubSchema } from "../config/env.js"
 import { type MailerConfig, parseMailerEnv } from "../notification/mailer-config.js"
 import { type SpendConfig, parseSpendEnv } from "../spend/spend-math.js"
 
@@ -9,6 +9,7 @@ const workerEnvSchema = z.object({
   /** Slice 3: posting evaluation goes through ModelGateway in the worker. Optional, as in the api. */
   ANTHROPIC_API_KEY: optionalApiKeySchema,
   ANTHROPIC_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
+  ANTHROPIC_DOCUMENTS_MODEL: z.string().trim().min(1).default(DEFAULT_DOCUMENTS_MODEL),
   /** Slice 5: the submission service reads Tailored Document files to upload them. A2: the per-Candidate root, mounted read-only. */
   CANDIDATE_STORAGE_DIR: z.string().trim().min(1).default("/data/candidates"),
   /** ADR 0008: the Playwright MCP browser is off unless this is exactly "1". */
@@ -75,7 +76,7 @@ export function parseWorkerConfig(env: Readonly<Record<string, string | undefine
     mailerMissing: mailer.missing,
     dailySummaryEnabled: result.data.NOTIFY_DAILY_SUMMARY_ENABLED === "1",
     retentionJobDisabled: result.data.RETENTION_JOB_DISABLED === "1",
-    anthropic: anthropicConfig(result.data.ANTHROPIC_API_KEY, result.data.ANTHROPIC_MODEL),
+    anthropic: anthropicConfig(result.data.ANTHROPIC_API_KEY, result.data.ANTHROPIC_MODEL, result.data.ANTHROPIC_DOCUMENTS_MODEL),
     candidateStorageDir: result.data.CANDIDATE_STORAGE_DIR,
     formAgentEnabled: result.data.SUBMISSION_FORM_AGENT_ENABLED === "1",
     browser:

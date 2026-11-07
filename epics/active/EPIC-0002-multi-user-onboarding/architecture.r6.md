@@ -90,9 +90,116 @@ Drop event. In `dropUnlessRanked`, `dropClaimed` and the unlocked check in `Subm
 - `queued_posting_preferences_changed`: `skip_reason` in (`excluded_role_family`, `keyword_mismatch`, `weak_core_match`, `technology_mismatch`), or status `excluded`, or the r4 Eligibility re-check against the current version fails.
 - `queued_posting_dropped`: every other non-ranked state.
 
+> **D47 (owner decision, 2026-10-31).** Narrows the first bullet after the merge with `main` at `0422b14` (apply anyway bounds, contract v1.24.0 and `apply-anyway.feature` :418 log `queued_posting_dropped` for every drop). `queued_posting_preferences_changed` is logged only for the causes B1 added: `skip_reason` `keyword_mismatch`, `skip_reason` `excluded_role_family`, and a failed r4 Eligibility re-check against the current version. A drop caused by `weak_core_match`, `technology_mismatch` or status `excluded` logs `queued_posting_dropped`, as do closed, hidden and override-mismatch drops. Every drop carries the v1.24.0 `detail`. The "Known limit" below no longer applies, because `weak_core_match` is not in the list.
+
 Known limit: a `weak_core_match` produced by re-evaluating after a Career Profile change also logs `queued_posting_preferences_changed`. I accept that. Both kinds mean "no longer passes your rules", and telling them apart needs a per-Application verdict snapshot, which Owner question 1 already defers.
 
-`dailySummaryFacts` selects `kind in ('queued_posting_dropped', 'queued_posting_preferences_changed')`, so the owner's Dropped list does not lose criteria-caused drops. No migration is needed, because the column has no CHECK. The SEC-014 and SEC-017 tests in `test/submission.int-spec.ts` (the criteria-caused drops at about lines 1437, 1476, 1502 and 1628) move to the `job_preferences` lock and expect the new kind.
+`dailySummaryFacts` selects `kind in ('queued_posting_dropped', 'queued_posting_preferences_changed')`, so the owner's Dropped list does not lose criteria-caused drops. No migration is needed, because the column has no CHECK. The SEC-014 and SEC-017 tests in `test/submission.int-spec.ts` (the criteria-caused drops at about lines 1437, 1476, 1502 and 1628) move to the `job_preferences` lock. Under D47 they expect `queued_posting_dropped`, because their drops are Job criteria skips (`weak_core_match` or `technology_mismatch`) (2026-11-01, N-01).
+
+#### B1 amendment (threat model F-TM-03), 2026-10-28
+
+This amendment replaces the paragraph "In B1 (before the fold) ..." above. That paragraph was wrong: it counted only row locks on `job_preferences` and `job_criteria`. It missed that both saves also update the same `candidate_posting` rows.
+
+Gap, checked against `cd108b0`:
+
+- `JobCriteriaRepository.saveAndRedecide` locks only `job_criteria` FOR UPDATE (`apps/api/src/job-criteria/job-criteria.repository.ts:62`). It reads ranked and skipped rows (`:117-126`). It then writes `status` and `skip_reason` by `(candidate_id, job_posting_id)` alone (`:87-91`), with no check on the status it read.
+- The B1 preferences save locks only `job_preferences` FOR UPDATE and writes the same rows (step 1 and step 5 above).
+- Neither save waits for the other. Suppose the criteria save reads row X as `skipped` / `weak_core_match`, and a preferences save then commits X as `keyword_mismatch`. The criteria save's update waits on X's row lock, then writes `ranked` over the keyword skip. An automatic claim can then submit a title without the saved keyword (D15). If the two saves update overlapping rows in different orders, they deadlock (40P01, a 500).
+
+B1 lock order. It applies to every Candidate transaction that writes a `candidate_posting` decision or reads both rows:
+
+1. `job_preferences` row. FOR UPDATE: the preferences save only. FOR SHARE: the Job criteria save (new), `recordEvaluationOnce`, `claim` (automatic), `dropQueuedUnlessRanked`, `markSubmitting`, `createIfRanked`, `SampleRepository` prepare, and `checkAgain`. Every path that takes the `job_criteria` lock also takes this row first.
+2. `job_criteria` row. FOR UPDATE: the Job criteria save only. FOR SHARE: the same paths as step 1, except the preferences save, which never takes it.
+3. `application` row, FOR UPDATE.
+4. `candidate_posting` and `match_evidence` rows. Then `job_posting` FOR UPDATE: evaluator only, as built (`discovery.repository.ts:520`).
+5. `submission_day`.
+6. `control_state` FOR SHARE, then spend rows (the ledger's own order, unchanged).
+
+Rule: no transaction takes a `job_criteria` lock without first holding `job_preferences` FOR SHARE in the same transaction. A source test checks this. Every `job_criteria` lock in `src/`, including `forShare()`, `forUpdate()` and `visibilityContext(..., "share")`, must follow `sharePreferences` in the same transaction. Paths that write `candidate_posting` without either lock (`hideIfHidden`, `deferIfNotAllowed`, `moveToChecking`, `markFailed`, `markWaiting`, `claimNotChecked`) touch only `checking`, `not_checked`, `waiting_to_be_checked` and `evaluation_failed` rows. Neither save reads or writes those statuses, so they stay as built.
+
+Why this order has no cycle:
+
+- The preferences save takes step 1 FOR UPDATE, then step 4. It takes no other lock.
+- The criteria save takes step 1 FOR SHARE, step 2 FOR UPDATE, then step 4.
+- The two saves conflict at step 1, before either touches a posting row, so they run one after the other. The second save reads postings only after the first has committed, so it sees the first save's decisions. Under READ COMMITTED, each statement reads the latest committed data.
+- Claims, the evaluator, create, sample and check-again take steps 1 and 2 FOR SHARE in the same order. A criteria save that holds step 2 FOR UPDATE makes them wait at step 2. It never waits on a lock they hold at steps 3 to 6.
+- `SAVE_TIMEOUTS` (3 s lock wait) stays shorter than `CLAIM_TIMEOUTS` (5 s). SEC-014 and SEC-017 are unchanged: a claim still reads the posting only after both saves have committed, and drops the Application by the drop-event rules above.
+
+B2 removes step 2, the Job criteria save, its route and every `job_criteria` lock. The order becomes the five steps listed at the top of this section.
+
+Job criteria save rule (B1 only). The lock order alone stops the overwrite. It does not stop a criteria save from ranking a row that fails the current keyword or family rule, for example a row decided before B1 deployed. So `JobCriteriaRepository.saveAndRedecide` changes as follows:
+
+1. Call `sharePreferences(trx)`, then lock `job_criteria` FOR UPDATE. Parse the current preferences with `preferencesValuesSchema`. If the parse fails, refuse the save and write nothing (fail closed, TM-B1-14).
+2. Rows already skipped as `keyword_mismatch` or `excluded_role_family` are never re-decided, written or restamped by this save. They stay skipped with the same reason. Only the preferences save returns them to waiting. The criteria save never sends a row to `waiting_to_be_checked`.
+3. Rows that `isRedecidable` selects (ranked, `weak_core_match`, `technology_mismatch`) run R6-2 step 2 and then step 3 under the current preferences before steps 7 and 8, as the preferences save does. A row whose family is `excluded` becomes `skipped` / `excluded_role_family`. Otherwise a row that fails `keywordRule` becomes `skipped` / `keyword_mismatch`. Only rows that pass both go on to `decideJobCriteria`. Each row this step re-skips also gets `candidate_posting.preferences_version` set to the current version. The save never writes `ranked` for a row that fails step 2 or step 3.
+4. Eligibility (status `excluded`) and every pre-filter skip are not re-decided, as built. `isRedecidable` already leaves them out.
+5. Add a guard to the `candidate_posting` update: `and cp.status = c.old_status and cp.skip_reason is not distinct from c.old_reason`. With the lock order this never matches zero rows. If it does, that shows a lock-order bug. The save then throws `job_criteria_save_conflict` and rolls back. It never writes over a newer decision.
+6. Steps 2 and 3 use the same pure functions as `redecideForSave` (`apps/api/src/preferences/redecide.ts`). There is one implementation and no copy.
+
+Race tests, B1 (`apps/api/test/preferences-criteria-race.int-spec.ts`):
+
+- (a) Hold a preferences save open after its posting update. It sets keyword "react", so X "Senior Vue Engineer" (stored 7 of 10, `weak_core_match`) moves to `keyword_mismatch`. Start a criteria save that lowers the minimum to 60, which on its own would rank X. Release. X ends `skipped` / `keyword_mismatch`. The criteria save waited on `job_preferences`.
+- (b) The reverse order: the criteria save holds first, then the preferences save runs. Same final state.
+- (c) Family variant: "mobile" set to `excluded`. X ends `excluded_role_family`.
+- (d) 50 random interleavings of both saves over 200 overlapping postings. No 40P01, no 500, and every posting's final state equals running the two saves one after the other in commit order.
+- (e) Pre-B1 stale row: X is `weak_core_match` with a saved keyword it fails, and no preferences save runs. A criteria save that would rank X writes `keyword_mismatch` instead.
+- (f) A source test: every `job_criteria` lock follows `sharePreferences`.
+
+BLOCKER[gherkin] (open). No scenario covers a Job criteria save racing a preferences save. The only concurrent save scenario, `job-criteria-in-preferences.feature:841`, covers two first saves. Add the following to `job-criteria-in-preferences.feature` under "Re-decision at save":
+
+```gherkin
+  @concurrent @r6 @ac-R6-10 @slice-B1
+  Scenario Outline: A Job criteria save at the same time as a preferences save never ranks a posting the preferences skip
+    Given "<posting>" classified "<family>" is skipped for Kofi as "weak_core_match" with stored core Match 7 of 10
+    And Kofi's minimum core Match is 80
+    When Kofi saves <preferences change> in Job Preferences and minimum core Match 60 in Job criteria at the same time
+    Then both saves are applied
+    And "<posting>" is skipped for Kofi as "<reason>"
+    And neither save fails with a server error
+
+    Examples:
+      | posting                 | family   | preferences change                    | reason               |
+      | Senior Vue Engineer     | senior_frontend | the title keyword "react"             | keyword_mismatch     |
+      | Senior Android Engineer | mobile          | tiers with "mobile" set to "excluded" | excluded_role_family |
+
+  @happy @r6 @ac-R6-10 @slice-B1
+  Scenario: A Job criteria save never ranks a posting that fails the saved keyword
+    Given Kofi's saved title keyword is "react"
+    And "Senior Vue Engineer" is skipped for Kofi as "weak_core_match" with stored core Match 7 of 10
+    When Kofi saves minimum core Match 60 in Job criteria
+    Then "Senior Vue Engineer" is skipped for Kofi as "keyword_mismatch"
+    And it is not "waiting_to_be_checked"
+```
+
+#### B1 amendment (threat model F-TM-04): migration 0025, 2026-10-28
+
+Note for the backend engineer, who owns the contract and the migration. Update the "Owner migration value shape" section of `api-contract-b1.md` to match.
+
+Facts checked at `cd108b0`:
+
+- `ownerValues` (`0018-owner-preferences.ts:32-56`) stores `excludedRoleFamilies: []`. That key is not in the strict 17-key `preferencesValuesSchema` (`packages/contracts/src/preferences.ts:179-207`).
+- `preferredPay.currency` comes from `preferred_net_pay.currency` (`:104`). That column is checked only against `^[A-Z]{3}$` (`0002-career-profile.ts:110`), not against `PAY_CURRENCIES` (20 codes). The amount is `numeric(12,2)`, which allows 10 integer digits. The schema allows 9.
+- `timeZone` and `latestWorkHour` come from `evaluation_setting` (`:102-103`). `hours_time_zone` has no CHECK (`0004-discovery.ts:28`). `hours_cutoff` allows `00:00` to `00:59`. `isLatestWorkHour` refuses those (`preferences.ts:125-127`, hours 01 to 23 only).
+
+Decision. Migration 0025 rewrites the Operator's current value to version 2. It is pure SQL, with no app imports, and runs in the migrator's one transaction.
+
+1. Rewrite. Set `seniorityLevels` to `["junior","mid","senior","staff","principal"]`. Add `software_engineering`, `platform_engineering`, `data_ml` and `solutions_customer` at tier 3. Remove `excludedRoleFamilies`. Keep every other key byte-equal, including `timeZone`, `latestWorkHour`, both pay objects and `titleKeyword`. A byte-equal time zone means v2 does not count as a D41 change.
+2. Preflight on the rewritten value, before any write. Refuse unless all of these hold:
+   - The key set is exactly the 17 v1.23.0 keys.
+   - `roleFamilyTiers` holds exactly the 13 catalog keys, each 1, 2, 3 or `"excluded"`, and at least one is not `"excluded"`.
+   - Both `payFloor.currency` and `preferredPay.currency` are in the 20 codes, frozen as a literal list in the migration.
+   - Both amounts match `^\d{1,9}\.\d{2}$`.
+   - `latestWorkHour` matches `^(0[1-9]|1\d|2[0-3]):[0-5]\d$`.
+   - `timeZone` is `UTC` or in a frozen literal list of zone names. Copy that list from `Intl.supportedValuesOf("timeZone")` on the repo's pinned Node when you write the migration. Do not use `pg_timezone_names`, which differs from ICU.
+3. Fail closed. A refusal throws `owner_preferences_migration_refused: <field>`. The message names the field, never the value. Nothing is written, and the schema stays at 0024. The Operator fixes the source row (`preferred_net_pay` or `evaluation_setting`) and runs it again. The migration never coerces a value, for example by mapping NGN to USD or `00:30` to `01:00`. Coercion would change a verdict without notice.
+4. Write. Insert `job_preferences_version` v2, then update `job_preferences` to v2. Leave v1 untouched. Set `eve.candidate_id` to the Operator only, and reset it to `''` before the marker, as `0018` does. Add `candidate_posting.preferences_version integer not null default 0`. Write nothing else: no other Candidate, no posting status, no Application, outbox row or spend row.
+5. Tests, extending TM-B1-15:
+   - After 0025, v2 parses with `preferencesValuesSchema`.
+   - The only diffs from v1 are the two changed keys and the removed key.
+   - One refusal case each for currency `NGN`, amount `1234567890.00`, latest hour `00:30`, an unknown zone `Mars/Base`, and a leftover extra key. Each leaves the schema at 0024 and writes no row.
+   - A test that the frozen currency list equals `PAY_CURRENCIES`. When the contract adds a currency, a later migration copies the list. 0025 stays frozen.
+
+F-TM-01, F-TM-02 and F-TM-05 stay with the implementer, as the threat model assigns them.
 
 ### API contract (B1 and B2)
 
@@ -124,6 +231,86 @@ With B2 merged before C, accept-invite creates no `job_criteria` row and no Job 
 Decision: the API withholds it. Owner decision D24 (2026-10-23) confirmed this as decided. In `GET /v1/stack-posts/alert-feeds`, `verification.verificationBasis` becomes `string | null`. It is the stored text for the Operator and `null` for every other Candidate. `verifiedOn` and `updatedAt` stay. `StackPostsService.feeds` gets the session's role and maps the field there.
 
 Why: the basis is free text the Operator wrote for their own record, and it can name people or sources. Hiding it only in the UI leaves it in every invitee response, readable in devtools. Before C, the Operator is the only Candidate, so the change lands in C with that slice's contract bump. The r5 registry row for `GET /v1/stack-posts/alert-feeds` gains: "B's response has `verificationBasis: null`; the Operator's has the text". The export (G) never includes the record, because it is shared.
+
+### B1 amendment (code review CR-B1-01): work-question step 6, 2026-10-31
+
+This amendment replaces step 6 of the decision order and the "Fail-safe property" in `architecture.r4.md` ("Work-authorization and sponsorship answers under Job Preferences", :290-305). Steps 1 to 5, the answer values, the place sets and the A0 label set do not change.
+
+The fault was in r4. Step 6 answered `not_authorized` whenever an exclusion prefix applied. For a Candidate authorized in more than one country, "Are you authorized to work outside Nigeria?" with `[NG, GB]` answered "No", which is false. The code followed r4 exactly. Slice 5 could not produce this answer, because `onlyNigeria` sent every setting other than Nigeria alone to `unclear`. A second path has the same root: an `OTHER_PLACES` entry with no country code. "In any other country?" with `[NG, GB]`, or "in the EU?" with `[NG, DE]`, also answered "No".
+
+**Step 6 (replaces r4 step 6).** Here "excluded" and "remainder" are the same values steps 3 to 5 use.
+- 6a. An exclusion prefix applies. The answer is `not_authorized` only when the Candidate has exactly one authorized country (`ctx.authorized.length === 1`). That country is then the excluded one, because `EXCLUDED_FROM_AUTH` holds authorized formal names only. Otherwise the answer is `unclear`.
+- 6b. No exclusion prefix applies and the remainder names an `OTHER_PLACES` entry. The answer is `not_authorized` only when no matched entry covers an authorized country. Otherwise it is `unclear`. The places each entry covers:
+  - An entry naming a country covers that country. Entries for authorized countries are already removed from `OTHER_PLACES(ctx)`, so these entries never cover one.
+  - `europe`, `european union`, `eea`, `schengen` and the short form `eu` cover `REGION_MEMBERS.europe`. That list is wider than the EU, which is the safe direction.
+  - `any (other )?country` covers every country except `ctx.home`. It therefore covers an authorized country exactly when `ctx.authorized.length > 1`.
+  - **Qualified-name guard (SEC-B1-2-01, 2026-11-01).** This check runs before the coverage check. The remainder is scanned for every `OTHER_PLACES` match, left to right, as the regex finds them. A match counts only as a whole place name. If any match is immediately preceded by a place qualifier, the answer is `unclear`. A place qualifier is one of `new`, `north`, `northern`, `south`, `southern`, `east`, `eastern`, `west`, `western`, `upper`, `lower`, `central`, `greater`, `little`, followed by whitespace or a hyphen. The qualifier is checked against the text just before the match, so it is never part of the match. A match that already includes such a word, such as `northern ireland`, `south africa` or `new zealand` while that entry is in the context, is preceded by its own context word ("in", "the") and is unaffected. The guard applies in every context, `[NG]` included.
+- 6c. Otherwise → `unclear`.
+
+**Why the guard, not a list of sub-national names (SEC-B1-2-01).** The fault: 6b judged coverage from the matched entry alone. A longer place name inside an authorized country can contain another listed country's name. Examples: GB authorized and "Northern Ireland" (matches `ireland`, because the GB entry holding `northern ireland` is removed for GB), `[NG, US]` and "New Mexico" (`mexico`) or "New England" (`england`), AU authorized and "New South Wales" (`wales`). Each gave a new false "No". Option (a), stripping the authorized countries' compound names, needs a list of every such name for every country and fails open on any name the list misses. The guard needs no per-country list and fails closed to `unclear`. Its cost is that a few true "No" answers become `unclear`. For example, `[NG]` "Are you authorized to work in New Mexico?" was "No" in slice 5 and is now `unclear`. `unclear` is never a false statement, and it keeps today's path: an exact custom Approved Answer, or a hard block. `[NG]` "Northern Ireland" still gives "No", because with GB not authorized the GB entry matches the whole name `northern ireland`, preceded by "in".
+
+**A0 golden.** I scanned all 123 labels in `apps/api/src/submission/__golden__/work-labels.json` for an `OTHER_PLACES` match preceded by a place qualifier. None has one. The only label with a qualifier word is "Are you authorized to work in West Africa (e.g. Nigeria)?". There, `africa` is not an `OTHER_PLACES` entry, and step 5 decides the label (`unclear`) before step 6. So the work-question snapshot under `OWNER_WORK_CONTEXT` stays byte-equal.
+
+**Residual limit (not this finding's class).** A place spelled exactly as a listed country, with no qualifier, is still read as that country. An example is "Denmark, South Carolina" for `[NG, US]`. Slice 5 read such labels the same way for `[NG]`. Telling them apart needs a gazetteer of town names, which this classifier deliberately does not hold. I record it here and do not count it as covered by the fail-safe property below.
+
+Step 6 never answers `authorized`. Under the existing rules, a positive answer comes only from step 5, through the whole-label `PURELY_AUTH` shape with no exclusion prefix. An exclusion label can never match that shape. So when an authorized country falls outside the excluded set, the answer is `unclear`. `unclear` keeps today's path: an exact custom Approved Answer, or a hard block.
+
+**Several exclusions in one label.** Example: `[KE, ZA]` with "outside Kenya or apart from South Africa". The answer is `unclear`, not `not_authorized`. This is stricter than "every authorized country excluded". The label is unusual and `unclear` is never a false statement, so I keep the simpler rule.
+
+**F-02 decision: strip only the first exclusion match, as slice 5 did.** The remainder is `label.replace(excluded, " ")` without the `g` flag. The candidate's `new RegExp(source, "g")` is a departure from slice 5, and the "same as `classifyFolded`" decision order does not allow it. With first-only stripping, any later exclusion still names an authorized formal name in the remainder. Step 5 then sends that label to `unclear`. That makes 6a safe to decide on one excluded country. A global strip would hide the second country and invite a guess. This restores slice 5 for `[NG]`: "are you authorized to work outside nigeria, apart from nigeria?" goes back to `unclear`. That label is not in the A0 set, and the reviewer's probe showed the A0 golden is byte-equal under either stripping. So the A0 work-question snapshot stays byte-equal under `OWNER_WORK_CONTEXT`.
+
+**Equivalence for `[NG]`.** With `[NG]`, 6a is the slice 5 rule. In 6b, no entry covers NG: NG is not in `REGION_MEMBERS.europe`, and `any (other )?country` excludes the home country. So 6b is slice 5's `OTHER_PLACES` rule, except that the qualified-name guard turns a qualified match ("New Mexico") from "No" into `unclear`. No A0 label has a qualified match, so the A0 golden does not move.
+
+**Fail-safe property (replaces r4's).** The property is measured against slice 5, in both directions:
+- **No new false "Yes".** Every change only swaps which country names count as "authorized". A context with more authorized countries can turn an `unclear` into `authorized` only when the whole label is one authorized country in the fixed `PURELY_AUTH` shape.
+- **No new false "No".** `not_authorized` comes only from step 6. Step 6 gives it only when the places the label names (excluded or in `OTHER_PLACES`, each read as a whole place name with no place qualifier before it) provably include none of the Candidate's authorized countries. Any doubt gives `unclear`.
+
+SEC-513 and SEC-514 call the same classifier, so they inherit this change unchanged.
+
+**Required unit fixtures (`work-context.spec.ts` or `answer-assignment.spec.ts`; not snapshots).** The three phrasings are:
+- P1: "Are you authorized to work outside <X>?"
+- P2: "Are you authorized to work in any country other than <X>?"
+- P3: "Are you authorized to work apart from <X>?"
+
+| Context (home first) | Label | Expected |
+|---|---|---|
+| `[NG]` | the A0 work-question snapshot under `OWNER_WORK_CONTEXT` | byte-equal, no snapshot commit |
+| `[NG]` | P1, P2, P3 with X = Nigeria | `not_authorized` |
+| `[NG, GB]` | P1, P2, P3 with X = Nigeria | `unclear` |
+| `[KE, ZA]` | P1, P2, P3 with X = Kenya | `unclear` |
+| `[KE, ZA]` | P1 with X = South Africa | `unclear` |
+| `[KE]` (all authorized countries excluded) | P1, P2, P3 with X = Kenya | `not_authorized` |
+| `[KE, ZA]` | "Are you authorized to work outside Kenya or apart from South Africa?" | `unclear` |
+| `[NG]` | "Are you authorized to work outside Nigeria, apart from Nigeria?" (F-02) | `unclear` |
+| `[NG]` / `[NG, GB]` | "Are you authorized to work in any other country?" | `not_authorized` / `unclear` |
+| `[NG]` / `[NG, DE]` | "Are you authorized to work in the EU?" and "…in Europe?" | `not_authorized` / `unclear` |
+| `[NG, GB]` | "Are you authorized to work in the United States?" | `not_authorized` (country entry, unchanged) |
+| `[KE, ZA]` | "Are you legally authorized to work in Germany?" | `not_authorized` (country entry, unchanged) |
+| `[GB]` / `[NG, GB]` | "Are you authorized to work in Northern Ireland?" (SEC-B1-2-01) | `unclear` |
+| `[NG, IE]` | "Are you authorized to work in Northern Ireland?" | `unclear` |
+| `[NG]` | "Are you authorized to work in Northern Ireland?" | `not_authorized` (whole GB entry `northern ireland`, unchanged) |
+| `[NG, US]` | "Are you authorized to work in New Mexico?" and "…in New England?" | `unclear` |
+| `[NG]` | "Are you authorized to work in New Mexico?" | `unclear` (guard; was `not_authorized` in slice 5, never a false answer) |
+| `[AU]` / `[NG, AU]` | "Are you authorized to work in New South Wales?" | `unclear` |
+| `[NG]` | "Are you authorized to work in New Zealand?" and "…in South Africa?" | `not_authorized` (the qualifier is part of the entry, unchanged) |
+| `[NG, US]` | "Are you authorized to work in north-western Canada?" | `unclear` (hyphenated qualifier before `canada`) |
+
+QA adds one integration case through the real answer path (as `qa-b1-work-multi-country`): `[NG, GB]` with "Are you authorized to work in Northern Ireland?" must take the `unclear` path, never "No".
+
+For one `[NG, GB]` P1 label, a schema-matched `answerFor` must give the `unclear` path: an exact custom Approved Answer when one exists, and a hard block otherwise. It must never give "No".
+
+### B1 amendment (code review CR-B1-02): Eligibility re-check and Apply anyway, 2026-11-01
+
+This amendment settles how the r4 Eligibility re-check ("Preferences versioning", `architecture.r4.md`:428; R6-AC13; `job-criteria-in-preferences.feature`:716) meets main's Apply anyway override (contract v1.24.0). No owner decision is needed. The approved specs have no override exception, and v1.24.0 already rules out an override of an Eligibility violation.
+
+**Rule.** The Eligibility re-check runs for every queued Application whose drop detail is `null`, which means the stored-decision check found it submittable. That includes an Application with an Apply anyway override recorded, and a ranked posting that carries a legacy `candidate_override_at`. It runs at each place the re-check runs today: the claim (`dropOf`), the unlocked check and its locked repeat in `SubmissionService.submit`, and `markSubmitting`. A recorded override never skips it. When the stored posting facts, checked against the current preferences version, violate a rule that the stored Eligibility result had not violated, the Application is dropped. As today, a rule that becomes Unverified does not drop it. Under D47 this logs `queued_posting_preferences_changed` with detail `not_ranked`, and follows v1.24.0's Drop rule (back to documents ready).
+
+**Why.** Since v1.24.0 an override covers only a `weak_core_match` skip with no violated rules (AA-1.1, `OVERRIDABLE_SKIP_REASONS`, `isOverridableDecision`, TM-F-03). It applies only while the stored decision equals the current one (AA-2.3). B1 does not re-decide stored postings when Eligibility fields change (D21). The claim-time re-check is therefore the only thing that applies a new Eligibility rule to a queued Application. Skipping it for overridden Applications would let an override cover an Eligibility violation, which v1.24.0 says can never be overridden. The result would be an irreversible automatic submission to a role the Candidate's current preferences exclude. The pre-merge exemption came from v1.23, when an override covered skipped and excluded postings. It does not survive the merge.
+
+**Corrections owed (BLOCKER[backend-engineer] in the code review):**
+- `submission.repository.ts` `dropOf` (~:427-431) and `eligibilityNewlyViolated` (~:459): remove the `overrideRecorded(posting)` exemption and the doc comment sentence that justifies it. A missing posting still returns `false`, because the status check already drops that case.
+- `epics/active/EPIC-0001-job-application-assistant/api-contract.md` ~:966: the sentence "A Candidate's own re-check runs only when the check finds the Application submittable and no override is recorded" is wrong. The backend engineer, as the contract's single writer, corrects it to "runs whenever the check finds the Application submittable, whether or not an override is recorded" in a contract patch bump.
+- `apps/api/test/preferences-redecision.int-spec.ts` ~:385-397 asserts the opposite and must be inverted. Add a case for a v1.24.0 override of a `weak_core_match` posting followed by an Eligibility change (for example, accepted employment types narrowed to `direct` against a `contract` posting): the claim drops it with `queued_posting_preferences_changed` / `not_ranked`. QA reruns the preferences-redecision, submission and apply-anyway-bounds int-specs.
 
 ### Assumptions checked
 
@@ -196,6 +383,9 @@ Mode `reporting_only`. Estimate unavailable: no model or pricing assumptions wer
 - RESOLVED: BLOCKER[product-manager], by `prd.r6.md:85` (R6-AC4 now `[B1, B2]` with the split sentence). Original ask: R6-AC4 becomes [B1, B2]: B1 owns the evaluator re-decision of the keyword and family (AC 5.10 widening), B2 owns the stamp mapping and the single-version check (see Evaluator).
 - RESOLVED: BLOCKER[gherkin-spec-writer], by the r6 Gherkin: every r6 scenario carries `@slice-B1`, `@slice-B2`, `@slice-C` or `@slice-G`; `job-postings-per-candidate.feature:1032` and `job-criteria-in-preferences.feature:622` are `@slice-B1`; fold preflight refusal at `job-criteria-in-preferences.feature:140`; null `verificationBasis` for a non-Operator at `job-criteria-in-preferences.feature:797` (`@slice-C`). Original ask: tag the r6 scenarios `@slice-B1` or `@slice-B2` per the rows above; retag `job-postings-per-candidate.feature:1032` and `job-criteria-in-preferences.feature:622` from `@slice-B2` to `@slice-B1`; add the fold preflight refusal and the null `verificationBasis` for an invitee (`@slice-C`).
 - BLOCKER[devops] (open): a verified Postgres backup before the B2 deploy.
+- RESOLVED: BLOCKER[architect] from the B1 threat model (F-TM-03, TM-B1-05), by the "B1 amendment (threat model F-TM-03)" under "Lock order and SEC-014". F-TM-04 is decided in the "B1 amendment (threat model F-TM-04)".
+- RESOLVED: BLOCKER[architect] from code review CR-B1-01 (run epic-0002-b1, review-1 F-01, F-02), by "B1 amendment (code review CR-B1-01)". Open next: BLOCKER[backend-engineer] implements step 6, the first-only strip and the listed fixtures.
+- BLOCKER[gherkin] (open): add the two `@slice-B1` save-race scenarios given in the F-TM-03 amendment to `job-criteria-in-preferences.feature`.
 
 ### TL;DR for downstream agents
 

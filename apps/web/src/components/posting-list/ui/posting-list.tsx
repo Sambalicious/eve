@@ -4,6 +4,7 @@ import {
   AttributionLink,
   jobPostingCopy,
   ManualApplicationBadge,
+  PastedDescriptionBadge,
   PostingAge,
   postingsCopy,
   PostingStatusBadge,
@@ -82,7 +83,8 @@ export function PostingList({
                   {coverageText(posting)}
                 </TableCell>
                 <TableCell className="hidden max-w-40 whitespace-normal [overflow-wrap:anywhere] lg:table-cell">
-                  {posting.applicationSystem}
+                  {/* Design r2 B4 (DR-04): no link, no system; the synthetic "none" never shows. */}
+                  {posting.applyUrl === null ? null : posting.applicationSystem}
                 </TableCell>
                 <TableCell className="min-w-48 whitespace-normal">
                   <StatusCell posting={posting} />
@@ -165,9 +167,13 @@ function EligibilitySummary({ posting }: { posting: JobPosting }) {
   }
   // Only postings that passed Eligibility get a summary; an excluded row's reason line names the violated rule.
   if (posting.status === "excluded") return null
+  // These skips happen before Eligibility runs, so there is nothing to summarise (EPIC-0002 DP-B1-04:
+  // excluded_role_family and keyword_mismatch are R6-2 steps 2 and 3, before Eligibility).
   if (
     posting.skipReason === "unsupported_application_system" ||
-    posting.skipReason === "not_software_role"
+    posting.skipReason === "not_software_role" ||
+    posting.skipReason === "excluded_role_family" ||
+    posting.skipReason === "keyword_mismatch"
   )
     return null
   return <UnverifiedLabels labels={posting.unverifiedLabels} />
@@ -177,13 +183,14 @@ function StatusCell({ posting }: { posting: JobPosting }) {
   const reason = reasonLine(posting)
   // Design-spec decision on PRD Open question 5: ranked rows only.
   const notChecked = posting.status === "ranked" && posting.technologiesNotChecked
-  const hasBadges = posting.status !== "ranked" || posting.isManual || notChecked
+  const hasBadges = posting.status !== "ranked" || posting.isManual || notChecked || posting.pastedDescription
   return (
     <div className="flex flex-col items-start gap-1">
       {hasBadges && (
         <div className="flex flex-wrap gap-1">
           <PostingStatusBadge posting={posting} />
           {posting.isManual && <ManualApplicationBadge />}
+          {posting.pastedDescription && <PastedDescriptionBadge />}
           {notChecked && <TechnologiesNotCheckedBadge />}
         </div>
       )}
@@ -197,7 +204,8 @@ function StatusCell({ posting }: { posting: JobPosting }) {
 }
 
 function coverageText(posting: JobPosting): string {
+  const ats = posting.coverage?.atsFit
   return posting.coverage
-    ? `${posting.coverage.covered.toLocaleString("en-US")} of ${posting.coverage.total.toLocaleString("en-US")}`
+    ? `${posting.coverage.covered.toLocaleString("en-US")} of ${posting.coverage.total.toLocaleString("en-US")}${ats === null || ats === undefined ? "" : ` · ATS ${ats}%`}`
     : ""
 }

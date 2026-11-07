@@ -11,8 +11,15 @@ import {
   type JobPostingsQuery,
   type JobPostingsResponse,
   type JobSourcesResponse,
+  type PasteDescriptionOutcome,
+  type PasteJobLinkRequest,
   type PasteJobLinkResponse,
   type VerifyJobSourceRequest,
+  cleanPastedName,
+  isOverridableDecision,
+  normalisePastedDescription,
+  pasteFieldErrors,
+  ruleNameSchema,
 } from "@eve/contracts"
 
 import { APP_CONFIG } from "../config/config.module.js"
@@ -20,15 +27,17 @@ import { CandidateScope } from "../db/candidate-scope.js"
 import type { AppConfig, SharedRuntimeConfig } from "../config/env.js"
 import type { StoredSection } from "../db/schema.js"
 import { ApiException } from "../http/api-exception.js"
+import { decisionOf, isMarkable } from "../documents/override.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { checkPastedLink } from "./application-url.js"
+import { applicationSystemName, checkPastedLink, locateAts, normaliseApplicationUrl } from "./application-url.js"
+import { type PastedDescriptionInput, publicLink } from "./pasted-description-store.js"
 import { DiscoveryPipeline } from "./discovery-pipeline.js"
-import { DiscoveryRepository } from "./discovery.repository.js"
+import { DiscoveryRepository, TierMapChangedError } from "./discovery.repository.js"
 import { EvaluationQueue } from "./evaluation-queue.js"
 import { type CandidatePostingView, type PageFilter, type PageRow, keyOf } from "./job-postings-query.js"
 import { PostingEvaluator, careerFacts } from "./posting-evaluator.js"
 import type { StoredJobCriteria } from "./discovery.repository.js"
-import { type CursorBinding, InvalidCursorError, PostingCursorCodec, TIER_HASH } from "./posting-cursor.js"
+import { type CursorBinding, InvalidCursorError, PostingCursorCodec } from "./posting-cursor.js"
 import { visibilityFactsOf } from "./discovery.repository.js"
 import { ageDays, hiddenReason, watDate } from "./visibility.js"
 import { canonicalEntries } from "./rules/job-criteria.js"
@@ -137,22 +146,27 @@ export class DiscoveryService {
    */
   async listPostings(query: JobPostingsQuery): Promise<JobPostingsResponse> {
     const filter: PageFilter = { families: query.families, foldedKeyword: query.keyword === null ? null : foldForKeywords(query.keyword) }
-    // A1 (C30): bound to the session's Candidate and the tier map (the built TIER until slice B).
-    const binding: CursorBinding = { tab: query.tab, families: filter.families, foldedKeyword: filter.foldedKeyword, candidateId: CandidateScope.require(), tierHash: TIER_HASH }
+    // A1 (C30) and B1: bound to the session's Candidate and the tier map of the preferences version this request reads.
+    const bindingFor = (tierHash: string): CursorBinding => ({ tab: query.tab, families: filter.families, foldedKeyword: filter.foldedKeyword, candidateId: CandidateScope.require(), tierHash })
+    const currentHash = await this.repository.currentTierHash()
     let after = null
     if (query.cursor !== null) {
       try {
-        after = this.cursors.decode(query.cursor, binding)
+        after = this.cursors.decode(query.cursor, bindingFor(currentHash))
       } catch (error) {
         if (error instanceof InvalidCursorError) throw new ApiException("bad_request")
         throw error
       }
     }
     const now = this.clock.now()
-    const { rows, totalCount, aggregate, criteria, operator } = await this.repository.listPage({ tab: query.tab, filter, after, limit: query.limit, now })
+    const page$ = this.repository.listPage({ tab: query.tab, filter, after, limit: query.limit, now, tierHash: currentHash })
+    const { rows, totalCount, aggregate, criteria, operator, tierHash } = await page$.catch((error: unknown) => {
+      if (error instanceof TierMapChangedError) throw new ApiException("bad_request")
+      throw error
+    })
     const page = rows.slice(0, query.limit)
     const last = page.at(-1)
-    const nextCursor = rows.length > query.limit && last ? this.cursors.encode(binding, keyOf(query.tab, last)) : null
+    const nextCursor = rows.length > query.limit && last ? this.cursors.encode(bindingFor(tierHash), keyOf(query.tab, last)) : null
     // EPIC-0006 (AC-3.2): the empty-state counts cover visible postings only.
     const criteriaEmptyState = aggregate.ranked === 0 && aggregate.criteriaSkipped > 0 && !isDefaultCriteria(criteria)
     const { hidden } = aggregate
@@ -176,12 +190,20 @@ export class DiscoveryService {
     const criteria = await this.repository.readCriteria()
     // EPIC-0006 (AC-3.8): a hidden posting still opens; its hiddenReason is set and its rank is null.
     const [summary] = await this.summaries([row], criteria)
-    const [eligibility, match, profile, technologies] = await Promise.all([
+    const [eligibility, match, profile, technologies, application] = await Promise.all([
       this.repository.findEligibility(id),
       this.repository.findMatch(id),
       this.repository.approvedFacts(),
       this.repository.findTechnologies(id),
+      this.repository.findRequisitionApplication(id),
     ])
+    // v1.24.0 (AA-1.1, AA-1.4, AA-6): offered only for a visible, overridable decision and no Application or a
+    // markable one. Unlocked: the create re-checks everything. v1.27.0: never for a pasted description.
+    const decision = decisionOf(row, eligibility?.rules ?? null)
+    const pasted = row.origin === "pasted_description"
+    const offered = !pasted && summary!.hiddenReason === null && isOverridableDecision(decision) && (application === undefined || isMarkable(application))
+    // v1.27.0 (PD-3.1, OQ-6): a finished pasted posting with no Application offers "Prepare documents" with no dialog.
+    const pastedPrepareOffered = pasted && (row.status === "ranked" || row.status === "skipped" || row.status === "excluded") && application === undefined
     const entries = new Set(canonicalEntries(criteria.frameworks, criteria.technologies))
     const factText = new Map(careerFacts((profile?.sections ?? []) as StoredSection[]).map((fact) => [fact.id, fact.text]))
     const items = (group: "core" | "mandatory" | "nice_to_have") =>
@@ -200,11 +222,15 @@ export class DiscoveryService {
         ? {
             arrangement: eligibility.arrangement,
             relocationCountry: eligibility.relocation_country,
-            rules: eligibility.rules.map((rule) => ({
-              rule: rule.rule as "location",
-              result: rule.result as "met",
-              quote: rule.quote,
-            })),
+            // v1.24.0 (Gherkin apply-anyway.feature:110): a stored rule outside the five (e.g. commute) is left out of
+            // this list so the detail still parses; `applyAnyway` reads every violated rule from the stored result.
+            rules: eligibility.rules
+              .filter((rule) => ruleNameSchema.safeParse(rule.rule).success)
+              .map((rule) => ({
+                rule: rule.rule as "location",
+                result: rule.result as "met",
+                quote: rule.quote,
+              })),
             normalizedMonthlyMaxUsd: eligibility.normalized_monthly_max_usd === null ? null : Number(eligibility.normalized_monthly_max_usd).toFixed(2),
             fxRateDate: dateOnly(eligibility.fx_rate_date),
             evaluatedAt: eligibility.evaluated_at.toISOString(),
@@ -217,13 +243,95 @@ export class DiscoveryService {
             coveredCount: match.covered_count,
             totalCount: match.total_count,
             thresholdPercent: Math.round(Number(match.threshold) * 100),
+            atsFit: match.ats_fit ?? null,
             careerProfileVersion: match.career_profile_version,
             coreResponsibilities: items("core"),
             mandatoryPrerequisites: items("mandatory"),
             niceToHave: items("nice_to_have"),
           }
         : null,
+      applyAnyway: offered ? { offered: true, decision } : null,
+      applicationId: application?.id ?? null,
+      pastedPrepareOffered,
     }
+  }
+
+  /**
+   * `POST /v1/job-postings/links` (contract v1.27.0 "Processing order"). Without a usable
+   * description it is today's link paste, byte for byte, plus the three new keys. With one, the
+   * link (if any) and the fields are checked, an unheld Greenhouse, Lever or Ashby link is looked
+   * up, and the description is stored as a private posting under the re-paste rules. Nothing is
+   * stored on any refusal. The description is never logged.
+   */
+  async paste(body: PasteJobLinkRequest): Promise<PasteJobLinkResponse> {
+    const description = body.description === undefined ? "" : normalisePastedDescription(body.description)
+    const linkGiven = body.url !== undefined && body.url.trim() !== ""
+    if (description === "") {
+      if (linkGiven) return this.withPostingFields(await this.pasteLink(body.url!), null, null)
+      if (body.description !== undefined) throw ApiException.pasteFields([{ field: "description", position: null, problem: "too_short" }])
+      throw new ApiException("job_link_empty")
+    }
+    let link: PastedDescriptionInput["link"] = null
+    if (linkGiven) {
+      const check = checkPastedLink(body.url!)
+      if (!check.ok) throw new ApiException("job_link_invalid")
+      link = { normalised: normaliseApplicationUrl(check.url), raw: check.url, applicationSystem: applicationSystemName(check.url), ats: locateAts(check.url) !== null }
+    }
+    const fieldErrors = pasteFieldErrors({ description: body.description!, title: body.title, company: body.company, namesRequired: link === null || !link.ats })
+    if (fieldErrors.length > 0) throw ApiException.pasteFields(fieldErrors)
+    const title = cleanPastedName(body.title ?? "")
+    const company = cleanPastedName(body.company ?? "")
+
+    if (link?.ats && (await this.repository.findByUrl(link.normalised)) === undefined) {
+      const resolved = await this.pipeline.lookUpForDescription(link.raw)
+      if (resolved !== null) {
+        // OQ-3: the employer's page wins; the description is discarded and never stored.
+        const stored = await this.pipeline.storeResolvedLink(resolved)
+        this.startEvaluation(stored.id, stored.evaluate)
+        return this.pasteResponse(stored.id, stored.created, "employer_page_used", null)
+      }
+      // I-6: the lookup failed, so the text is the description; both names are then needed.
+      const missing = (["title", "company"] as const).filter((field) => (field === "title" ? title : company) === "")
+      if (missing.length > 0) throw ApiException.pasteFields(missing.map((field) => ({ field, position: null, problem: "required" as const })), "employer_page_unreadable")
+    }
+
+    const result = await this.repository.storePastedDescription({ text: description, title, company, link, discoveredAt: this.clock.now() })
+    if (result.kind === "still_checking") throw new ApiException("posting_still_checking")
+    if (result.kind === "names_missing") throw ApiException.pasteFields(result.fieldErrors, "employer_page_unreadable")
+    this.logger.log(JSON.stringify({ event: "job_postings.pasted_description", postingId: result.id, outcome: result.outcome }))
+    this.startEvaluation(result.id, result.evaluate)
+    return this.pasteResponse(result.id, result.created, result.outcome, result.applicationId)
+  }
+
+  /** The paste response for a stored or held posting (its summary as now stored). */
+  private async pasteResponse(id: string, created: boolean, outcome: PasteDescriptionOutcome, applicationId: string | null): Promise<PasteJobLinkResponse> {
+    const row = await this.repository.findPosting(id)
+    if (!row) throw new ApiException("internal_error")
+    const [summary] = await this.summaries([row], await this.repository.readCriteria())
+    return this.withPostingFields({ created, posting: summary as JobPostingSummary }, outcome, applicationId)
+  }
+
+  /** v1.27.0: `waitingReason` is set exactly when the returned posting waits: checks not enabled (D13), else the cost pause. */
+  private async withPostingFields(
+    result: Readonly<{ created: boolean; posting: JobPostingSummary }>,
+    descriptionOutcome: PasteDescriptionOutcome | null,
+    applicationId: string | null
+  ): Promise<PasteJobLinkResponse> {
+    const waiting = result.posting.status === "waiting_to_be_checked"
+    const reason: WaitingReason | null = waiting ? ((await this.repository.evaluationAllowedNow()) ? "cost_pause" : "checks_not_enabled") : null
+    return { created: result.created, posting: result.posting, descriptionOutcome, applicationId, waitingReason: reason }
+  }
+
+  /** Starts an evaluation in this process after the response (as for a pasted link); failures are logged by name only. */
+  private startEvaluation(id: string, evaluate: boolean): void {
+    if (!evaluate) return
+    const task = this.evaluator
+      .evaluate(id)
+      .catch((error: unknown) => {
+        this.logger.error(`Pasted posting evaluation failed: ${error instanceof Error ? error.name : "unknown"}`)
+      })
+      .finally(() => this.inFlight.delete(task))
+    this.inFlight.add(task)
   }
 
   /**
@@ -232,7 +340,7 @@ export class DiscoveryService {
    * Candidate who may not have postings evaluated yet (EPIC-0002 D13) gets the
    * row stored and returned as "waiting_to_be_checked", with no evaluation.
    */
-  async pasteLink(rawUrl: string): Promise<PasteJobLinkResponse> {
+  async pasteLink(rawUrl: string): Promise<Readonly<{ created: boolean; posting: JobPostingSummary }>> {
     const check = checkPastedLink(rawUrl)
     if (!check.ok) throw new ApiException(check.code)
     const stored = await this.pipeline.ingestPastedLink(check.url)
@@ -269,12 +377,6 @@ export class DiscoveryService {
     return { hoursCutoff: settings.hoursCutoff, hoursTimeZone: settings.hoursTimeZone }
   }
 
-  async updateEligibilitySettings(request: EligibilitySettings): Promise<EligibilitySettings> {
-    if (!isTimeZone(request.hoursTimeZone)) throw new ApiException("bad_request")
-    await this.repository.updateHours(request.hoursCutoff, request.hoursTimeZone, this.clock.now())
-    return this.eligibilitySettings()
-  }
-
   /** Summaries of single postings (detail, pasted link); the rank comes from the same SQL order as the list. */
   private async summaries(rows: readonly DetailRow[], criteria: StoredJobCriteria): Promise<JobPostingSummary[]> {
     const ids = rows.map((row) => row.id)
@@ -288,7 +390,7 @@ export class DiscoveryService {
     const countBy = new Map(
       counts.map((row) => [
         row.job_posting_id,
-        { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold) },
+        { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold), atsFit: row.ats_fit },
       ])
     )
     return this.toSummaries(rows, criteria, now, (row) => countBy.get(row.id) ?? null, (row) => ranks.get(row.id) ?? null, (row) => reasons.get(row.id) ?? null)
@@ -302,7 +404,7 @@ export class DiscoveryService {
       (row) =>
         row.covered_count === null || row.total_count === null || row.threshold === null
           ? null
-          : { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold) },
+          : { coveredCount: row.covered_count, totalCount: row.total_count, thresholdPercent: thresholdPercent(row.threshold), atsFit: atsFitOfRow(row) },
       (row) => row.rank,
       () => null
     )
@@ -328,10 +430,11 @@ export class DiscoveryService {
       id: row.id,
       title: row.title,
       company: row.company,
-      applicationUrl: row.application_url,
+      // v1.27.0: the synthetic URN of a description-only posting never leaves the API.
+      applicationUrl: publicLink(row.application_url),
       requisitionId: row.requisition_id,
       applicationSystem: row.application_system,
-      applyUrl: row.apply_url,
+      applyUrl: publicLink(row.apply_url),
       applyMode: row.apply_mode,
       origin: row.origin,
       attribution: row.attribution_name !== null && row.attribution_url !== null ? { name: row.attribution_name, url: row.attribution_url } : null,
@@ -375,18 +478,15 @@ function dateOnly(value: Date | string | null): string | null {
   return value.toISOString().slice(0, 10)
 }
 
-function isTimeZone(zone: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone })
-    return true
-  } catch {
-    return false
-  }
-}
-
 /** AC 6.3: "differ from the defaults (70%, empty lists)". */
 function isDefaultCriteria(criteria: StoredJobCriteria): boolean {
   return (
     criteria.minCoreMatchPercent === DEFAULT_JOB_CRITERIA.minCoreMatchPercent && criteria.frameworks.length === 0 && criteria.technologies.length === 0
   )
+}
+
+/** A page row's ATS fit: the Ranked tab sorts a missing one as -1, which the response sends as null. */
+function atsFitOfRow(row: PageRow): number | null {
+  const value = row.ats_fit ?? row.posting_ats_fit ?? null
+  return value === null || value < 0 ? null : value
 }

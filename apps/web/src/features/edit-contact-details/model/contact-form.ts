@@ -7,7 +7,7 @@ export const contactFormCopy = {
   nameLabel: "Full name",
   required: "Required",
   linesLabel: "Contact lines",
-  linesHelp: "Up to 4 lines, such as your city, email, phone and a profile link.",
+  linesHelp: "Up to 6 lines, such as your job title, city, email, phone and a profile link.",
   addLine: "Add line",
   removeLine: (k: number) => `Remove line ${k}`,
   /** Accessible name of each line input. OPEN[designer] FE4-10: C-SET-6 names no per-line label. */
@@ -15,7 +15,7 @@ export const contactFormCopy = {
   nameMissing: "Enter your name.",
   nameTooLong: "Use 120 characters or fewer for your name.",
   lineTooLong: "Use 120 characters or fewer on each line.",
-  tooManyLines: "Use at most 4 lines.",
+  tooManyLines: "Use at most 6 lines.",
 } as const
 
 export interface ContactFormErrors {
@@ -27,8 +27,8 @@ export interface ContactFormErrors {
 }
 
 /**
- * Same rules as `candidateContactSchema`: trimmed name 1-120, 0-4 non-empty
- * lines of at most 120. Blank lines are dropped. "Add line" stops at 4, so
+ * Same rules as `candidateContactSchema`: trimmed name 1-120, 0-6 non-empty
+ * lines of at most 120. Blank lines are dropped. "Add line" stops at 6, so
  * C-VAL-SET-5 shows only when more arrive (a backend refusal or a bug).
  */
 export function validateContact(

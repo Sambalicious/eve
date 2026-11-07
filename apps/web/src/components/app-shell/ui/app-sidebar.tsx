@@ -1,6 +1,7 @@
 import * as React from "react"
 import {
   BriefcaseBusiness,
+  ClipboardList,
   CircleQuestionMark,
   Hand,
   ListChecks,
@@ -69,6 +70,7 @@ function navGroups(badges: Badges): NavGroup[] {
         { title: "Career Profile", url: "/profile", icon: UserRoundCheck, badge: badges.profile },
         { title: "Approved Answers", url: "/answers", icon: MessageSquareText },
         { title: "Job Sources", url: "/sources", icon: Rss },
+        { title: "Existing applications", url: "/existing-applications", icon: ClipboardList },
         { title: "Settings", url: "/settings", icon: Settings },
         { title: "Data and privacy", url: "/privacy", icon: ShieldCheck },
       ],

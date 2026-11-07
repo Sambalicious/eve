@@ -23,9 +23,9 @@ import { applicationLink, checkRegion, openHiring } from "./hiring-view-helpers"
 const HINT =
   "Search hints for LinkedIn and Google. Results will include posts that don't fit. Eve can't check pay, hours or sponsorship from a search or post."
 const HELP_WITH_HINT =
-  "Paste the employer's application link from the post, not the LinkedIn post link. Eve checks that job with your usual rules."
+  "Paste the employer's application link from the post, not the LinkedIn post link. No link? Add the job description. Eve checks that job with your usual rules."
 const HELP_SOLO =
-  "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. Eve checks that job with your usual rules."
+  "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. No link? Add the job description. Eve checks that job with your usual rules."
 const HOWTO = 'Create an alert with this query and set "Deliver to" to "RSS feed".'
 const HOWTO_FEEDS =
   'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring Alert feeds.'

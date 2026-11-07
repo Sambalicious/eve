@@ -32,7 +32,8 @@ export class SampleSubmissionRunner {
       await this.repository.returnSampleToReview(applicationId, this.clock.now())
       throw error
     }
-    if (outcome.result !== "refused" || outcome.refusal === "duplicate") return outcome
+    // v1.24.0 (AA-3.3): a sample dropped at its pre-click check ended not submitted; it is not returned to review.
+    if (outcome.result !== "refused" || outcome.refusal === "duplicate" || outcome.refusal === "posting_closed") return outcome
     await this.repository.returnSampleToReview(applicationId, this.clock.now())
     return { result: "returned_to_review", refusal: outcome.refusal }
   }

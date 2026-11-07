@@ -30,7 +30,7 @@ describe("AC-3.5 @AC-3.5 the hidden-count line (hidden-postings-board.feature:26
     expect(within(line).getByRole("link", { name: CHANGE })).toHaveAttribute("href", SETTINGS_HREF)
   })
 
-  it.each([["Ranked"], ["Skipped and excluded"], ["All"]])("board:276 the same line shows on the %s tab", async (tab) => {
+  it.each([["Ranked"], ["Skipped by rules"], ["All"]])("board:276 the same line shows on the %s tab", async (tab) => {
     const { user } = openBoard("/postings", { postings: [posting(), posting(), posting()], hiddenCounts: counts({ offTarget: 4, undated: 2 }) })
     await user.click(await screen.findByRole("tab", { name: tab }))
     await hiddenLine("6 postings hidden: 4 off-target roles and 2 with no posted date.")
@@ -193,7 +193,7 @@ describe("AC-7.3 @AC-7.3 @AC-7.5 Check again on the board (check-again-and-worke
   const failed = () => posting({ status: "evaluation_failed", rank: null, evaluationFailure: "not_configured" })
   const notChecked = () => posting({ status: "not_checked", rank: null })
 
-  it.each([["Ranked"], ["Skipped and excluded"], ["All"]])("check-again:150 the panel is above the tabs with count 3 on %s", async (tab) => {
+  it.each([["Ranked"], ["Skipped by rules"], ["All"]])("check-again:150 the panel is above the tabs with count 3 on %s", async (tab) => {
     const { user } = openBoard("/postings", { postings: [failed(), failed(), notChecked()] })
     await user.click(await screen.findByRole("tab", { name: tab }))
     const button = await screen.findByRole("button", { name: "Check again" })

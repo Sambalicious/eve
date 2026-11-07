@@ -2,7 +2,7 @@ import { keywordFoldsToEmpty, postingKeywordSchema } from "@eve/contracts"
 
 import { ROLE_FAMILIES, type PostingFilter, type PostingsTab, type RoleFamily } from "@/entities/job-posting"
 
-export const POSTINGS_TABS: readonly PostingsTab[] = ["ranked", "skipped", "all"]
+export const POSTINGS_TABS: readonly PostingsTab[] = ["ranked", "skipped", "excluded_family", "all"]
 
 export interface PostingsView {
   /** Ranked when the URL has none or an unknown one. */

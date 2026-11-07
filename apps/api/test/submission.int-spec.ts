@@ -42,7 +42,7 @@ import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
-import { insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
+import { insertEligibilityFor, insertPostingFor, postingsOf, setStateWhere } from "./support/candidate-posting.js"
 import { ROLE_RELEVANCE_DEFAULTS } from "./support/job-criteria-body.js"
 
 /**
@@ -126,6 +126,7 @@ async function readyApplication(company = "Acme Payments", requisition = `R-${ra
       discovered_at: new Date(),
       evaluated_at: new Date(),
     })
+  await insertEligibilityFor(database.db, database.operatorId, postingId)
   const id = randomUUID()
   await database.db
     .insertInto("application")
@@ -493,12 +494,14 @@ describe("Activation Gate (activation-gate.feature AC 2)", () => {
     ["existing application", "duplicate"],
     ["missing Approved Answer", "blocked"],
   ] as const)("an approved sample with a %s is not submitted and does not count", async (condition, result) => {
-    const { id, url, requisition } = await readyApplication("Initech", "R-2001", { postingStatus: condition === "excluded posting" ? "excluded" : "ranked" })
+    const { id, url, requisition } = await readyApplication("Initech", "R-2001")
     if (condition === "existing application") {
       await database.db.insertInto("existing_application").values({ candidate_id: database.operatorId, id: randomUUID(), company: "Initech", role_title: "x", application_url: url, requisition_id: requisition, applied_on: "2026-09-30", created_at: new Date() }).execute()
     }
     if (condition === "missing Approved Answer") forms.use({ host: APPLY_HOST, controls: [...STANDARD_FORM, { ref: "q", label: "Notice period", kind: "text", required: true }] })
     await candidate.post(`/v1/applications/${id}/sample`).expect(200)
+    // r-AA (AA-3.1): a sample needs a ranked posting when made, so the posting becomes excluded after (apply-anyway.feature:588).
+    if (condition === "excluded posting") await setStateWhere(database.db, database.operatorId, { column: "company", value: "Initech" }, { status: "excluded", skip_reason: "violated_rule" })
     const body = await approveAndSubmit(id)
     expect(body).toMatchObject({ result, countingSamples: 0 })
     expect(forms.clicks).toEqual([])
@@ -568,16 +571,20 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
     await setStateWhere(database.db, database.operatorId, { column: "company", value: "Closed Co" }, { status: "excluded" })
     expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
     expect(forms.opened).toBe(0)
-    expect((await row(id)).submission_state).toBe("not_submitted")
+    // r-AA (AA-2.5, D8, daily-cap-and-duplicates.feature:194 amended): returns to documents ready, not queued.
+    expect(await row(id)).toMatchObject({ submission_state: null, state: "documents_ready" })
   })
 
-  it.each(["excluded", "skipped"] as const)("apply anyway: a queued Candidate override on a %s posting is submitted, not dropped", async (status) => {
+  // r-AA (AA-2.7, apply-anyway.feature:496): a bare legacy candidate_override_at never makes a skipped or excluded
+  // posting submittable (superseded v1.23.0 behaviour); the queued Application is dropped as override_mismatch.
+  it.each(["excluded", "skipped"] as const)("apply anyway: a queued legacy override (no stored decision) on a %s posting is dropped, not submitted", async (status) => {
     await passGate()
     const { id } = await queued("Override Co")
     await setStateWhere(database.db, database.operatorId, { column: "company", value: "Override Co" }, { status })
     await database.db.updateTable("application").set({ candidate_override_at: new Date() }).where("id", "=", id).execute()
-    expect(await service().submit(id, "automatic")).toEqual({ result: "confirmed" })
-    expect((await row(id)).submission_state).toBe("confirmed")
+    expect(await service().submit(id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect(await row(id)).toMatchObject({ submission_state: null, state: "documents_ready" })
+    expect(forms.clicks).toEqual([])
   })
 
   it("a Candidate override is still dropped when its posting can no longer be checked", async () => {
@@ -606,6 +613,34 @@ describe("daily cap, duplicates and same company (daily-cap-and-duplicates.featu
         .values({ candidate_id: database.operatorId, id: randomUUID(), job_posting_id: posting.id, application_url: url, requisition_id: requisition, company: "x", role_title: "x", state: "prepared", career_profile_version: null, blocked_document: null, blocked_claim: null, failure: null, created_at: new Date(), updated_at: new Date() })
         .execute()
     ).rejects.toThrow()
+  })
+
+  it.each([
+    [35, 40, "blocked"],
+    [40, 40, "confirmed"],
+    [10, 0, "confirmed"],
+  ] as const)("ATS minimum: a resume scoring %i against a minimum of %i is %s", async (score, minimum, expected) => {
+    await passGate()
+    const { id } = await queued()
+    await database.db.updateTable("tailored_document").set({ content: JSON.stringify({ kind: "resume", ats: { score, total: 6, matched: [], missing: [], gaps: [] } }) }).where("application_id", "=", id).where("kind", "=", "resume").execute()
+    await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: minimum }).expect(200)
+    expect(await service().submit(id, "automatic")).toEqual({ result: expected })
+    if (expected === "blocked") {
+      expect(await row(id)).toMatchObject({ blocked_reason: "ats_below_minimum", blocked_detail: `ATS match ${score}% is below your minimum of ${minimum}%.` })
+      expect(forms.clicks).toEqual([])
+      // Lowering the minimum releases it back to the queue.
+      await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: 30 }).expect(200)
+      expect(await row(id)).toMatchObject({ submission_state: "queued", blocked_reason: null })
+    }
+  })
+
+  it("ATS minimum: a resume written before ATS scoring is not held, and the minimum defaults to 40", async () => {
+    await passGate()
+    const { id } = await queued()
+    await sql`update candidate_setting set min_ats_percent = default`.execute(database.db)
+    expect((await candidate.get("/v1/candidate-settings/ats").expect(200)).body).toEqual({ minAtsPercent: 40 })
+    expect(await service().submit(id, "automatic")).toEqual({ result: "confirmed" })
+    expect((await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: 101 }).expect(400)).body.error.code).toBe("bad_request")
   })
 
   it("a posting at a company with an active Application is held for review, then can be declined with a reason", async () => {
@@ -1315,12 +1350,15 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
     const aiCallsBefore = await aiCalls()
 
     expect(await service().submit(application.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", submit_clicked_at: null })
+    // r-AA (AA-2.5, D8, EPIC-0004 criteria-decision.feature:355 amended): back to documents ready, not not_submitted.
+    expect(await row(application.id)).toMatchObject({ submission_state: null, state: "documents_ready", submit_clicked_at: null })
     expect(forms.opened).toBe(0)
     expect(anthropic.requests).toHaveLength(0)
     expect(await aiCalls()).toEqual(aiCallsBefore)
     const events = await database.db.selectFrom("submission_event").select("kind").where("application_id", "=", application.id).execute()
+    // D47 (2026-10-31): a weak_core_match drop keeps queued_posting_dropped; only B1-added causes log queued_posting_preferences_changed.
     expect(events.map((event) => event.kind)).toContain("queued_posting_dropped")
+    expect(events.map((event) => event.kind)).not.toContain("queued_posting_preferences_changed")
     expect(await stored(postingId)).toEqual(afterSave)
   })
 
@@ -1338,7 +1376,8 @@ describe("EPIC-0004 r5 (prd.r2 AC 4.6, 5.6, 5.8): a criteria save and the pre-su
     anthropic.reset()
 
     expect(await service().submit(application.id, "automatic")).toEqual({ result: "refused", refusal: "posting_closed" })
-    expect((await row(application.id)).submission_state).toBe("not_submitted")
+    // r-AA (AA-2.5, D8, EPIC-0004 technology-extraction.feature:107 amended): back to documents ready.
+    expect(await row(application.id)).toMatchObject({ submission_state: null, state: "documents_ready" })
     expect(forms.opened).toBe(0)
     expect(anthropic.requests).toHaveLength(0)
     expect((await stored(postingId)).posting.technologies).toEqual(technologies)
@@ -1453,8 +1492,8 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     }
     expect(forms.opened).toBe(0)
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", queued_for_local_day: null, attempt_id: null, submit_clicked_at: null })
-    expect(await events(application.id)).toEqual(["queued_posting_dropped"])
+    expect(await row(application.id)).toMatchObject({ submission_state: null, state: "documents_ready", queued_for_local_day: null, attempt_id: null, submit_clicked_at: null }) // r-AA (AA-2.5, D8)
+    expect(await events(application.id)).toEqual(["queued_posting_dropped"]) // D47: a criteria skip keeps queued_posting_dropped
   })
 
   it("a save that keeps the posting Ranked during the browser wait still submits", async () => {
@@ -1492,8 +1531,8 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     expect(forms.opened).toBe(1)
     expect(forms.filled).toEqual([])
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", queued_for_local_day: null, attempt_id: null, submit_clicked_at: null })
-    expect(await events(application.id)).toEqual(["queued_posting_dropped"])
+    expect(await row(application.id)).toMatchObject({ submission_state: null, state: "documents_ready", queued_for_local_day: null, attempt_id: null, submit_clicked_at: null }) // r-AA (AA-2.5, D8)
+    expect(await events(application.id)).toEqual(["queued_posting_dropped"]) // D47: a criteria skip keeps queued_posting_dropped
   })
 
   it("the claim reads the posting after the save commits: a claim waiting behind a held skipping save refuses posting_closed and drops", async () => {
@@ -1518,8 +1557,8 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
       await save.commit()
     }
     expect(await claim).toEqual({ refused: "posting_closed" })
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null })
-    expect(await events(application.id)).toEqual(["queued_posting_dropped"])
+    expect(await row(application.id)).toMatchObject({ submission_state: null, state: "documents_ready", attempt_id: null }) // r-AA (AA-2.5, D8)
+    expect(await events(application.id)).toEqual(["queued_posting_dropped"]) // D47: a criteria skip keeps queued_posting_dropped
   })
 
   it("an automatic claim held behind a save past the 5 s lock_timeout fails with 55P03 and leaves the Application queued", async () => {
@@ -1547,26 +1586,33 @@ describe("SEC-014 (AC 5.8): automatic submission re-checks Ranked under the Job 
     expect(await row(application.id)).toMatchObject({ submission_state: "queued", attempt_id: null, submit_clicked_at: null })
   }, 40_000)
 
-  it("O6: an approved sample whose posting a save skipped during the browser wait is still submitted, and its claim never waits on the criteria lock", async () => {
+  // r-AA (AA-3.3, apply-anyway.feature:626) supersedes O6 for samples: the sample's claim still takes no criteria
+  // lock, but its pre-click check does, and a posting no longer ranked is not clicked.
+  it("AA-3.3: an approved sample whose posting a save skipped during the browser wait is not clicked; the claim never waits on the criteria lock", async () => {
     const sample = await readyApplication("Sample Co")
     await database.db.updateTable("application").set({ sample_state: "approved" }).where("id", "=", sample.id).execute()
     const postingId = await postingOf(sample.id)
     const mutex = await holdBrowserMutex()
     let save: Awaited<ReturnType<typeof heldSave>> | undefined
+    let running: Promise<unknown> | undefined
     try {
-      const running = asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(sample.id)
+      running = asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(sample.id)
       await waitUntil(waitingOnMutex)
       save = await heldSave(async (trx) => {
         await trx.updateTable("candidate_posting").set({ status: "skipped", skip_reason: "technology_mismatch" }).where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", postingId).execute()
       })
       await mutex.release()
-      // The save is still uncommitted and holds the criteria row FOR UPDATE: the sample neither waits nor checks.
-      expect(await running).toEqual({ result: "confirmed" })
+      // The claim does not wait on the held save: the attempt reaches the pre-click check, which waits for the save.
+      await waitUntil(async () => (await row(sample.id)).submission_state === "submit_claimed")
+      await save.commit()
+      save = undefined
+      expect(await running).toEqual({ result: "refused", refusal: "posting_closed" })
     } finally {
       await save?.commit()
     }
-    expect(forms.clicks).toHaveLength(1)
-    expect(await row(sample.id)).toMatchObject({ submission_state: "confirmed", submission_kind: "sample" })
+    expect(forms.clicks).toEqual([])
+    expect(await row(sample.id)).toMatchObject({ submission_state: "not_submitted", submission_kind: "sample", sample_counts: false, attempt_id: null })
+    expect(await events(sample.id)).toContain("sample_posting_dropped")
     expect(await events(sample.id)).not.toContain("queued_posting_dropped")
   })
 })
@@ -1642,10 +1688,10 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     expect(claimedDuringFill).toBe("submit_claimed")
     expect(forms.filled.length).toBeGreaterThan(0)
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_local_day: null, submit_clicked_at: null, attempt_number: 0, queued_for_local_day: null })
+    expect(await row(application.id)).toMatchObject({ submission_state: null, state: "documents_ready", attempt_id: null, submitted_local_day: null, submit_clicked_at: null, attempt_number: 0, queued_for_local_day: null }) // r-AA (AA-2.5, D8, apply-anyway.feature:405)
     expect(await repo().countForDay("2026-10-20")).toBe(0)
-    // The pre-click evidence stays as the audit record of the attempt; the drop is logged as every other drop.
-    expect(await events(application.id)).toEqual(["evidence_pre_submit", "queued_posting_dropped"])
+    // The pre-click evidence stays as the audit record of the attempt. EPIC-0002 B1: a criteria skip logs the rules kind.
+    expect(await events(application.id)).toEqual(["evidence_pre_submit", "queued_posting_dropped"]) // D47: a weak_core_match skip
     expect(await browserSpend(application.id)).toEqual([{ status: "settled" }])
     expect(await outbox(application.id)).toEqual([])
   })
@@ -1670,7 +1716,7 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
       await save?.commit()
     }
     expect(forms.clicks).toEqual([])
-    expect(await row(application.id)).toMatchObject({ submission_state: "not_submitted", attempt_id: null, submitted_local_day: null })
+    expect(await row(application.id)).toMatchObject({ submission_state: null, state: "documents_ready", attempt_id: null, submitted_local_day: null }) // r-AA (AA-2.5, D8)
   })
 
   it("a save that keeps the posting Ranked while the form is filled lets the click proceed", async () => {
@@ -1724,21 +1770,19 @@ describe("SEC-017 (AC 5.8): the click re-checks Ranked under the Job criteria lo
     expect(await browserSpend(application.id)).toEqual([{ status: "settled" }])
   }, 40_000)
 
-  it("O6: a sample is clicked even though a save skipped its posting while the form was filled, and its click never waits on the criteria lock", async () => {
+  // r-AA (AA-3.3, apply-anyway.feature:626) supersedes O6: the sample's pre-click check takes the criteria share lock.
+  it("AA-3.3: a sample whose posting a save skipped while the form was filled is not clicked; ends not submitted with sample_posting_dropped not_ranked", async () => {
     const sample = await readyApplication("Sample Co")
     await database.db.updateTable("application").set({ sample_state: "approved" }).where("id", "=", sample.id).execute()
     const postingId = await postingOf(sample.id)
-    let save: Awaited<ReturnType<typeof heldSave>> | undefined
-    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => void (save = await heldSave(skip(postingId)))) })
-    try {
-      // The skipping save is still uncommitted and holds the criteria row FOR UPDATE through the click.
-      expect(await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(sample.id)).toEqual({ result: "confirmed" })
-    } finally {
-      await save?.commit()
-    }
-    expect(forms.clicks).toHaveLength(1)
-    expect(await row(sample.id)).toMatchObject({ submission_state: "confirmed", submission_kind: "sample" })
-    expect(await events(sample.id)).not.toContain("queued_posting_dropped")
+    forms.use({ host: APPLY_HOST, controls: STANDARD_FORM, onFill: onFirstFill(async () => await (await heldSave(skip(postingId))).commit()) })
+    expect(await asOperator(app, new SampleSubmissionRunner(service(), app.get(SubmissionRepository), clock)).run(sample.id)).toEqual({ result: "refused", refusal: "posting_closed" })
+    expect(forms.clicks).toEqual([])
+    expect(await row(sample.id)).toMatchObject({ submission_state: "not_submitted", submission_kind: "sample", sample_counts: false, attempt_id: null, attempt_number: 0 })
+    const dropped = await database.db.selectFrom("submission_event").select("detail").where("application_id", "=", sample.id).where("kind", "=", "sample_posting_dropped").execute()
+    expect(dropped).toEqual([{ detail: "not_ranked" }])
+    // A later approval reports not_ranked (contract "Sample attempt pre-click check").
+    expect(sampleResultSchema.parse((await candidate.post(`/v1/applications/${sample.id}/sample/approve`).expect(200)).body)).toMatchObject({ result: "not_ranked", alreadyDone: true })
   })
 })
 
@@ -1748,6 +1792,8 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     const application = await readyApplication(company)
     const { job_posting_id } = await row(application.id)
     const rules = [{ rule: "location", result: options.unverified ? "unverified" : "met", quote: null }]
+    // Replaces the fixture's default result (insertEligibilityFor) with this case's.
+    await database.db.deleteFrom("eligibility_result").where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", job_posting_id).execute()
     await database.db.insertInto("eligibility_result").values({ candidate_id: database.operatorId, job_posting_id, arrangement: "remote", relocation_country: null, employment_type: "direct", rules: JSON.stringify(rules), eligible: options.eligible ?? true, normalized_monthly_max_usd: null, fx_rate_date: null, evaluated_at: new Date() }).execute()
     const strong = (options.verdict ?? "strong") === "strong"
     await database.db.insertInto("match_evidence").values({ candidate_id: database.operatorId, job_posting_id, career_profile_version: 1, verdict: strong ? "strong" : "weak", weak_reason: strong ? null : "coverage_below_threshold", covered_count: options.coverage ?? 8, total_count: 10, threshold: "0.700", items: "[]", evaluated_at: new Date(), criteria_version: 1 }).execute()
@@ -1889,15 +1935,16 @@ describe("Activation Gate samples: preparation, lists, summary (FE5-B1, activati
     expect(await samples("awaiting_review")).toEqual([])
   }, 40_000)
 
-  it("AC 5.8 (unchanged, SEC-002 BLOCKER[product-manager]): a sample already under review is approved and queued after a save skips its posting", async () => {
+  // r-AA (AA-3.2, apply-anyway.feature:599) supersedes "approved and queued": the approval reads the current status and answers not_ranked.
+  it("AA-3.2: a sample already under review whose posting a save skipped is approved as not_ranked, not queued and not counted", async () => {
     await approveProfile()
     const shown = await candidateApplication("Shown Co")
     expect(await prepare()).toEqual({ created: 1, stoppedBy: "no_candidates" })
     const { job_posting_id } = await row(shown.id)
     await setStateWhere(database.db, database.operatorId, { column: "id", value: job_posting_id }, { status: "skipped", skip_reason: "technology_mismatch" })
     const approval = sampleResultSchema.parse((await candidate.post(`/v1/applications/${shown.id}/sample/approve`).expect(200)).body)
-    expect(approval.result).toBe("pending")
-    expect((await row(shown.id)).sample_state).toBe("approved")
+    expect(approval.result).toBe("not_ranked")
+    expect(await row(shown.id)).toMatchObject({ sample_state: "approved", submission_state: "not_submitted", submission_kind: "sample", sample_counts: false })
   })
 
   it("two concurrent preparations create the needed samples once", async () => {

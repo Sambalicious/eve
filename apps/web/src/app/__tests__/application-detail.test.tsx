@@ -2,7 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react"
 import { http } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { apiErrorResponse, rankedPosting, readyApplication, server, strongMatch, tailoredDocument } from "@/shared/testing"
+import type { JobPostingDetail } from "@eve/contracts"
+import { apiErrorResponse, rankedPosting, readyApplication, server, strongMatch, submission, tailoredDocument, TEST_CSRF_TOKEN } from "@/shared/testing"
 import { advance, findToast } from "./career-setup-helpers"
 import { openDocuments } from "./documents-helpers"
 
@@ -63,6 +64,45 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeVisible()
     expect(screen.getByText("This Application doesn't exist or its records were cleared.")).toBeVisible()
     expect(screen.getByRole("link", { name: "Back to Documents" })).toHaveAttribute("href", "/documents")
+  })
+})
+
+describe("Application detail: ATS match", () => {
+  it("shows the resume's ATS score, its keywords, and the gaps with a link to the Career Profile", async () => {
+    const base = readyApplication()
+    const resume = { ...tailoredDocument(base.id, "resume"), ats: { score: 50, total: 6, matched: ["React", "TypeScript", "Git"], missing: [], gaps: ["GraphQL", "Docker / Kubernetes"] } }
+    const app = { ...base, documents: [resume, tailoredDocument(base.id, "cover_letter")] }
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    const card = (await screen.findByRole("heading", { level: 4, name: "ATS match 50%" })).closest("section")!
+    expect(within(card).getByText("4 of 6 requirements from this posting")).toBeVisible()
+    expect(within(card).getByText(/React, TypeScript, Git/)).toBeVisible()
+    expect(within(card).getByText(/GraphQL, Docker \/ Kubernetes/)).toBeVisible()
+    expect(within(card).getByRole("link", { name: "add it to your Career Profile" })).toHaveAttribute("href", "/profile")
+  })
+
+  it("shows no ATS card for a resume written before ATS scoring", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    await documentsRegion()
+    expect(screen.queryByText(/ATS match/)).not.toBeInTheDocument()
+  })
+})
+
+describe("Application detail: Generate again on ready documents", () => {
+  it("offers Generate again while the Application has not entered submission", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    await documentsRegion()
+    expect(await screen.findByRole("button", { name: "Generate again" })).toBeVisible()
+  })
+
+  it("offers no Generate again once submission has started", async () => {
+    const app = readyApplication()
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+    server.use(http.get("/v1/applications/:id/submission", () => Response.json(submission({ state: "queued", kind: "automatic" }))))
+    await documentsRegion()
+    await screen.findByRole("heading", { level: 2, name: "Answers used" })
+    expect(screen.queryByRole("button", { name: "Generate again" })).not.toBeInTheDocument()
   })
 })
 
@@ -328,7 +368,7 @@ describe("Application detail: generating documents", () => {
 describe("Prepare documents from a ranked posting", () => {
   it("creates the Application and opens it", async () => {
     const posting = rankedPosting({ match: strongMatch() })
-    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [posting.id] }, { discovery: { postings: [posting] } })
+    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
 
     const prepare = await screen.findByRole("button", { name: "Prepare documents for Senior Frontend Engineer at Acme Payments" })
     expect(prepare).toHaveTextContent("Prepare documents")
@@ -339,31 +379,36 @@ describe("Prepare documents from a ranked posting", () => {
     expect(api.requests).toEqual([{ method: "POST", path: "/v1/applications", body: { jobPostingId: posting.id } }])
   })
 
-  it("an existing Application for the requisition opens instead of a second one", async () => {
+  // r-AA (AA-6.4, Gherkin R-4504): a ranked posting that already has an Application no longer offers
+  // "Prepare documents"; the create still answers with the existing Application (ranked path, AA-1.6).
+  it("a ranked posting with an existing Application offers no Prepare button, and a create returns that Application", async () => {
     const posting = rankedPosting()
     const existing = readyApplication({ jobPostingId: posting.id })
-    const { user, api, currentPath } = openDocuments(
-      `/postings/${posting.id}`,
-      { applications: [existing], rankedPostingIds: [posting.id] },
-      { discovery: { postings: [posting] } }
-    )
+    const { api } = openDocuments(`/postings/${posting.id}`, { applications: [existing] }, { discovery: { postings: [posting] } })
 
-    await user.click(await screen.findByRole("button", { name: /^Prepare documents/ }))
-
-    await waitFor(() => expect(currentPath()).toBe(`/applications/${existing.id}`))
+    await screen.findByRole("heading", { level: 1 })
+    expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
+    const response = await fetch(new URL("/v1/applications", window.location.origin), {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-csrf-token": TEST_CSRF_TOKEN },
+      body: JSON.stringify({ jobPostingId: posting.id }),
+    })
+    expect(await response.json()).toMatchObject({ created: false, application: { id: existing.id } })
     expect(api.state.applications).toHaveLength(1)
   })
 
+  // r-AA (AA-4.1): "anyway" now confirms in a dialog first; covered in apply-anyway-posting.test.tsx.
   it.each([
     ["skipped", { status: "skipped", rank: null, skipReason: "weak_core_match" }],
-    ["excluded", { status: "excluded", rank: null }],
-  ] as const)("is offered as 'Prepare documents anyway' on a %s posting and creates the Application", async (_label, overrides) => {
+    ["excluded", { status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: "industry", eligibility: { ...rankedPosting().eligibility!, rules: [{ rule: "industry" as const, result: "violated" as const, quote: null }] } }],
+  ] satisfies [string, Partial<JobPostingDetail>][])("is offered as 'Prepare documents anyway' on an overridable %s posting and creates the Application after the dialog", async (_label, overrides) => {
     const posting = rankedPosting(overrides)
-    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [posting.id] }, { discovery: { postings: [posting] } })
+    const { user, api, currentPath } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
 
     const prepare = await screen.findByRole("button", { name: "Prepare documents anyway for Senior Frontend Engineer at Acme Payments" })
     expect(prepare).toHaveTextContent("Prepare documents anyway")
     await user.click(prepare)
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Prepare anyway" }))
 
     expect(await screen.findByRole("button", { name: "Generate documents" })).toBeVisible()
     expect(currentPath()).toBe(`/applications/${api.state.applications[0].id}`)
@@ -379,7 +424,9 @@ describe("Prepare documents from a ranked posting", () => {
 
   it("the backend's application_not_eligible refusal shows its message", async () => {
     const posting = rankedPosting()
-    const { user } = openDocuments(`/postings/${posting.id}`, { rankedPostingIds: [] }, { discovery: { postings: [posting] } })
+    const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    // The posting moved to checking after the page loaded (v1.24.0: the fake decides from the store).
+    server.use(http.post("/v1/applications", () => apiErrorResponse("application_not_eligible")))
 
     await user.click(await screen.findByRole("button", { name: /^Prepare documents/ }))
     expect(await findToast("This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.")).toBeInTheDocument()

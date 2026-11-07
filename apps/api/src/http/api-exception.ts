@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
-import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ConvertedFeature, ResumeRefusalReason } from "@eve/contracts"
+import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ConvertedFeature, PasteFieldError, ResumeRefusalReason } from "@eve/contracts"
+import { APPLY_ANYWAY_ERROR_MESSAGES, PASTE_DESCRIPTION_ERROR_MESSAGES, pasteFieldErrorCode } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -50,6 +51,25 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   posting_hidden: HttpStatus.CONFLICT,
   // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: HttpStatus.CONFLICT,
+  // v1.24.0: apply anyway, bounds and consent
+  override_not_allowed: HttpStatus.CONFLICT,
+  override_acknowledgement_missing: HttpStatus.CONFLICT,
+  override_decision_changed: HttpStatus.CONFLICT,
+  override_application_state: HttpStatus.CONFLICT,
+  sample_not_allowed: HttpStatus.CONFLICT,
+  // v1.25.0: EPIC-0002 B1 Job Preferences
+  preferences_stale: HttpStatus.CONFLICT,
+  timezone_change_rate_limited: HttpStatus.CONFLICT,
+  // v1.27.0: EPIC-0010 pasted job descriptions
+  job_description_too_short: HttpStatus.UNPROCESSABLE_ENTITY,
+  job_description_too_long: HttpStatus.UNPROCESSABLE_ENTITY,
+  job_title_required: HttpStatus.UNPROCESSABLE_ENTITY,
+  job_title_too_long: HttpStatus.UNPROCESSABLE_ENTITY,
+  company_required: HttpStatus.UNPROCESSABLE_ENTITY,
+  company_too_long: HttpStatus.UNPROCESSABLE_ENTITY,
+  employer_page_unreadable: HttpStatus.UNPROCESSABLE_ENTITY,
+  posting_still_checking: HttpStatus.CONFLICT,
+  manual_application_only: HttpStatus.CONFLICT,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -103,6 +123,13 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   posting_hidden: "This Job Posting is hidden from your board. Eve won't start a new Application or sample from it. Reload the page to see why.",
   // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: "This feature isn't available for your account yet.",
+  // v1.24.0: copy deck C-AA-10, C-AA-12, C-AA-9, C-AA-11, C-AA-37, byte for byte from @eve/contracts.
+  ...APPLY_ANYWAY_ERROR_MESSAGES,
+  // v1.25.0: EPIC-0002 B1 Job Preferences
+  preferences_stale: "Your preferences changed in another tab. Reload to see the latest.",
+  timezone_change_rate_limited: "You can change your time zone once a day.",
+  // v1.27.0: EPIC-0010 copy deck C-PD-21 to C-PD-28, byte for byte from @eve/contracts.
+  ...PASTE_DESCRIPTION_ERROR_MESSAGES,
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */
@@ -123,7 +150,11 @@ export class ApiException extends HttpException {
     /** Only on `bad_request` from the Job criteria PUT (contract v1.13.0) or a Stack posts route (v1.14.0). */
     readonly fieldErrors?: readonly ApiFieldError[],
     /** Only on `feature_not_yet_available` (contract v1.21.0, EPIC-0002 A2). */
-    readonly feature?: ConvertedFeature
+    readonly feature?: ConvertedFeature,
+    /** Only on `preferences_stale` (contract v1.25.0, EPIC-0002 B1): null when the Candidate has no record. */
+    readonly currentVersion?: number | null,
+    /** Only on `timezone_change_rate_limited` (contract v1.25.0, D41). */
+    readonly timeZoneLockedUntil?: Date
   ) {
     super(API_ERROR_MESSAGES[code], STATUS_BY_CODE[code])
   }
@@ -141,6 +172,16 @@ export class ApiException extends HttpException {
     return new ApiException("feature_not_yet_available", undefined, undefined, undefined, undefined, feature)
   }
 
+  /** v1.25.0: the save's `baseVersion` is not the current version. Nothing was written. */
+  static preferencesStale(currentVersion: number | null): ApiException {
+    return new ApiException("preferences_stale", undefined, undefined, undefined, undefined, undefined, currentVersion)
+  }
+
+  /** v1.25.0 (D41): a time zone change less than 24 hours after the last one. Nothing was written. */
+  static timeZoneChangeRateLimited(lockedUntil: Date): ApiException {
+    return new ApiException("timezone_change_rate_limited", undefined, undefined, undefined, undefined, undefined, undefined, lockedUntil)
+  }
+
   static tooManyRequests(retryAfterSeconds: number): ApiException {
     return new ApiException("too_many_requests", undefined, undefined, retryAfterSeconds)
   }
@@ -152,6 +193,16 @@ export class ApiException extends HttpException {
 
   static resumeUnreadable(reason: ResumeRefusalReason): ApiException {
     return new ApiException("resume_unreadable", reason)
+  }
+
+  /**
+   * v1.27.0 (EPIC-0010): a paste refusal. The code is the first entry's (order description, title,
+   * company); every entry is sent. `employer_page_unreadable` carries the missing names as `required`.
+   */
+  static pasteFields(fieldErrors: readonly PasteFieldError[], code?: "employer_page_unreadable"): ApiException {
+    const first = fieldErrors[0]
+    if (first === undefined) throw new Error("pasteFields needs at least one field error")
+    return new ApiException(code ?? pasteFieldErrorCode(first), undefined, undefined, undefined, fieldErrors)
   }
 
   static badRequestWithFieldErrors(fieldErrors: readonly ApiFieldError[]): ApiException {

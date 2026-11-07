@@ -10,13 +10,13 @@ import { SCHEMA_MARKERS } from "../src/db/migrations/schema-markers.js"
 import { STUCK_AFTER_MS, stuckSql } from "../src/discovery/stuck.js"
 
 /**
- * EPIC-0006 r4, migration 0026-stuck-checking on test databases only
+ * EPIC-0006 r4, migration 0032-stuck-checking on test databases only
  * (architecture-stuck-checking.md; AC-7.12; stuck-checking-recovery.feature
- * :171, :179, :187). Each test creates its own database at 0025, seeds rows,
- * applies 0026 and reads the result with the real stuck predicate.
+ * :171, :179, :187). Each test creates its own database at 0031, seeds rows,
+ * applies 0032 and reads the result with the real stuck predicate.
  */
-const MIGRATION = "0026-stuck-checking"
-const ALL = (): Record<string, Migration> => migrationsFor({ operatorGoogleSub: "google-sub-ada-0026" })
+const MIGRATION = "0032-stuck-checking"
+const ALL = (): Record<string, Migration> => migrationsFor({ operatorGoogleSub: "google-sub-ada-0032" })
 const upTo = (lastIncluded: string) => Object.fromEntries(Object.entries(ALL()).filter(([name]) => name <= lastIncluded))
 
 type Db = Kysely<unknown>
@@ -36,7 +36,7 @@ afterAll(async () => {
 })
 
 async function databaseAt(lastIncluded: string): Promise<Db> {
-  const name = `ja_e6_0026_${randomUUID().replaceAll("-", "").slice(0, 16)}`
+  const name = `ja_e6_0032_${randomUUID().replaceAll("-", "").slice(0, 16)}`
   await sql`create database ${sql.id(name)}`.execute(cluster)
   const url = new URL(inject("postgresAdminUrl"))
   url.pathname = `/${name}`
@@ -57,7 +57,7 @@ async function addCandidate(db: Db, email: string): Promise<string> {
   return id
 }
 
-/** One shared posting at 0025 shape held by `candidateId` with `status`, "since 2026-10-20". */
+/** One shared posting at 0031 shape held by `candidateId` with `status`, "since 2026-10-20". */
 async function seedRow(db: Db, candidateId: string, status: string): Promise<string> {
   const id = randomUUID()
   const url = `https://boards.greenhouse.io/acme/jobs/${id}`
@@ -75,24 +75,24 @@ async function stuckAt(db: Db, postingId: string, now: Date): Promise<boolean> {
   return rows[0]!.stuck
 }
 
-describe("migration 0026-stuck-checking (AC-7.12)", () => {
-  it("is registered after 0025 with its schema marker", () => {
+describe("migration 0032-stuck-checking (AC-7.12)", () => {
+  it("is registered after 0031 with its schema marker", () => {
     const names = Object.keys(ALL())
     expect(names.at(-1)).toBe(MIGRATION)
-    expect(names.at(-2)).toBe("0025-apply-anyway")
+    expect(names.at(-2)).toBe("0031-pasted-description")
     expect(SCHEMA_MARKERS.at(-1)).toBe(MIGRATION)
   })
 
   it("stuck:171 / :187 existing checking rows get checking_since = the migration's now(), keep their status, and become stuck 15 minutes after ship", async () => {
-    const db = await databaseAt("0025-apply-anyway")
+    const db = await databaseAt("0031-pasted-description")
     const ada = await operatorId(db)
-    const kofi = await addCandidate(db, "kofi.0026@example.test")
+    const kofi = await addCandidate(db, "kofi.0032@example.test")
     const rows = [
       ...(await Promise.all([1, 2, 3].map(() => seedRow(db, ada, "checking")))),
       ...(await Promise.all([1, 2].map(() => seedRow(db, kofi, "checking")))),
     ]
     const ranked = await seedRow(db, ada, "ranked")
-    // The migration path installs no pg-boss schema here, so a job could only appear if 0026 created one.
+    // The migration path installs no pg-boss schema here, so a job could only appear if 0032 created one.
     const jobTable = async () => (await sql<{ present: boolean }>`select to_regclass('pgboss.job') is not null as present`.execute(db)).rows[0]!.present
     expect(await jobTable()).toBe(false)
     const before = (await sql<{ t: Date }>`select now() as t`.execute(db)).rows[0]!.t
@@ -123,7 +123,7 @@ describe("migration 0026-stuck-checking (AC-7.12)", () => {
   })
 
   it("stuck:179 a row checking at ship whose evaluation holds the lock does not become stuck", async () => {
-    const db = await databaseAt("0025-apply-anyway")
+    const db = await databaseAt("0031-pasted-description")
     const ada = await operatorId(db)
     const id = await seedRow(db, ada, "checking")
     await migrate(db, upTo(MIGRATION))

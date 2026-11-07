@@ -20,9 +20,9 @@ export const COPY = {
 
   // Check this job
   checkHelp:
-    "Paste the employer's application link from the post, not the LinkedIn post link. Eve checks that job with your usual rules.", // C-HP-CHECK-HELP
+    "Paste the employer's application link from the post, not the LinkedIn post link. No link? Add the job description. Eve checks that job with your usual rules.", // C-HP-CHECK-HELP
   checkHelpSolo:
-    "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. Eve checks that job with your usual rules.", // C-HP-CHECK-HELP-SOLO
+    "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. No link? Add the job description. Eve checks that job with your usual rules.", // C-HP-CHECK-HELP-SOLO
   hint: "Search hints for LinkedIn and Google. Results will include posts that don't fit. Eve can't check pay, hours or sponsorship from a search or post.", // C-HP-HINT (must be absent)
   urlLabel: "Application link", // C-HP-CHECK-URL-LABEL
   submit: "Check link", // C-HP-CHECK-SUBMIT
@@ -30,7 +30,7 @@ export const COPY = {
   created: "Job Posting saved.", // C-HP-CHECK-CREATED
   view: "View it", // C-HP-CHECK-VIEW
   liWarn:
-    "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one.", // C-HP-LI-WARN
+    "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one, or add the job description.", // C-HP-LI-WARN
   liWarnSend: "Save it anyway", // C-HP-LI-WARN-SEND
 
   // Reused, built

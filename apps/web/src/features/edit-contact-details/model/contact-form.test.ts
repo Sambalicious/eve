@@ -20,8 +20,8 @@ describe("validateContact (C-VAL-SET-3 to C-VAL-SET-5, contract candidateContact
     expect(validateContact("Ada", ["ok", "b".repeat(121)]).errors.lines).toEqual({ 1: "Use 120 characters or fewer on each line." })
   })
 
-  it("allows 4 lines and refuses 5 (C-VAL-SET-5)", () => {
-    expect(validateContact("Ada", ["1", "2", "3", "4"]).value?.lines).toHaveLength(4)
-    expect(validateContact("Ada", ["1", "2", "3", "4", "5"]).errors.linesField).toBe("Use at most 4 lines.")
+  it("allows 6 lines and refuses 7 (C-VAL-SET-5)", () => {
+    expect(validateContact("Ada", ["1", "2", "3", "4", "5", "6"]).value?.lines).toHaveLength(6)
+    expect(validateContact("Ada", ["1", "2", "3", "4", "5", "6", "7"]).errors.linesField).toBe("Use at most 6 lines.")
   })
 })
