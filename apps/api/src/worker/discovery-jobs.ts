@@ -144,6 +144,9 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
   }
 
   private async discover(): Promise<void> {
+    // SEC-R-02: this recovers only the Operator today, because runDiscovery runs in the Operator scope and
+    // evaluationAllowed (D13) is Operator-only. EPIC-0002 slice D must recover every Candidate's stuck rows,
+    // pasted links and descriptions included (AC-7.14); until then an invitee's rows wait for their own Check again.
     // A failed recovery must not stop the source read; the next run or Check again recovers the rows.
     await this.requeueStuck().catch((error: unknown) => {
       this.logger.error(JSON.stringify({ event: "discovery.stuck_requeue_failed", error: error instanceof Error ? error.name : "unknown" }))

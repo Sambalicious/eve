@@ -132,7 +132,8 @@ export async function storePastedDescription(tenant: TenantDatabase, tx: Candida
   await tx.deleteFrom("match_evidence").where("candidate_id", "=", candidateId).where("job_posting_id", "=", row.id).execute()
   await tx
     .updateTable("candidate_posting")
-    .set({ status, skip_reason: null, skip_detail: null, evaluation_failure: null, evaluated_at: null })
+    // AC-7.12: the replace restarts the 15 minutes; the status was not "checking" (still_checking above).
+    .set({ status, skip_reason: null, skip_detail: null, evaluation_failure: null, evaluated_at: null, checking_since: input.discoveredAt })
     .where("candidate_id", "=", candidateId)
     .where("job_posting_id", "=", row.id)
     .execute()
@@ -211,6 +212,8 @@ async function insertPrivate(
       evaluation_failure: null,
       discovered_at: input.discoveredAt,
       evaluated_at: null,
+      // AC-7.12: a row stored as "checking" starts its 15 minutes now (read only while it is "checking").
+      checking_since: input.discoveredAt,
     })
     .execute()
   return id
