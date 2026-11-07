@@ -10,7 +10,7 @@ import { DiscoveryRepository, type StoredPosting } from "./discovery.repository.
 import { applyModeFor, preFilter } from "./pre-filters.js"
 import { zoneOffsetMinutes } from "./rules/hours.js"
 import { readEmployerBoard } from "./sources/ats-readers.js"
-import { lookUpAtsPosting } from "./sources/ats-lookup.js"
+import { hasJobBody, lookUpAtsPosting } from "./sources/ats-lookup.js"
 import { BOARD_HTTP } from "./sources/board-http.provider.js"
 import type { BoardHttp } from "./sources/board-http.js"
 import { type DiscoveredPosting, EMPTY_STRUCTURED } from "./sources/discovered-posting.js"
@@ -158,7 +158,7 @@ export class DiscoveryPipeline {
       this.logger.warn(`Pasted link lookup failed: ${error instanceof Error ? error.name : "unknown"}`)
       return null
     })
-    return resolved !== null && resolved.text.trim() !== "" ? resolved : null
+    return resolved !== null && hasJobBody(resolved) ? resolved : null
   }
 
   /** EPIC-0010 (OQ-3): a readable ATS posting found for a link sent with a description is stored as a pasted link; the description is discarded. */
