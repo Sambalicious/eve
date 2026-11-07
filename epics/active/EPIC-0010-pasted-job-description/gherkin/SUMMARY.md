@@ -135,3 +135,13 @@ Greenhouse, Lever and Ashby links whose lookup failed); cap and Activation Gate 
 precedence and fallback; re-paste rules (a) to (d) and concurrency; prompt injection; spend ledger, ceiling,
 cost and global pause; invitee wait; pasted text kept while held and removed when the minimal record is cleared (r1); no email. Two blockers above need answers before the
 contract fixes title and company rules.
+
+## Revision r2
+
+QA gate blocker on PD:124 (test-plan.md, `BLOCKER[gherkin]`). CTJ-01 in
+`apps/e2e/tests/check-this-job.phase2.spec.ts:48` counts one button in the "Check this job" region; PD:44 now
+puts the "Add the job description" toggle there too, so the count is two. Owner decision (2026-11-02): update
+the old test. PD:124 (tagged `@r2`) now allows exactly one edit to an existing suite: CTJ-01's region assertion
+expects the link submit button plus the toggle. Any other edit to an existing test still fails the scenario.
+The toggle stays in the region as PD:44 requires. Line count unchanged, so no scenario moves. Scenario count
+unchanged (141).

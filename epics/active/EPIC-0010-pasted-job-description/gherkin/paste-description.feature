@@ -120,10 +120,10 @@ Feature: Paste a job description
       | not a url           | job_link_invalid |
       | ftp://example.com/1 | job_link_invalid |
 
-  @happy @PD-1.2
-  Scenario: The existing paste test suites pass unchanged
+  @happy @PD-1.2 @r2
+  Scenario: The existing paste test suites pass unchanged except the approved CTJ-01 control count
     When the existing pasted-link and "Check this job" test suites run against the candidate
-    Then every existing test passes without being edited
+    Then every existing test passes, and the only edited test is CTJ-01 in "apps/e2e/tests/check-this-job.phase2.spec.ts", changed solely so its "Check this job" region expects the link submit button plus the "Add the job description" toggle
 
   # ════════════════════════════════════════════════════════════
   # PD-1.3 Size bounds
