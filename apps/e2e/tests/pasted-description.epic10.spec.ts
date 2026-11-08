@@ -4,6 +4,7 @@ import { GREENHOUSE_JOB_URL } from "../support/ats-fixtures.mjs"
 import { JOB_POSTING_LINKS_PATH, outboundRequests, postingsWithUrl, resetPostings, signIn } from "../support/db.ts"
 import { HiringPage } from "../support/hiring-page.ts"
 import { PD, PD_PREFIX, applicationRow, description, holdsOf, markEvaluated, postingsContaining, resetPastedDescription, seedGeneratedDocuments } from "../support/pasted-description.ts"
+import { approveAiProvider, clearAiApproval, ensureProfileInUse } from "../support/epic-0011-db.ts"
 import { ADA } from "../support/stack.ts"
 
 /**
@@ -75,19 +76,26 @@ test.describe("the description panel in every paste form (PD-1.1, PD-1.3)", () =
   // EPIC-0011 R1: Home's "Add a job link" form is replaced by one paste box (link or description in the same field).
   test("PD:44 (Home, EPIC-0011) the one paste box takes a pasted description: Job title and Company appear for text, and the request carries description, title and company", async ({ page }) => {
     const company = `${PD_PREFIX} Home Box`
-    await page.goto("/dashboard")
-    const box = page.getByRole("textbox", { name: "Job link or description" })
-    await expect(box).toBeVisible()
-    await expect(page.getByRole("textbox", { name: "Job title", exact: true })).toHaveCount(0)
-    await box.fill(description("QA-E2E-PD-HOME"))
-    await page.getByRole("textbox", { name: "Job title", exact: true }).fill(TITLE)
-    await page.getByRole("textbox", { name: "Company", exact: true }).fill(company)
-    const pasted = page.waitForResponse(isPaste)
-    await page.getByRole("button", { name: "Check this job", exact: true }).click()
-    const response = await pasted
-    expect(response.status()).toBe(201)
-    expect(response.request().postDataJSON()).toMatchObject({ description: description("QA-E2E-PD-HOME"), title: TITLE, company })
-    expect(await response.json()).toMatchObject({ descriptionOutcome: "stored", posting: { origin: "pasted_description" } })
+    // EPIC-0011 FD:154: the Home paste box needs a Career Profile in use and an approved AI provider.
+    await ensureProfileInUse(ADA.email)
+    await approveAiProvider()
+    try {
+      await page.goto("/dashboard")
+      const box = page.getByRole("textbox", { name: "Job link or description" })
+      await expect(box).toBeVisible()
+      await expect(page.getByRole("textbox", { name: "Job title", exact: true })).toHaveCount(0)
+      await box.fill(description("QA-E2E-PD-HOME"))
+      await page.getByRole("textbox", { name: "Job title", exact: true }).fill(TITLE)
+      await page.getByRole("textbox", { name: "Company", exact: true }).fill(company)
+      const pasted = page.waitForResponse(isPaste)
+      await page.getByRole("button", { name: "Check this job", exact: true }).click()
+      const response = await pasted
+      expect(response.status()).toBe(201)
+      expect(response.request().postDataJSON()).toMatchObject({ description: description("QA-E2E-PD-HOME"), title: TITLE, company })
+      expect(await response.json()).toMatchObject({ descriptionOutcome: "stored", posting: { origin: "pasted_description" } })
+    } finally {
+      await clearAiApproval()
+    }
   })
 
   test("PD:167 30,001 characters: C-PD-22 shows, send is unavailable and no request is sent", async ({ page }) => {

@@ -1,5 +1,7 @@
 import { type Page, expect, test } from "@playwright/test"
 
+import { SIDEBAR_NAV } from "../support/epic-0011-copy.ts"
+
 import { COPY } from "../support/copy.ts"
 import { signIn } from "../support/db.ts"
 import { EH } from "../support/explanatory-help-copy.ts"
@@ -169,7 +171,9 @@ test.describe("The (i) and its popover (AC-10)", () => {
     const popover = await help.open("hiring")
     const hrefs = await popover.getByRole("link").evaluateAll((links) => links.map((a) => (a as HTMLAnchorElement).getAttribute("href") ?? ""))
     expect(hrefs).toEqual(["#hiring-search-links", "#check-this-job", "#hiring-alert-feeds"])
-    for (const href of hrefs) await expect(page.locator(href)).toHaveCount(1)
+    // EPIC-0011 FJ: Hiring Alert feeds sits inside the collapsed "Set up alerts", which mounts it when opened
+    // (the Go to link opens it: HH9-13). Check the first two now and the third once Set up alerts is open.
+    for (const href of hrefs.slice(0, 2)) await expect(page.locator(href)).toHaveCount(1)
     for (const [name, href] of [
       [EH.hiringLinksGo, "#hiring-search-links"],
       [EH.hiringCheckGo, "#check-this-job"],
@@ -177,6 +181,9 @@ test.describe("The (i) and its popover (AC-10)", () => {
     ] as const) {
       await expect(help.goLink(name)).toHaveAttribute("href", href)
     }
+    await help.closeButton("hiring").click()
+    await help.hiring().openAlerts()
+    await expect(page.locator(hrefs[2]!)).toHaveCount(1)
   })
 })
 
@@ -210,7 +217,8 @@ test.describe("Go to links (AC-11)", () => {
     await page.keyboard.press("Enter")
     await expect(help.popover("hiring")).toHaveCount(0)
     await expect(help.heading(COPY.checkTitle)).toBeFocused()
-    expect(new URL(page.url()).searchParams.get("view")).toBe("hiring")
+    // EPIC-0011 FJ: Find jobs is one screen with no tabs, so there is no view param to keep.
+    expect(new URL(page.url()).pathname).toBe("/find-jobs")
   })
 
   test("HH9-15 (HVH:111) while the links section is loading, Go to Check this job still focuses the Check this job heading", async ({ page }) => {
@@ -268,7 +276,7 @@ test.describe("Find jobs keeps the Hiring lead line and (i) in one place (AC-12 
   test("HH9-19 (HVH:126) leaving Find jobs with the popover open closes it and the line is gone on the next page", async ({ page }) => {
     const help = await openHiring(page)
     await help.open("hiring")
-    await page.getByRole("navigation").first().getByRole("link", { name: "Applications" }).click()
+    await page.locator(SIDEBAR_NAV).first().getByRole("link", { name: "Applications" }).click()
     await expect(help.popover("hiring")).toHaveCount(0)
     await expect(page.getByText(EH.hiringLine, { exact: true })).toHaveCount(0)
   })

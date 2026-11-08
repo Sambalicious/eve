@@ -49,7 +49,7 @@ export const COPY = {
   hiddenView: "View it", // addJobLink.hidden.view
   hiddenUndated: "no posted date", // addJobLink.hidden.reason.undated
   detailHiddenUndated: "Hidden from your board: no posted date.", // postingDetail.hidden.reason.undated
-  statusWaiting: "Waiting to be checked", // posting status badge
+  statusWaiting: "Checking", // posting status badge; EPIC-0011 ST:15 maps waiting_to_be_checked to the posting word "Checking"
 
   // EPIC-0005 Stack posts view (unchanged)
   stackLinksTitle: "Search links",

@@ -61,7 +61,9 @@ export const E11 = {
   consentOperatorApproved: "The person who runs your Eve has approved the AI provider for this Eve.", // PROPOSAL
   useProfile: "Use this profile", // EXACT
   // Not found
-  notFoundHeading: /not found|can't find|doesn't exist/i,
+  // QA gate: the 404 page heading (pages/not-found). The broader /not found|can't find|doesn't exist/ also matched
+  // Find jobs' intro ("it can't find LinkedIn posts") and a record-not-found line inside a page that did load.
+  notFoundHeading: /^Page Not Found$/,
 } as const
 
 /** Every in-app route that must still resolve after the upgrade (UPG:122, AC-7.5). */
@@ -72,3 +74,10 @@ export const EXISTING_ROUTES = [
 
 /** Routes that, with Advanced off, load with the hidden-route note (ADV:125). */
 export const HIDDEN_ROUTES = ["/activation", "/activation/abc123", "/blocked", "/uncertain", "/answers"] as const
+
+/**
+ * QA gate (step 6a): the app sidebar's item area (the Needs-you strip and the nav groups, without the wordmark
+ * and the account button). The sidebar renders no `navigation` landmark (shared/ui/sidebar.tsx, unchanged from
+ * main), so the journeys locate the item area by its `data-sidebar` slot.
+ */
+export const SIDEBAR_NAV = '[data-sidebar="content"]'

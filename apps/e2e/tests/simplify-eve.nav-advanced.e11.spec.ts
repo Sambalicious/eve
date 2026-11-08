@@ -1,7 +1,7 @@
 import { type Page, expect, test } from "@playwright/test"
 
 import { signIn } from "../support/db.ts"
-import { E11, HIDDEN_ROUTES } from "../support/epic-0011-copy.ts"
+import { E11, HIDDEN_ROUTES, SIDEBAR_NAV } from "../support/epic-0011-copy.ts"
 import { ensureProfileInUse, countRows, deleteAdvanced, readAdvanced, readAutomatic, resetEpic11, seedApplication, setAdvanced, setAutomatic, setGlobalPause } from "../support/epic-0011-db.ts"
 import { failRequests, holdRequests } from "../support/network-faults.ts"
 import { ADA, BOLA } from "../support/stack.ts"
@@ -13,7 +13,7 @@ import { ADA, BOLA } from "../support/stack.ts"
  * Strings come from support/epic-0011-copy.ts only (the copy deck is a PROPOSAL until the owner reviews it).
  * Expected red until the feature is built.
  */
-const sidebar = (page: Page) => page.getByRole("navigation").first()
+const sidebar = (page: Page) => page.locator(SIDEBAR_NAV).first()
 const navLink = (page: Page, name: string) => sidebar(page).getByRole("link", { name: new RegExp(`^${name}`) })
 
 async function navLabels(page: Page): Promise<string[]> {
@@ -93,7 +93,8 @@ test.describe("navigation (AC-3.2, AC-3.2a, OQ-8)", () => {
   test("NAV:88 Data and privacy is in the account menu and on Settings, both linking to /privacy", async ({ page, context }) => {
     await signIn(context, BOLA.email)
     await openHome(page)
-    await page.getByRole("button", { name: /account|menu|profile menu/i }).first().click()
+    // The account menu button is named by the user (here "Candidate"); it is the button in the sidebar footer.
+    await page.locator('[data-sidebar="footer"]').getByRole("button").first().click()
     await expect(page.getByRole("menuitem", { name: E11.privacyLink }).or(page.getByRole("link", { name: E11.privacyLink }))).toHaveAttribute("href", /\/privacy$/)
     await page.keyboard.press("Escape")
     await page.goto("/settings")
@@ -117,15 +118,19 @@ test.describe("Needs you safety rule (AC-3.7)", () => {
     test(`NAV:98 Advanced off + ${label}: the nav shows "Needs you" with count 1 and it reaches ${route}`, async ({ page, context }) => {
       await seedApplication(ADA.email, { company: "Needs", ...seed })
       await setAdvanced(ADA.email, false)
+      // Samples awaiting review count toward Needs you only while the Activation Gate is pending (unchanged rule,
+      // use-needs-you-badges.ts on main); beforeEach leaves the gate passed, so a sample row needs a pending gate.
+      if ("sampleState" in seed) await setAutomatic(ADA.email, false, false)
       await signIn(context, ADA.email)
       await openHome(page)
       const entry = sidebar(page).getByRole("link", { name: new RegExp(E11.needsYou) })
       await expect(entry).toBeVisible()
       await expect(entry).toContainText("1")
       await entry.click()
-      // Owner decision: Needs you opens the real page, not the hidden-route note.
+      // NAV:177 / owner decision: Needs you opens the real page with its items visible. The page may also carry the
+      // hidden-route note (Gherkin does not exclude it; ADV:148 shows the same page from an email link).
       await expect(page).toHaveURL(new RegExp(`${route}$`))
-      await expect(page.getByText(E11.hiddenNote)).toHaveCount(0)
+      await expect(page.getByText("E11 Needs").first()).toBeVisible()
       await expect.poll(() => navLabels(page).then((l) => l.filter((x) => !(E11.navDefault as readonly string[]).includes(x) && !x.startsWith(E11.needsYou)))).toEqual([])
       expect((await readAdvanced(ADA.email))?.advanced).toBe(false)
     })
@@ -133,6 +138,7 @@ test.describe("Needs you safety rule (AC-3.7)", () => {
 
   test("NAV:122 Needs you counts every kind together and is absent when nothing needs the user", async ({ page, context }) => {
     await setAdvanced(ADA.email, false)
+    await setAutomatic(ADA.email, false, false) // gate pending, so the sample counts (see NAV:98)
     await signIn(context, ADA.email)
     await openHome(page)
     await expect(sidebar(page).getByText(E11.needsYou)).toHaveCount(0)
@@ -140,8 +146,14 @@ test.describe("Needs you safety rule (AC-3.7)", () => {
     await seedApplication(ADA.email, { company: "B", submissionState: "uncertain" })
     await seedApplication(ADA.email, { company: "C", sampleState: "awaiting_review" })
     await openHome(page)
-    await expect(sidebar(page).getByRole("link", { name: new RegExp(E11.needsYou) })).toContainText("3")
-    await expect.poll(() => navLabels(page).then((l) => l.length)).toBe(E11.navDefault.length + 1)
+    // With more than one kind the entry is a button that opens one row per kind (design-spec r1 shell); the count
+    // is in its accessible name. NAV:114: the rows reach /blocked, /uncertain and /activation.
+    const entry = sidebar(page).getByRole("button", { name: new RegExp(`^${E11.needsYou}, 3 items waiting`) })
+    await expect(entry).toBeVisible()
+    await expect.poll(() => navLabels(page).then((l) => l.length)).toBe(E11.navDefault.length)
+    await entry.click()
+    const hrefs = await sidebar(page).getByRole("link").evaluateAll((links) => links.map((a) => a.getAttribute("href")))
+    for (const route of ["/blocked", "/uncertain", "/activation"]) expect(hrefs).toContain(route)
   })
 
   test("NAV:129 a Needs-you item that does not show for a non-Operator's ordinary Draft: a plain Draft never raises it", async ({ page, context }) => {

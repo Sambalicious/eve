@@ -152,7 +152,7 @@ test.describe("Record and update her own Stack posts permitted use (own-record:3
     await expect(ada.stack.recordedLine("1 Oct 2026")).toBeVisible()
     const adaBefore = await ownStackRecord(ADA.email)
 
-    await bola.stack.page.reload()
+    await bola.stack.openAndWait() // a reload collapses Set up alerts (EPIC-0011 FJ); reopen it as openAs does
     await expect(bola.stack.recordButton()).toBeVisible()
     await bola.stack.recordButton().click()
     await bola.stack.saveVerification("2026-10-21", "Bola's basis")
@@ -167,7 +167,7 @@ test.describe("Record and update her own Stack posts permitted use (own-record:3
     expect(await ownStackRecordCount()).toBe(2)
     expect(await legacyRecord()).toEqual({ verifiedOn: "2026-09-30", verificationBasis: "Reviewed Google Alerts terms on 30 Sep." })
 
-    await ada.stack.page.reload()
+    await ada.stack.openAndWait()
     await expect(ada.stack.recordedLine("1 Oct 2026")).toBeVisible()
     await ada.stack.updateButton().click()
     await expect(ada.stack.basisField()).toHaveValue("Ada's basis")
@@ -458,7 +458,10 @@ test.describe("Posts empty state and pause note (copy-and-unchanged:83 to :104)"
     await expect(posts).not.toContainText("then add a feed")
     await posts.getByRole("link", { name: SP8.postsEmptyUnverifiedAction, exact: true }).click()
     await expect(page.getByRole("heading", { level: 2, name: SP8.feedsSectionTitle, exact: true })).toBeFocused()
-    await expect(page.getByRole("button", { name: SP8.verifyMissingAction, exact: true })).toHaveCount(1)
+    // EPIC-0011 FJ: Find jobs also holds Hiring Alert feeds (its own Record control), so count within Alert feeds
+    // and check the posts empty state adds none.
+    await expect(stack.recordButton()).toHaveCount(1)
+    await expect(posts.getByRole("button", { name: SP8.verifyMissingAction, exact: true })).toHaveCount(0)
   })
 
   test("E8-23 the pause note says reads restart after automation resumes, never 'after you resume automation'", async ({ page }) => {

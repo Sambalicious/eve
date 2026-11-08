@@ -1,8 +1,9 @@
 import { type Page, expect, test } from "@playwright/test"
 
 import { signIn } from "../support/db.ts"
-import { E11, EXISTING_ROUTES } from "../support/epic-0011-copy.ts"
+import { E11, EXISTING_ROUTES, SIDEBAR_NAV } from "../support/epic-0011-copy.ts"
 import { ensureProfileInUse, readAutomatic, resetEpic11, seedApplication, setAdvanced, setAutomatic, setGlobalPause } from "../support/epic-0011-db.ts"
+import { HiringPage } from "../support/hiring-page.ts"
 import { ADA, BOLA } from "../support/stack.ts"
 
 /**
@@ -51,11 +52,14 @@ test.describe("Find jobs (AC-5.1 to AC-5.7)", () => {
     await signIn(context, BOLA.email)
     await page.goto("/find-jobs")
     await expect(h1(page, E11.findTitle)).toBeVisible()
+    await new HiringPage(page).openAlerts()
     await expect(page.getByText(E11.jobBoards, { exact: true })).toHaveCount(0)
     const operator = await context.browser()!.newContext()
     await signIn(operator, ADA.email)
     const adaPage = await operator.newPage()
     await adaPage.goto("/find-jobs")
+    // Job boards sits inside the collapsed "Set up alerts" (FJ:35 says "under Set up alerts").
+    await new HiringPage(adaPage).openAlerts()
     await expect(adaPage.getByText(E11.jobBoardsDescription)).toBeVisible()
     await operator.close()
   })
@@ -93,7 +97,7 @@ test.describe("Find jobs (AC-5.1 to AC-5.7)", () => {
   test("FJ:114 Jobs stays its own nav item and opens /postings", async ({ page, context }) => {
     await signIn(context, BOLA.email)
     await page.goto("/find-jobs")
-    await page.getByRole("navigation").first().getByRole("link", { name: /^Jobs/ }).click()
+    await page.locator(SIDEBAR_NAV).first().getByRole("link", { name: /^Jobs/ }).click()
     await expect(page).toHaveURL(/\/postings$/)
   })
 
@@ -109,8 +113,10 @@ test.describe("upgrade and compatibility (AC-7.x)", () => {
       await signIn(context, ADA.email)
       const response = await page.goto(route)
       expect(response?.status() ?? 200).toBeLessThan(400)
-      await expect(page.getByRole("heading").first()).toBeVisible()
-      await expect(page.getByText(E11.notFoundHeading).first()).toHaveCount(0)
+      // The app shell's main area renders (an unknown sample id such as abc123 shows the page's own
+      // record-not-found line, with no heading), and it is not the 404 page.
+      await expect(page.getByRole("main")).toBeVisible()
+      await expect(page.getByText(E11.notFoundHeading)).toHaveCount(0)
     })
   }
 
@@ -178,7 +184,8 @@ test.describe("existing automation journeys with Advanced on (AC-7.4)", () => {
     await signIn(context, ADA.email)
     await page.goto("/activation")
     await expect(page.getByText("E11 Sample Co").first()).toBeVisible()
-    await expect(page.getByRole("button", { name: /approve/i }).first()).toBeVisible()
+    // The list row's action is "Review sample" (unchanged); Approve and Reject live on the sample review page.
+    await expect(page.getByRole("link", { name: /^Review sample, .*E11 Sample Co/ })).toBeVisible()
   })
 
   test("the Blocked page lists a blocked Application and still offers the manual-complete action to the Operator", async ({ page, context }) => {

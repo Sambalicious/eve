@@ -3,9 +3,10 @@ import path from "node:path"
 
 import { type Page, expect, test } from "@playwright/test"
 
-import { signIn } from "../support/db.ts"
-import { E11 } from "../support/epic-0011-copy.ts"
-import { NEW_INVITEE, ensureNewInvitee, ensureProfileInUse, removeProfile, resetEpic11, seedApplication, setAdvanced, setAutomatic } from "../support/epic-0011-db.ts"
+import { GREENHOUSE_JOB_URL } from "../support/ats-fixtures.mjs"
+import { resetPostings, signIn } from "../support/db.ts"
+import { E11, SIDEBAR_NAV } from "../support/epic-0011-copy.ts"
+import { NEW_INVITEE, approveAiProvider, clearAiApproval, ensureNewInvitee, ensureProfileInUse, removeProfile, resetEpic11, seedApplication, setAdvanced, setAutomatic } from "../support/epic-0011-db.ts"
 import { ADA, BOLA, E2E_DIR } from "../support/stack.ts"
 
 /**
@@ -17,7 +18,7 @@ import { ADA, BOLA, E2E_DIR } from "../support/stack.ts"
  * Metrics are measured at run time and written to test-results/epic-0011-metrics.json (see test-plan.md).
  * Expected red until the feature is built.
  */
-const sidebar = (page: Page) => page.getByRole("navigation").first()
+const sidebar = (page: Page) => page.locator(SIDEBAR_NAV).first()
 
 test.beforeEach(async () => {
   await resetEpic11()
@@ -29,6 +30,10 @@ test.beforeEach(async () => {
   await ensureProfileInUse(ADA.email)
   await ensureProfileInUse(BOLA.email)
   await removeProfile(NEW_INVITEE.email)
+})
+
+test.afterEach(async () => {
+  await clearAiApproval()
 })
 
 test.afterAll(async () => {
@@ -49,6 +54,7 @@ test.describe("new user onboarding (AC-2.1 to AC-2.7)", () => {
   test("ONB:12 the new user's nav is the six default items and no setup checklist or Automatic applying group is shown", async ({ page, context }) => {
     await signIn(context, NEW_INVITEE.email)
     await page.goto("/welcome")
+    await expect(sidebar(page).getByRole("link")).toHaveCount(E11.navDefault.length)
     await expect(sidebar(page).getByText(E11.navGroup, { exact: true })).toHaveCount(0)
     await expect(page.getByText(/Set up Eve|Required for automatic submission/)).toHaveCount(0)
   })
@@ -111,12 +117,18 @@ test.describe("new user onboarding (AC-2.1 to AC-2.7)", () => {
 
 test.describe("Home front door (AC-1.x)", () => {
   test("FD:16 Home leads with the paste control; Check this job is the only filled primary button", async ({ page, context }) => {
-    await signIn(context, BOLA.email)
-    await page.goto("/dashboard")
-    await expect(page.getByRole("textbox", { name: /Job link or description/ })).toBeVisible()
-    await expect(page.getByRole("button", { name: E11.pasteSubmit })).toBeVisible()
-    const sections = await page.getByRole("region").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? el.querySelector("h2")?.textContent ?? ""))
-    expect(sections[0]).toMatch(/Paste a job/)
+    // FD Background: a Career Profile in use (beforeEach) and an approved AI provider.
+    await approveAiProvider()
+    try {
+      await signIn(context, BOLA.email)
+      await page.goto("/dashboard")
+      await expect(page.getByRole("textbox", { name: /Job link or description/ })).toBeVisible()
+      await expect(page.getByRole("button", { name: E11.pasteSubmit })).toBeVisible()
+      const sections = await page.getByRole("region").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? el.querySelector("h2")?.textContent ?? ""))
+      expect(sections[0]).toMatch(/Paste a job/)
+    } finally {
+      await clearAiApproval()
+    }
   })
 
   test("FD:166 a signed-out visitor to Home is sent to sign in", async ({ page }) => {
@@ -125,9 +137,14 @@ test.describe("Home front door (AC-1.x)", () => {
   })
 
   test("FD:137 a non-Operator's pasted job is saved and shows the honest waiting line, with no failing control", async ({ page, context }) => {
+    // FD Background: an approved AI provider (installation-wide), cleared in afterEach.
+    await approveAiProvider()
     await signIn(context, BOLA.email)
     await page.goto("/dashboard")
-    await page.getByRole("textbox", { name: /Job link or description/ }).fill("https://boards.greenhouse.io/e11/jobs/4012345")
+    // The stubbed ATS answers only for the fixture job (a Senior Frontend role that Bola's criteria show); the
+    // former e11 board URL had no stub answer, so the saved job was hidden by her job criteria instead.
+    await resetPostings()
+    await page.getByRole("textbox", { name: /Job link or description/ }).fill(GREENHOUSE_JOB_URL)
     await page.getByRole("button", { name: E11.pasteSubmit }).click()
     await expect(page.getByText(/Your job is saved\./)).toBeVisible()
     await expect(page.getByText(/waits until checks are turned on for your account/)).toBeVisible()
@@ -142,6 +159,8 @@ test.describe("baseline metrics (prd.r1.md Success metrics)", () => {
 
     await signIn(context, NEW_INVITEE.email)
     await page.goto("/welcome")
+    // The nav renders after the session and /v1/me reads; wait for it before counting (count() does not wait).
+    await expect(sidebar(page).getByRole("link", { name: /^Settings/ })).toBeVisible()
     metrics.navItemsNewUserAdvancedOff = await navCount()
     expect(metrics.navItemsNewUserAdvancedOff).toBe(6)
 
@@ -154,7 +173,8 @@ test.describe("baseline metrics (prd.r1.md Success metrics)", () => {
     await signIn(operator, ADA.email)
     const adaPage = await operator.newPage()
     await adaPage.goto("/dashboard")
-    const total = await adaPage.getByRole("navigation").first().getByRole("link").count()
+    await expect(adaPage.locator(SIDEBAR_NAV).first().getByText(E11.navGroup, { exact: true })).toBeVisible()
+    const total = await adaPage.locator(SIDEBAR_NAV).first().getByRole("link").count()
     metrics.navItemsOperatorAdvancedOn = total
     metrics.navGroupItems = total - 6
     expect(total - 6).toBeLessThanOrEqual(5)
@@ -187,9 +207,12 @@ test.describe("baseline metrics (prd.r1.md Success metrics)", () => {
   })
 
   test("M6 application status words: the board shows five column words, plus Sending and Needs you only with Advanced on or a safety item", async ({ page, context }) => {
+    // One Application so the board renders its columns (with none it is one empty state, BRD:47).
+    await seedApplication(BOLA.email, { company: "M6 Columns" })
     await signIn(context, BOLA.email)
     await page.goto("/applications")
-    const names = await page.getByRole("region", { name: E11.boardRegion }).getByRole("region").evaluateAll((els) => els.map((el) => (el.getAttribute("aria-label") ?? "").replace(/\s*\(?\d+\)?$/, "")))
+    await expect(page.getByRole("region", { name: E11.boardRegion })).toBeVisible()
+    const names = await page.getByRole("region", { name: E11.boardRegion }).getByRole("region").evaluateAll((els) => els.map((el) => (el.getAttribute("aria-label") ?? "").replace(/,\s*\d+ applications?$/, "").replace(/\s*\(?\d+\)?$/, "")))
     expect(names.length).toBeLessThanOrEqual(5)
     expect(names).toEqual([...E11.columns])
   })
