@@ -248,7 +248,7 @@ export type DailySummaryInput = Readonly<{
   costResumedToday: boolean
   /** Slice 7: this month's spend and ceiling, for the "Spend" section (CR6-05). Null leaves it out. */
   spend: Readonly<{ spentMicros: number; ceilingMicros: number }> | null
-  /** EPIC-0005: the "Stack posts" section, after "Skipped" and before "Spend". Absent leaves it out. */
+  /** EPIC-0005: the "Stack posts" section, after "Not a match" and before "Spend". Absent leaves it out. */
   stackPosts?: StackPostsSection
   /** Automatic expiry (E5.4, D-E7): Applications that day's run deleted. 0 or absent leaves the section out. */
   retentionDeleted?: number
@@ -498,9 +498,9 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     ...section("Uncertain Submissions", input.uncertain.map((item) => marked(uncertainLine({ ...item, role: untrusted(item.role), company: untrusted(item.company) }), item.override)), "No Uncertain Submissions."),
     ...section("Failures", input.failures.map((item) => marked(`${line(item)}: ${item.reason}`, item.override)), "Nothing failed."),
     ...section(
-      "Skipped",
+      "Not a match",
       input.skipped.map((item) => marked(`${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`, item.override)),
-      "Nothing was skipped."
+      "No jobs were ruled out."
     ),
     ...(input.stackPosts ? stackPostsBlocks(input.stackPosts, base) : []),
     ...(input.spend ? section("Spend", [`USD ${formatUsd(input.spend.spentMicros)} of USD ${formatUsd(input.spend.ceilingMicros)} this month.`], "") : []),
@@ -512,7 +512,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
   // EPIC-0007 Phase 3 (C-HP-EMAIL-SUMMARY-COUNT): the Hiring count follows the Stack posts count, only with the Candidate's own record.
   const stackCount = input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""
   const hiringCount = input.stackPosts?.hiringVerified ? `, ${HIRING_COPY.summaryCount(input.stackPosts.hiringNewCount)}` : ""
-  const summaryLine = `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${stackCount}${hiringCount}.`
+  const summaryLine = `${input.skipped.length} not a match, ${input.failures.length} failed, ${input.uncertain.length} uncertain${stackCount}${hiringCount}.`
   return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textTail: { link: dashboardLink, summaryLine } })
 }
 

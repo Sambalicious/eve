@@ -106,7 +106,7 @@ describe("emails naming no Application are unchanged (:865)", () => {
   })
 })
 
-describe("droppedReason: daily summary Skipped reason by drop detail (contract drop table)", () => {
+describe("droppedReason: daily summary Not a match reason by drop detail (contract drop table)", () => {
   it.each([
     ["closed", false, "posting closed"],
     ["closed", true, "posting closed"],

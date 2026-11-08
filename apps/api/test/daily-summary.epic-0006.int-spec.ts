@@ -127,7 +127,7 @@ describe("AC-3.10 @AC-3.10 hidden postings are left out of the daily summary's s
   it("applications-and-links:220 the skipped list holds 'Frontend Engineer at Initech' only", async () => {
     await seedDay()
     const text = await sendSummary()
-    const skipped = section(text, "Skipped")
+    const skipped = section(text, "Not a match")
     expect(skipped.filter((line) => line.includes(" at "))).toEqual([expect.stringMatching(/^(?:- )?Frontend Engineer at Initech: weak core Match$/)])
     expect(text).not.toContain("Hotline Paralegal")
   })
@@ -147,7 +147,7 @@ describe("AC-3.10 @AC-3.10 hidden postings are left out of the daily summary's s
     const text = await sendSummary()
     expect(text).not.toMatch(/hidden/i)
     expect(text).not.toContain("Senior Data Engineer")
-    expect(text).toContain("Nothing was skipped.")
+    expect(text).toContain("No jobs were ruled out.")
   })
 })
 

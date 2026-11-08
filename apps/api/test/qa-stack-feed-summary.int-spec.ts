@@ -129,7 +129,7 @@ describe("own record shows the Stack posts parts (gate:25, :34, :41)", () => {
     expect(text).toContain("New Stack posts: 2")
     expect(text).toContain("Failing Alert feeds")
     expect(text).toContain("React posts (…654321): Redirected (not followed)")
-    expect(lastLine(text)).toBe("0 skipped, 0 failed, 0 uncertain, 2 new Stack posts.")
+    expect(lastLine(text)).toBe("0 not a match, 0 failed, 0 uncertain, 2 new Stack posts.")
   })
 
   it("gate:34 her own record and no new posts: 'No new Stack posts.'", async () => {
@@ -169,7 +169,7 @@ describe("without her own record the Stack posts parts are left out (gate:51, :1
     expect(text).not.toContain("Failing Alert feeds")
     // No Stack posts count; a Hiring count (0 here) appears only when her own Hiring record exists.
     expect(lastLine(text)).not.toMatch(/Stack post/)
-    expect(lastLine(text)?.startsWith("0 skipped, 0 failed, 0 uncertain")).toBe(true)
+    expect(lastLine(text)?.startsWith("0 not a match, 0 failed, 0 uncertain")).toBe(true)
   })
 
   it("gate:134 Ada's record does not add the Stack posts parts to Bola's summary", async () => {
@@ -232,7 +232,7 @@ describe("search links always; two records, two parts (gate:86, :102)", () => {
     expect(hiringLinks).toBeGreaterThan(links)
     expect(text.includes("New Stack posts: 2")).toBe(stack)
     expect(text.includes("New Hiring posts: 3")).toBe(hiring)
-    const counts = ["0 skipped, 0 failed, 0 uncertain", ...(stack ? ["2 new Stack posts"] : []), ...(hiring ? ["3 new Hiring posts"] : [])].join(", ")
+    const counts = ["0 not a match, 0 failed, 0 uncertain", ...(stack ? ["2 new Stack posts"] : []), ...(hiring ? ["3 new Hiring posts"] : [])].join(", ")
     expect(lastLine(text)).toBe(`${counts}.`)
   })
 })
