@@ -82,7 +82,7 @@ reports, not execution limits.
 
 ## Role model policy
 
-Standing tiering for every run, in every client. Roles are assigned to tiers, not
+Standing tiering for every run, in every client (the optional `worker` tier is T3 `delegate_task` only; see Worker routing). Roles are assigned to tiers, not
 model names. `.agents/models.json` maps each tier to a model per client; when you
 dispatch a role, pass the model that file gives your client for the role's tier,
 since a subagent otherwise inherits the lead model.
@@ -115,6 +115,30 @@ The lead checks each builder handoff against the contract, Gherkin, and fast-che
 results before passing it downstream, and sends gaps back to the same builder
 session. A builder that hits a design or contract question escalates to the lead
 rather than guessing.
+
+### Worker routing and metrics
+
+The lead is the orchestrator: it plans, writes scoped sub-tasks, reviews, and
+integrates. Where the client offers a worker tier (for example DeepSeek Flash via
+`delegate_task`; confirm with `orchestrator_capabilities` first and never fall back
+silently), send it bulk, clearly scoped work: implementation, tests, refactors, and
+searches. Workers never plan, decide design, or touch contracts and security rules,
+and never run or replace the QA, Security, or code review gates.
+
+- Each sub-task states goal, files in scope, acceptance check, and what not to
+  touch. Pass only that and the relevant paths, not the session history.
+- The lead reviews every worker result: skim the diff and checks when mechanical,
+  read and re-run when not. Wrong output gets one specific rewrite request; after
+  that the lead fixes it. Two failed attempts on the same problem go to the advisor.
+- Advisor (Opus) is the exception, not the default: architecture, high-stakes
+  decisions, deep diagnosis, and the gates. Name the role and reason before calling.
+
+Keep `metrics.md` in the epic folder (or beside the task notes) and update it after
+each reviewed result: `worker_tasks`; `rewrites` (with a one-line reason each);
+`self_fixes`; `advisor_calls` (with a reason each); `advisor_share` =
+advisor_calls / (worker_tasks + self_fixes + advisor_calls); `rewrite_rate` =
+rewrites / worker_tasks. Report the tally in the final summary. These are
+reports, not limits, and never justify skipping a gate.
 
 Shared agents live in `.agents/agents/`; each client's agent files and model
 settings are generated from them and `.agents/models.json` by
