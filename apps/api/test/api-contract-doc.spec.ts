@@ -14,12 +14,14 @@ const CONTRACT = fileURLToPath(
 const EPIC_0006_CONTRACT = fileURLToPath(new URL("../../../epics/active/EPIC-0006-role-relevance-filter/api-contract.r1.md", import.meta.url))
 /** v1.27.0: EPIC-0010's handoff documents its nine codes in the same table format. */
 const EPIC_0010_CONTRACT = fileURLToPath(new URL("../../../epics/active/EPIC-0010-pasted-job-description/api-contract.md", import.meta.url))
+/** v1.28.0: EPIC-0011's handoff documents `advanced_locked` (message not in backticks, so the row pattern allows both). */
+const EPIC_0011_CONTRACT = fileURLToPath(new URL("../../../epics/active/EPIC-0011-simplify-eve/api-contract.md", import.meta.url))
 
 /** Rows of the "Error format" tables: | `code` | HTTP | `message` | When | */
 function documentedErrors(): Map<string, { status: number; message: string }> {
   const rows = new Map<string, { status: number; message: string }>()
-  for (const line of [readFileSync(CONTRACT, "utf8"), readFileSync(EPIC_0006_CONTRACT, "utf8"), readFileSync(EPIC_0010_CONTRACT, "utf8")].join("\n").split("\n")) {
-    const match = /^\| `([a-z_]+)` \| (\d{3}) \| `([^`]*)` \|/.exec(line)
+  for (const line of [readFileSync(CONTRACT, "utf8"), readFileSync(EPIC_0006_CONTRACT, "utf8"), readFileSync(EPIC_0010_CONTRACT, "utf8"), readFileSync(EPIC_0011_CONTRACT, "utf8")].join("\n").split("\n")) {
+    const match = /^\| `([a-z_]+)` \| (\d{3}) \| `?([^`|]*?)`? \|/.exec(line)
     if (match) rows.set(match[1]!, { status: Number(match[2]), message: match[3]! })
   }
   return rows

@@ -14,6 +14,7 @@ import { SessionService } from "./session.service.js"
 import { SignInAttemptRepository } from "./sign-in-attempt.repository.js"
 import { SignInService } from "./sign-in.service.js"
 import { MeController } from "../me/me.controller.js"
+import { MeService } from "../me/me.service.js"
 
 @Module({
   controllers: [AuthController, SessionController, MeController],
@@ -23,6 +24,7 @@ import { MeController } from "../me/me.controller.js"
     SessionRepository,
     SignInAttemptRepository,
     SessionService,
+    MeService,
     SignInService,
     // Registration order is run order: the session first, then the conversion check.
     { provide: APP_GUARD, useClass: AuthGuard },
