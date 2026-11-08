@@ -32,6 +32,7 @@ import * as atsFit from "./0029-ats-fit.js"
 import * as atsMinimum from "./0030-ats-minimum.js"
 import * as pastedDescription from "./0031-pasted-description.js"
 import * as stuckChecking from "./0032-stuck-checking.js"
+import * as simplifyEve from "./0033-simplify-eve.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -71,11 +72,12 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * EPIC-0010 (pasted job descriptions, Candidate-private postings) is 0031.
  * EPIC-0006 r4 stuck `checking` recovery (`candidate_posting.checking_since`) is 0032,
  * renumbered from 0026 when it merged after them (D19).
+ * EPIC-0011 Simplify Eve (`candidate_view_setting`, `offer` Outcome) is 0033.
  * D19 (r5-addendum): no number is reserved, merge order decides, and a
  * migration that has run on production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-apply-anyway-bounds": applyAnywayBounds, "0027-preferences-version": preferencesVersion, "0028-ats-skills": atsSkills, "0029-ats-fit": atsFit, "0030-ats-minimum": atsMinimum, "0031-pasted-description": pastedDescription, "0032-stuck-checking": stuckChecking }
+  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-apply-anyway-bounds": applyAnywayBounds, "0027-preferences-version": preferencesVersion, "0028-ats-skills": atsSkills, "0029-ats-fit": atsFit, "0030-ats-minimum": atsMinimum, "0031-pasted-description": pastedDescription, "0032-stuck-checking": stuckChecking, "0033-simplify-eve": simplifyEve }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

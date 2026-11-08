@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
 import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ConvertedFeature, PasteFieldError, ResumeRefusalReason } from "@eve/contracts"
-import { APPLY_ANYWAY_ERROR_MESSAGES, PASTE_DESCRIPTION_ERROR_MESSAGES, pasteFieldErrorCode } from "@eve/contracts"
+import { ADVANCED_ERROR_MESSAGES, APPLY_ANYWAY_ERROR_MESSAGES, PASTE_DESCRIPTION_ERROR_MESSAGES, pasteFieldErrorCode } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -51,6 +51,7 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   posting_hidden: HttpStatus.CONFLICT,
   // v1.21.0 (EPIC-0002 A2): a route behind ConvertedFeatureGuard before its converting slice
   feature_not_yet_available: HttpStatus.CONFLICT,
+  advanced_locked: HttpStatus.CONFLICT,
   // v1.24.0: apply anyway, bounds and consent
   override_not_allowed: HttpStatus.CONFLICT,
   override_acknowledgement_missing: HttpStatus.CONFLICT,
@@ -130,6 +131,8 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   timezone_change_rate_limited: "You can change your time zone once a day.",
   // v1.27.0: EPIC-0010 copy deck C-PD-21 to C-PD-28, byte for byte from @eve/contracts.
   ...PASTE_DESCRIPTION_ERROR_MESSAGES,
+  // v1.28.0: EPIC-0011 advanced_locked, byte for byte from @eve/contracts.
+  ...ADVANCED_ERROR_MESSAGES,
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

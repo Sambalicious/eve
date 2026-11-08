@@ -137,7 +137,7 @@ describe("manual Outcomes (outcome-tracking.feature @r5, AC 8.1 to 8.3)", () => 
 
   it("refuses an unknown type, an unknown Application and an unknown Outcome", async () => {
     const { id } = await application()
-    await record(id, "offer").expect(400)
+    await record(id, "promotion").expect(400)
     await record(randomUUID(), "rejection").expect(404)
     await candidate.patch(outcomePath(randomUUID())).send({ type: "rejection" }).expect(404)
   })

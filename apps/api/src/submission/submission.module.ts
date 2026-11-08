@@ -16,6 +16,7 @@ import { SampleSubmissionRunner } from "./sample-submission-runner.js"
 import { SubmissionController } from "./submission.controller.js"
 import { SubmissionRepository } from "./submission.repository.js"
 import { SubmissionService } from "./submission.service.js"
+import { CandidateIdentityRepository } from "../auth/candidate-identity.repository.js"
 import { SubmissionStateService } from "./submission-state.service.js"
 
 /**
@@ -33,6 +34,7 @@ import { SubmissionStateService } from "./submission-state.service.js"
     SubmissionService,
     FormAgentRunner,
     SubmissionStateService,
+    CandidateIdentityRepository,
     SampleRepository,
     SampleService,
     SampleSubmissionQueue,

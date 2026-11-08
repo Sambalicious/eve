@@ -127,13 +127,13 @@ describe("unguarded Candidate routes serve a non-Operator (data-isolation.featur
 describe("GET /v1/me reports capabilities as isOperator || CONVERTED (data-isolation.feature:596, :686)", () => {
   it("the Operator: every capability available", async () => {
     const body = meResponseSchema.parse((await ada.get(ME_PATH).expect(200)).body)
-    expect(body).toEqual({ candidateId: database.operatorId, email: expect.any(String), isOperator: true, capabilities: { submission: "available", notifications: "available", spend: "available" } })
+    expect(body).toEqual({ candidateId: database.operatorId, email: expect.any(String), isOperator: true, capabilities: { submission: "available", notifications: "available", spend: "available" }, advancedEnabled: true, advancedLocked: false, simplerNoteDue: false, improveListDismissed: false })
   })
 
   it("an invitee: every capability not_yet, own ID and email only", async () => {
     const response = await kofi.get(ME_PATH).expect(200)
     expect(response.headers["cache-control"]).toBe("no-store")
-    expect(meResponseSchema.parse(response.body)).toEqual({ candidateId: kofiId, email: KOFI_EMAIL, isOperator: false, capabilities: { submission: "not_yet", notifications: "not_yet", spend: "not_yet" } })
+    expect(meResponseSchema.parse(response.body)).toEqual({ candidateId: kofiId, email: KOFI_EMAIL, isOperator: false, capabilities: { submission: "not_yet", notifications: "not_yet", spend: "not_yet" }, advancedEnabled: false, advancedLocked: false, simplerNoteDue: false, improveListDismissed: false })
     expect(JSON.stringify(response.body)).not.toContain(database.operatorId)
   })
 
