@@ -87,6 +87,15 @@ model names. `.agents/models.json` maps each tier to a model per client; when yo
 dispatch a role, pass the model that file gives your client for the role's tier,
 since a subagent otherwise inherits the lead model.
 
+<!-- tier-table:start (generated from .agents/models.json by pnpm agents:sync; edit models.json) -->
+| Tier | claude-code | opencode |
+|---|---|---|
+| lead | sonnet | anthropic/claude-sonnet-5-5 |
+| advisor | opus | anthropic/claude-opus-5-5 |
+| swarm | haiku | anthropic/claude-haiku-5-5 |
+| worker | opencode-go/deepseek-v4.1-flash | opencode-go/deepseek-v4.1-flash |
+<!-- tier-table:end -->
+
 - **Lead** (main session): orchestration, Backend and Frontend implementation, QA
   test authoring [5e], DevOps, Copywriter, SEO, Designer preview, and repair-wave
   fixes.
