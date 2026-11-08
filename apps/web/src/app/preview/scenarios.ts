@@ -534,7 +534,7 @@ export const scenarios = {
     preferences: { record: b1Record(), attempts: 10 },
   },
   "b1-tabs-none-excluded": {
-    description: "B1 Operator-like: nothing excluded, no keyword: Excluded families shows postings.excludedEmpty.none, All has no hint",
+    description: "B1 Operator-like: nothing excluded, no keyword: Not a match's excluded-family section shows postings.excludedEmpty.none, All has no hint",
     discovery: { postings: board() },
     preferences: { record: preferencesRecord(2) },
   },
@@ -696,7 +696,7 @@ function b1Record() {
   return preferencesRecord(3, { titleKeyword: "react", roleFamilyTiers: { ...DEFAULT_ROLE_FAMILY_TIERS, mobile: "excluded" } })
 }
 
-/** B1 skip rows: one excluded family (Excluded families tab), one keyword mismatch (Skipped by rules and All). */
+/** B1 skip rows: one excluded family and one keyword mismatch, both on Not a match; the keyword mismatch also shows on All. */
 function b1Skips(): JobPostingDetail[] {
   return [
     rankedPosting({ title: "Flutter Developer", company: "Beta Ltd", status: "skipped", rank: null, roleFamily: "mobile", skipReason: "excluded_role_family", match: null, eligibility: null, ...dated(5) }),

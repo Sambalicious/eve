@@ -182,7 +182,7 @@ export function usePostingsView({
 }
 
 /** What the tab section shows once a view has settled: the list or one of the B2 empty states. */
-/** v1.23.0 (B1): Skipped by rules and Excluded families have their own empty states (F18a steps 6, 8). */
+/** v1.23.0 (B1): Not a match's keyword and excluded-family sections have their own empty states (F18a steps 6, 8). */
 export type PostingsContent = "list" | "filterEmpty" | "allHidden" | "criteriaEmpty" | "firstRun" | "rankedEmpty" | "skippedEmpty" | "excludedEmpty"
 
 /**

@@ -15,7 +15,7 @@ describe("Home: notification send failure (C-NOTIFY-1, design F7.6)", () => {
   it("the latest failed Blocked Application email shows C-NOTIFY-1 under the Automation status card, linking to that Application", async () => {
     server.use(notificationStatusHandler({ latestFailure: notificationFailure({ emailType: "blocked_application", applicationId: APP_ID }) }))
     const { user, currentPath } = openSubmission("/dashboard", [], { status: submissionStatus() })
-    const alert = (await screen.findByText(TITLE)).closest('[role="status"]') as HTMLElement
+    const alert = (await screen.findByText(TITLE)).closest('[role="alert"]') as HTMLElement
     expect(alert).toHaveTextContent("The Blocked Application email from 20 Oct 2026, 10:15 WAT couldn't be sent from your Gmail account. Nothing was resubmitted or changed.")
     // Under the Automation status card, in document order.
     const card = await statusCard()
@@ -29,7 +29,7 @@ describe("Home: notification send failure (C-NOTIFY-1, design F7.6)", () => {
   it("a failed daily summary links to Home", async () => {
     server.use(notificationStatusHandler({ latestFailure: notificationFailure({ emailType: "daily_summary", applicationId: null, watDay: "2026-10-20" }) }))
     openSubmission("/dashboard")
-    const alert = (await screen.findByText(TITLE)).closest('[role="status"]') as HTMLElement
+    const alert = (await screen.findByText(TITLE)).closest('[role="alert"]') as HTMLElement
     expect(alert).toHaveTextContent("The daily summary email from")
     expect(within(alert).getByRole("link", { name: "See what wasn't sent" })).toHaveAttribute("href", "/dashboard")
   })
@@ -37,7 +37,7 @@ describe("Home: notification send failure (C-NOTIFY-1, design F7.6)", () => {
   it("a failed cost-pause email shows C-NOTIFY-1 with 'cost pause', linking to /settings#cost", async () => {
     server.use(notificationStatusHandler({ costPauseEmailFailedAt: "2026-10-25T11:00:00.000Z" }))
     openSubmission("/dashboard")
-    const alert = (await screen.findByText(TITLE)).closest('[role="status"]') as HTMLElement
+    const alert = (await screen.findByText(TITLE)).closest('[role="alert"]') as HTMLElement
     expect(alert).toHaveTextContent("The cost pause email from 25 Oct 2026, 12:00 WAT couldn't be sent from your Gmail account. Nothing was resubmitted or changed.")
     expect(within(alert).getByRole("link", { name: "See what wasn't sent" })).toHaveAttribute("href", "/settings#cost")
   })
