@@ -1593,9 +1593,9 @@ const emailWithSubject = (prefix: string) => smtp.received.find((email) => /Subj
 
 describe("AA-4.6 emails mark an override Application", () => {
   it.each([
-    ["weak_core_match", WEAK, "weak core Match"],
+    ["weak_core_match", WEAK, "your profile backing too few of the core responsibilities"],
     ["no_core_responsibilities", NO_CORE, "no core responsibilities found"],
-    ["uncovered_mandatory_prerequisite", CLEARANCE, 'uncovered mandatory prerequisite "Active security clearance"'],
+    ["uncovered_mandatory_prerequisite", CLEARANCE, 'your profile not showing a required prerequisite "Active security clearance"'],
   ] as const)("apply-anyway:829 @AA-4.6 Confirmed email for a %s override carries C-AA-32 right after 'Sent:', in the text and HTML parts", async (_label, decision, reason) => {
     await passGate()
     const q = await queuedOverride({ decision, company: "Acme Payments", requisition: "R-4312" }, decision)
@@ -1620,8 +1620,8 @@ describe("AA-4.6 emails mark an override Application", () => {
     const raw = smtp.received[0]!.raw
     const text = linesOf(plainText(raw))
     const reasonLine = text.findIndex((l) => l.startsWith("Reason:"))
-    expect(text[reasonLine + 1]).toBe(AA_COPY.emailOverrideFact("violated industry rule"))
-    expect(squash(htmlText(raw))).toContain(AA_COPY.emailOverrideFact("violated industry rule"))
+    expect(text[reasonLine + 1]).toBe(AA_COPY.emailOverrideFact("the posting not fitting your industry rule"))
+    expect(squash(htmlText(raw))).toContain(AA_COPY.emailOverrideFact("the posting not fitting your industry rule"))
   })
 
   it("contract 'Notifications': a legacy override gets no Override fact line in the Confirmed email (C-AA-33 reserved)", async () => {
@@ -1660,7 +1660,27 @@ describe("AA-4.6 emails mark an override Application", () => {
     marked("Senior Frontend Engineer at Acme Payments (R-4312")
     marked("Frontend Engineer at Lucky Odds Ltd, submitted")
     marked("Frontend Lead at Initech:")
-    marked("Mobile Engineer at Globex: weak core Match")
+    marked("Mobile Engineer at Globex: your profile backs too few of the core responsibilities")
+  })
+
+  it("apply-anyway:844b @AA-4.6 with Advanced off the daily summary has no ' [Override]' marker", async () => {
+    clock.set("2026-10-29T18:00:00.000Z")
+    const at = new Date("2026-10-29T09:04:00.000Z")
+    const submitted = await posting({ decision: RANKED, title: "Senior Frontend Engineer", company: "Acme Payments", requisition: "R-4312" })
+    const submittedId = await insertApplication(database.db, ada(), submitted, now(), { submissionState: "confirmed", extra: { submitted_local_day: TODAY, submit_clicked_at: at, confirmed_at: at, attempt_id: randomUUID(), attempt_number: 1 } })
+    await setOverride(database.db, submittedId, EARLIER, WEAK)
+    const setAdvanced = (on: boolean) => database.db.updateTable("candidate_view_setting").set({ advanced_enabled: on }).where("candidate_id", "=", ada()).execute()
+    await setAdvanced(false)
+    try {
+      await summaryRow()
+      await send()
+      const text = linesOf(plainText(smtp.received.at(-1)!.raw))
+      expect(text.some((line) => line.includes("[Override]"))).toBe(false)
+      expect(text.some((line) => line.startsWith("Senior Frontend Engineer at Acme Payments (R-4312"))).toBe(true)
+    } finally {
+      // The flag is per Candidate and survives the file's resets; later tests expect Ada to be an Advanced user.
+      await setAdvanced(true)
+    }
   })
 
   it("apply-anyway:857 @AA-4.6 @AA-2.4 a queued override dropped at a check is listed under Skipped with C-AA-35, never 'posting closed'", async () => {
@@ -1717,7 +1737,7 @@ describe("migration 0026-apply-anyway-bounds (AA-2.7, AA-7.6)", () => {
     const name = Object.keys(all).find((key) => NAME_PATTERN.test(key))
     expect(name, "a migration named NNNN-apply-anyway-bounds (api-contract.md v1.24.0, 0026 unless renumbered at merge, D19)").toBeDefined()
     // Merge with main 0422b14 (D19): EPIC-0002 B1's 0027-preferences-version merged after it and is the only later one.
-    expect(Object.keys(all).sort().filter((key) => key > name!), "only B1's 0027 and ATS 0028 to 0030 and EPIC-0010 0031 and stuck checking 0032 follow the bounds migration").toEqual(["0027-preferences-version", "0028-ats-skills", "0029-ats-fit", "0030-ats-minimum", "0031-pasted-description", "0032-stuck-checking"])
+    expect(Object.keys(all).sort().filter((key) => key > name!), "only B1's 0027 and ATS 0028 to 0030 and EPIC-0010 0031 and stuck checking 0032 and EPIC-0011 0033 follow the bounds migration").toEqual(["0027-preferences-version", "0028-ats-skills", "0029-ats-fit", "0030-ats-minimum", "0031-pasted-description", "0032-stuck-checking", "0033-simplify-eve"])
     return { name: name!, module: all[name!]! }
   }
 

@@ -4,12 +4,13 @@ import type { CoverLetterStatus, DocumentFailure, DocumentKind } from "./applica
 export const applicationCopy = {
   documentsHeading: "Documents",
   documentsPageTitle: "Documents",
+  applicationsBreadcrumb: "Applications",
   tabs: { resume: "Resume", cover_letter: "Cover letter" } satisfies Record<DocumentKind, string>,
   downloadPdf: "Download PDF",
   downloadDocx: "Download DOCX",
   openPdf: "Open PDF",
   /** Header item, AC 5.1 r2. */
-  profileVersion: (n: number) => `Career Profile version ${n}`,
+  profileVersion: (n: number) => `Profile version ${n}`,
   /** C-DOC-1, C-DOC-2. */
   coverLetterUploaded: "Uploaded with the Application.",
   coverLetterNotUploaded: "Not uploaded. The form had no cover letter field. Stored here for your records.",
@@ -29,10 +30,7 @@ export const applicationCopy = {
   },
   /** C-DOC-5 to C-DOC-8: status badges. */
   badge: {
-    preparedForYou: "Prepared for you",
-    generating: "Generating",
-    blocked: "Document blocked",
-    failed: "Not generated",
+    draft: "Draft",
   },
   /** C-DOC-11: label, and the accessible name with the posting. */
   prepare: "Prepare documents",
@@ -161,12 +159,30 @@ export interface OverrideReasonInput {
  */
 export function overrideReasonShort(o: OverrideReasonInput): string | null {
   if (o.status === "skipped") {
-    if (o.skipReason === "weak_core_match") return "weak core Match"
+    if (o.skipReason === "weak_core_match") return "your profile backing too few of the core responsibilities"
     if (o.skipReason === "no_core_responsibilities") return "no core responsibilities found"
-    if (o.skipReason === "uncovered_mandatory_prerequisite") return `uncovered mandatory prerequisite "${o.skipDetail ?? ""}"`
+    if (o.skipReason === "uncovered_mandatory_prerequisite") {
+      return o.skipDetail ? `your profile not showing a required prerequisite "${o.skipDetail}"` : "your profile not showing a required prerequisite"
+    }
   }
-  if (o.status === "excluded") return `violated ${o.skipDetail ?? "industry"} rule`
+  if (o.status === "excluded") {
+    return o.skipDetail ? `the posting not fitting your ${overrideRuleInline(o.skipDetail)} rule` : "the posting not fitting one of your rules"
+  }
   return null
+}
+
+const OVERRIDE_RULE_INLINE: Readonly<Record<string, string>> = {
+  location: "location",
+  sponsorship: "sponsorship",
+  pay: "pay",
+  hours: "hours",
+  industry: "industry",
+  seniority: "seniority",
+  employment_type: "employment type",
+}
+
+function overrideRuleInline(rule: string): string {
+  return OVERRIDE_RULE_INLINE[rule] ?? rule
 }
 
 /** Cover letter line under its tab, or null before submission (slice 5 sets it). */

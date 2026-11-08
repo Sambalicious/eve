@@ -248,7 +248,7 @@ export type DailySummaryInput = Readonly<{
   costResumedToday: boolean
   /** Slice 7: this month's spend and ceiling, for the "Spend" section (CR6-05). Null leaves it out. */
   spend: Readonly<{ spentMicros: number; ceilingMicros: number }> | null
-  /** EPIC-0005: the "Stack posts" section, after "Skipped" and before "Spend". Absent leaves it out. */
+  /** EPIC-0005: the "Stack posts" section, after "Not a match" and before "Spend". Absent leaves it out. */
   stackPosts?: StackPostsSection
   /** Automatic expiry (E5.4, D-E7): Applications that day's run deleted. 0 or absent leaves the section out. */
   retentionDeleted?: number
@@ -477,8 +477,8 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     needYou === 0
       ? [{ kind: "lines", lines: ["Nothing needs you."] }]
       : [
-          { kind: "link", label: `Blocked Applications: ${input.blockedCount}`, href: `${base}/blocked`, style: "paren" },
-          { kind: "link", label: `Uncertain Submissions: ${input.uncertainCount}`, href: `${base}/uncertain`, style: "paren" },
+          { kind: "link", label: `Blocked: ${input.blockedCount}`, href: `${base}/blocked`, style: "paren" },
+          { kind: "link", label: `Unsure sends: ${input.uncertainCount}`, href: `${base}/uncertain`, style: "paren" },
         ]
   const status = input.costPaused
     ? `Paid automation is paused for the monthly cost ceiling. It resumes on ${firstOfNextMonth(input.watDay)}, or sooner if you raise this month's ceiling.`
@@ -495,12 +495,12 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     { kind: "lines", lines: submittedLines.length > 0 ? [`Automatic submissions: ${input.automaticToday} of ${DAILY_CAP}.`, ...submittedLines] : ["No Applications were submitted today."] },
     { kind: "heading", text: "Needs you" },
     ...needsYou,
-    ...section("Uncertain Submissions", input.uncertain.map((item) => marked(uncertainLine({ ...item, role: untrusted(item.role), company: untrusted(item.company) }), item.override)), "No Uncertain Submissions."),
+    ...section("Unsure sends", input.uncertain.map((item) => marked(uncertainLine({ ...item, role: untrusted(item.role), company: untrusted(item.company) }), item.override)), "No unsure sends."),
     ...section("Failures", input.failures.map((item) => marked(`${line(item)}: ${item.reason}`, item.override)), "Nothing failed."),
     ...section(
-      "Skipped",
-      input.skipped.map((item) => marked(`${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`, item.override)),
-      "Nothing was skipped."
+      "Not a match",
+      input.skipped.map((item) => marked(`${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it anyway, then apply on the employer's site." : ""}`, item.override)),
+      "No jobs were ruled out."
     ),
     ...(input.stackPosts ? stackPostsBlocks(input.stackPosts, base) : []),
     ...(input.spend ? section("Spend", [`USD ${formatUsd(input.spend.spentMicros)} of USD ${formatUsd(input.spend.ceilingMicros)} this month.`], "") : []),
@@ -512,7 +512,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
   // EPIC-0007 Phase 3 (C-HP-EMAIL-SUMMARY-COUNT): the Hiring count follows the Stack posts count, only with the Candidate's own record.
   const stackCount = input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""
   const hiringCount = input.stackPosts?.hiringVerified ? `, ${HIRING_COPY.summaryCount(input.stackPosts.hiringNewCount)}` : ""
-  const summaryLine = `${input.skipped.length} skipped, ${input.failures.length} failed, ${input.uncertain.length} uncertain${stackCount}${hiringCount}.`
+  const summaryLine = `${input.skipped.length} not a match, ${input.failures.length} failed, ${input.uncertain.length} unsure${stackCount}${hiringCount}.`
   return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textTail: { link: dashboardLink, summaryLine } })
 }
 

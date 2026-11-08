@@ -23,14 +23,14 @@ describe("Blocked Applications (/blocked)", () => {
     ])
 
     const nav = (await screen.findByRole("link", { name: "Home" })).closest('[data-slot="sidebar"]') as HTMLElement
-    await user.click(await within(nav).findByRole("link", { name: "Blocked Applications, 2" }))
+    await user.click(await within(nav).findByRole("link", { name: "Blocked, 2" }))
     expect(currentPath()).toBe("/blocked")
-    expect(await screen.findByRole("heading", { level: 1, name: "Blocked Applications" })).toBeVisible()
+    expect(await screen.findByRole("heading", { level: 1, name: "Blocked" })).toBeVisible()
     expect(await screen.findByRole("heading", { level: 2, name: "Missing Approved Answer (1)" })).toBeVisible()
     expect(screen.getByRole("heading", { level: 2, name: "Login (1)" })).toBeVisible()
     expect(await card("Frontend Engineer at Acme Payments")).toHaveTextContent(VUE)
     expect(screen.queryByText("Unsure role at Acme Payments")).not.toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Uncertain Submissions, 1" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Unsure sends, 1" })).toBeVisible()
   })
 
   it("login, CAPTCHA and similar blocks offer the Manual Application path: employer form, downloads, mark completed", async () => {

@@ -32,3 +32,4 @@ export {
   removeHiringAlertFeed,
   saveHiringFeedVerification,
 } from "./api/hiring-repository"
+export { findJobsCopy } from "./model/find-jobs-copy"

@@ -11,12 +11,11 @@ async function table() {
 }
 
 describe("Documents list (/documents)", () => {
-  it("opens from the nav and lists each Application with its resume and cover letter downloads", async () => {
+  it("opens at /documents (not in the nav since EPIC-0011) and lists each Application with its resume and cover letter downloads", async () => {
     const first = readyApplication()
     const second = readyApplication({ company: "Globex", roleTitle: "Product Engineer", requisitionId: "G-77", jobPostingId: "10000000-0000-4000-8000-000000000002" })
-    const { user, currentPath } = openDocuments("/dashboard", { applications: [first, second] })
+    const { currentPath } = openDocuments("/documents", { applications: [first, second] })
 
-    await user.click(await screen.findByRole("link", { name: "Documents" }))
     expect(currentPath()).toBe("/documents")
     expect(await screen.findByRole("heading", { level: 1, name: "Documents" })).toBeVisible()
     expect(document.title).toBe("Documents · Eve")

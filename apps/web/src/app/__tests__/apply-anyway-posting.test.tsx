@@ -74,10 +74,10 @@ async function openDialog(user: ReturnType<typeof openDocuments>["user"]) {
 
 describe("AA-1.1 / AA-4.1: an overridable posting offers 'Prepare documents anyway'", () => {
   it.each([
-    ["weak core Match", skipped("weak_core_match"), "Skipped: core Match 60% is below your 70%."],
-    ["uncovered prerequisite", skipped("uncovered_mandatory_prerequisite", "Professional Kotlin Android experience"), 'Skipped: uncovered mandatory prerequisite "Professional Kotlin Android experience".'],
-    ["no core responsibilities", skipped("no_core_responsibilities"), "Skipped: no core responsibilities found in the posting, so the Match can't be checked."],
-    ["industry-only exclusion", excluded(["industry"]), "Excluded: violated industry rule."],
+    ["weak core Match", skipped("weak_core_match"), "Your profile backs only 60% of the core responsibilities. Your minimum is 70%."],
+    ["uncovered prerequisite", skipped("uncovered_mandatory_prerequisite", "Professional Kotlin Android experience"), "Your profile doesn't show a required prerequisite for this job: \"Professional Kotlin Android experience\"."],
+    ["no core responsibilities", skipped("no_core_responsibilities"), "Eve found no core responsibilities in this job, so it can't check the match."],
+    ["industry-only exclusion", excluded(["industry"]), "This job doesn't fit your industry rule."],
   ])("%s: outline button, reason line shown", async (_label, posting, line) => {
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     const button = await screen.findByRole("button", { name: NAME })
@@ -185,10 +185,10 @@ describe("AA-1.6: ranked posting", () => {
 
 describe("AA-4.1: the override dialog", () => {
   it.each([
-    ["weak core Match 6 of 10, minimum 70%", skipped("weak_core_match"), "Skipped: core Match 60% is below your 70%."],
-    ["uncovered prerequisite", skipped("uncovered_mandatory_prerequisite", "Active security clearance"), 'Skipped: uncovered mandatory prerequisite "Active security clearance".'],
-    ["no core responsibilities", skipped("no_core_responsibilities"), "Skipped: no core responsibilities found in the posting, so the Match can't be checked."],
-    ["industry exclusion", excluded(["industry"]), "Excluded: violated industry rule."],
+    ["weak core Match 6 of 10, minimum 70%", skipped("weak_core_match"), "Your profile backs only 60% of the core responsibilities. Your minimum is 70%."],
+    ["uncovered prerequisite", skipped("uncovered_mandatory_prerequisite", "Active security clearance"), "Your profile doesn't show a required prerequisite for this job: \"Active security clearance\"."],
+    ["no core responsibilities", skipped("no_core_responsibilities"), "Eve found no core responsibilities in this job, so it can't check the match."],
+    ["industry exclusion", excluded(["industry"]), "This job doesn't fit your industry rule."],
   ])("%s: names the reason, states automatic sending and its limit; sends nothing", async (_label, posting, line) => {
     const { user, api } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     const dialog = await openDialog(user)
@@ -323,19 +323,19 @@ describe("AA-2.1: the decision changes after the dialog opened", () => {
     const posting = skipped("weak_core_match")
     const { user, api, discovery } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     const dialog = await openDialog(user)
-    expect(within(dialog).getByText("Skipped: core Match 60% is below your 70%.")).toBeVisible()
+    expect(within(dialog).getByText("Your profile backs only 60% of the core responsibilities. Your minimum is 70%.")).toBeVisible()
     // Re-decided in the background; the open dialog keeps its snapshot.
     discovery.state.postings = [{ ...posting, skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Active security clearance", match: null }]
     await user.click(within(dialog).getByRole("button", { name: "Prepare anyway" }))
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
     expect(await findPanel()).toHaveTextContent(C_AA_9)
-    expect(await screen.findByText('Skipped: uncovered mandatory prerequisite "Active security clearance".')).toBeVisible()
+    expect(await screen.findByText("Your profile doesn't show a required prerequisite for this job: \"Active security clearance\".")).toBeVisible()
     expect(api.state.applications).toHaveLength(0)
     expect(document.querySelector("[data-sonner-toast]")).toBeNull()
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus())
     // Confirm the new reason.
     const again = await openDialog(user)
-    expect(within(again).getByText('Skipped: uncovered mandatory prerequisite "Active security clearance".')).toBeVisible()
+    expect(within(again).getByText("Your profile doesn't show a required prerequisite for this job: \"Active security clearance\".")).toBeVisible()
     expect(screen.queryByText(C_AA_9)).not.toBeInTheDocument()
     await user.click(within(again).getByRole("button", { name: "Prepare anyway" }))
     await screen.findByRole("button", { name: "Generate documents" })

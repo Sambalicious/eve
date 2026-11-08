@@ -14,9 +14,9 @@ import {
   type JobPostingPage,
   type PostingsTab,
 } from "@/entities/job-posting"
-import { NO_FILTER, usePostingsUrl } from "@/features/filter-postings"
+import { API_TABS, NO_FILTER, usePostingsUrl } from "@/features/filter-postings"
 import { ApiError } from "@/shared/api"
-import { useAnnouncer } from "./use-announcer"
+import { useAnnouncer } from "@/shared/lib/use-announcer"
 
 /**
  * View model of the Job Postings page (design addendum F4-8a to F4-8f): the
@@ -31,14 +31,20 @@ import { useAnnouncer } from "./use-announcer"
 export function usePostingsView({
   listRef,
   searchRef,
+  apiTab,
+  enabled = true,
 }: {
   listRef: RefObject<HTMLElement | null>
   searchRef: RefObject<HTMLInputElement | null>
+  /** The API tab to read; defaults to the first one behind the URL's tab. Not a match reads a second one for its stacked section. */
+  apiTab?: PostingsTab
+  enabled?: boolean
 }) {
   const queryClient = useQueryClient()
-  const { tab, filter, setTab, setFilter } = usePostingsUrl()
+  const { tab: webTab, filter, setTab, setFilter } = usePostingsUrl()
+  const tab: PostingsTab = apiTab ?? API_TABS[webTab][0]
   const options = jobPostingsInfiniteQueryOptions(tab, filter)
-  const list = useInfiniteQuery({ ...options, placeholderData: (previous) => previous })
+  const list = useInfiniteQuery({ ...options, placeholderData: (previous) => previous, enabled })
   const { message, announce } = useAnnouncer()
   const [isRestarting, setIsRestarting] = useState(false)
   const pendingFocus = useRef<string | null>(null)
@@ -142,6 +148,8 @@ export function usePostingsView({
 
   return {
     tab,
+    /** The tab the URL names: Good matches, Not a match or All. */
+    webTab,
     filter,
     /** The Posting filter panel's families: the Candidate's targets once the first page answers, else none. */
     targetRoleFamilies: pages[0]?.targetRoleFamilies ?? [],
@@ -174,7 +182,7 @@ export function usePostingsView({
 }
 
 /** What the tab section shows once a view has settled: the list or one of the B2 empty states. */
-/** v1.23.0 (B1): Skipped by rules and Excluded families have their own empty states (F18a steps 6, 8). */
+/** v1.23.0 (B1): Not a match's keyword and excluded-family sections have their own empty states (F18a steps 6, 8). */
 export type PostingsContent = "list" | "filterEmpty" | "allHidden" | "criteriaEmpty" | "firstRun" | "rankedEmpty" | "skippedEmpty" | "excludedEmpty"
 
 /**

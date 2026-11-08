@@ -1,9 +1,9 @@
 import { useEffect, useRef, type Ref } from "react"
-import { CirclePause, ShieldCheck, ShieldQuestionMark } from "lucide-react"
+import { CirclePause, ShieldCheck } from "lucide-react"
 
-import { stackPostsCopy as c, type AlertFeeds } from "@/entities/stack-post"
+import { findJobsCopy, stackPostsCopy as c, type AlertFeeds } from "@/entities/stack-post"
 import { Button } from "@/shared/ui/button"
-import { QuietEmpty, Section, SectionNote } from "@/shared/ui/section"
+import { Section, SectionNote } from "@/shared/ui/section"
 import { usePermittedUseDialog } from "../model/use-permitted-use-dialog"
 import { FeedsList } from "./feeds-list"
 import { VerifyAlertSourceDialog } from "./verify-alert-source-dialog"
@@ -47,20 +47,15 @@ export function AlertFeedsSection({
 }
 
 function AlertFeedsBody({ data }: { data: AlertFeeds }) {
-  const { dialog, open, close, recordRef, updateRef, formRef } = usePermittedUseDialog(data.verification !== null)
+  const { dialog, open, close, updateRef, formRef } = usePermittedUseDialog(data.verification !== null)
   const savedFeedCount = data.verification === null ? data.feeds.length : null
   const previousSavedFeedCount = useRef(savedFeedCount)
-
-  /**
-   * Read-only variant: removing the last saved feed unmounts "Your feeds" (and its
-   * confirm dialog) with it, so focus goes to the Record button here, once the
-   * panel has rendered with the zero-feed body (design-spec component inventory).
-   */
+  // Removing the last saved feed (read-only, no confirmation yet) leaves nothing here to focus: the confirm step is next.
   useEffect(() => {
     const before = previousSavedFeedCount.current
     previousSavedFeedCount.current = savedFeedCount
-    if (before !== null && before > 0 && savedFeedCount === 0) recordRef.current?.focus()
-  }, [savedFeedCount, recordRef])
+    if (before !== null && before > 0 && savedFeedCount === 0) document.getElementById("confirm-feeds")?.querySelector("button")?.focus()
+  }, [savedFeedCount])
 
   return (
     <div className="flex flex-col gap-4">
@@ -85,18 +80,11 @@ function AlertFeedsBody({ data }: { data: AlertFeeds }) {
         </>
       ) : (
         <>
-          <QuietEmpty
-            icon={<ShieldQuestionMark />}
-            titleAs="h3"
-            title={c.verifyMissingTitle}
-            description={data.feeds.length > 0 ? c.verifyMissingBodyHasFeeds(data.feeds.length) : c.verifyMissingBody}
-            action={
-              <Button ref={recordRef} className="w-full sm:w-auto" onClick={() => open("record")}>
-                {c.verifyMissingAction}
-              </Button>
-            }
-            className="[&>div:last-child]:w-full sm:[&>div:last-child]:w-auto"
-          />
+          {/* Unconfirmed: the one step at the top of Set up alerts asks first; no panel and no Record button here. */}
+          <p className="text-sm text-muted-foreground">
+            <span>{data.feeds.length > 0 ? c.verifyMissingBodyHasFeeds(data.feeds.length) : findJobsCopy.alerts.feedsEmpty}</span>{" "}
+            <span>{findJobsCopy.alerts.unconfirmedHint}</span>
+          </p>
           {data.feeds.length > 0 && <FeedsList feeds={data.feeds} canAdd={false} />}
         </>
       )}

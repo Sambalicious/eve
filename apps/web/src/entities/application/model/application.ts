@@ -53,7 +53,26 @@ export interface ApplicationOverride {
   readonly notAppliesReason: "hidden" | "legacy_no_decision" | "decision_changed" | null
 }
 
+/** Outcome types that place a card on the board (`request_for_action` never moves one). */
+export type BoardOutcomeType = "confirmation" | "rejection" | "interview_invitation" | "offer"
+
+/**
+ * Read-only board fields from `GET /v1/applications` only (contract v1.28.0 C4); absent on
+ * detail, create and the other Application routes.
+ */
+export interface BoardInfo {
+  readonly submissionState:
+    | "queued" | "submit_claimed" | "submitting" | "confirmed" | "uncertain" | "blocked" | "manual" | "not_submitted" | "declined"
+    | null
+  readonly submissionKind: "automatic" | "sample" | null
+  readonly sampleState: "awaiting_review" | "approved" | "rejected" | null
+  readonly latestOutcome: { readonly id: string; readonly type: BoardOutcomeType; readonly createdAt: string } | null
+  readonly requestForAction: boolean
+}
+
 export interface Application {
+  /** Only on list rows. */
+  readonly board?: BoardInfo
   readonly id: string
   readonly jobPostingId: string
   readonly company: string | null

@@ -15,7 +15,7 @@ describe("retiredIn (E8-24, CR-E8-03)", () => {
 
   it("finds nothing in the approved recorded and not-recorded strings", () => {
     assert.deepEqual(retiredIn(recorded), [])
-    assert.deepEqual(retiredIn([SP8.feedsDesc, SP8.notVerifiedMessage, SP8.verifyMissingTitle, SP8.verifyMissingBody, SP8.postsUnverifiedNote].join("\n")), [])
+    assert.deepEqual(retiredIn([SP8.feedsDesc, SP8.notVerifiedMessage, SP8.confirmTitle, SP8.feedsEmpty, SP8.postsUnverifiedNote].join("\n")), [])
   })
 
   it("matches Verified as a whole, case-sensitive word only", () => {

@@ -5,7 +5,7 @@ const NEW_TAB = "(opens in a new tab)"
 /**
  * EPIC-0007 copy deck (`copy-deck.r2.md`), keyed by slot ID: the strings the
  * Hiring view uses (view frame, Hiring search links (Phase 1), Check this job
- * (Phase 2), Hiring Alert feeds and Hiring posts (Phase 3)). No Phase 3 string
+ * (Phase 2), Hiring alert feeds and Hiring posts (Phase 3)). No Phase 3 string
  * names another person or a shared record (D12, D14). Strings are exact; fixed strings match the PRD byte for
  * byte. "Check link", "Checking…", C-LINK-*, C-VAL-LINK-* and C-ERR-2 are
  * reused from the paste form unchanged; C-SP-GROUP-N, C-SP-NEWTAB,
@@ -67,11 +67,11 @@ export const hiringCopy = {
   alertsHowTo: 'Create an alert with this query and set "Deliver to" to "RSS feed".',
   /**
    * C-HP-ALERTQ-HOWTO-FEEDS (from Phase 3), split around its in-page link:
-   * 'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring Alert feeds.'
+   * 'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring alert feeds.'
    */
   alertsHowToFeeds: {
     before: 'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under ',
-    link: "Hiring Alert feeds",
+    link: "Hiring alert feeds",
     after: ".",
   },
   /** C-HP-ALERTQ-LABEL. */
@@ -110,61 +110,61 @@ export const hiringCopy = {
   /** C-HP-LI-WARN-SEND. */
   linkedInSend: "Save it anyway",
 
-  // Hiring Alert feeds (Phase 3)
+  // Hiring alert feeds (Phase 3)
   /** C-HP-FEEDS-SEC-TITLE. */
-  feedsSectionTitle: "Hiring Alert feeds",
+  feedsSectionTitle: "Hiring alert feeds",
   /** C-HP-FEEDS-DESC. */
   feedsDesc:
-    "Eve reads these feeds at 02:00, 08:00, 14:00 and 20:00 WAT and never opens LinkedIn. They're separate from the Alert feeds under Stack posts.",
+    "Eve reads these feeds at 02:00, 08:00, 14:00 and 20:00 WAT and never opens LinkedIn. They're separate from your other alert feeds.",
   /** C-HP-PAUSED. */
   paused: "Scheduled reads are paused. You can still add feeds. Reads restart at the next scheduled time after automation resumes.",
   /** C-HP-VERIFY-MISSING-TITLE. */
   verifyMissingTitle: "You haven't recorded permitted use",
   /** C-HP-VERIFY-MISSING-BODY. */
   verifyMissingBody:
-    "Eve reads your Hiring Alert feeds only after you record that reading them is permitted. Hiring search links and Check this job still work.",
+    "Eve reads your Hiring alert feeds only after you record that reading them is permitted. Hiring search links and Check this job still work.",
   /** C-HP-VERIFY-MISSING-ACTION. */
   verifyMissingAction: "Record permitted use",
   /** C-HP-VERIFY-DONE: {date} from `verification.verifiedOn`. */
-  verifyDone: (verifiedOn: string) => `Permitted use recorded ${formatWatDate(verifiedOn)}`,
+  verifyDone: (verifiedOn: string) => `Confirmed on ${formatWatDate(verifiedOn)}`,
   /** C-HP-VERIFY-UPDATE. */
   verifyUpdate: "Update",
   /** C-HP-VERIFY-UPDATE-SR. */
-  verifyUpdateSr: "Update permitted use for Hiring Alert feeds",
+  verifyUpdateSr: "Update your confirmation for hiring alert feeds",
   /** C-HP-VERIFY-DIALOG-TITLE. */
-  verifyDialogTitle: "Permitted use for Hiring Alert feeds",
+  verifyDialogTitle: "Confirm you may use these feeds",
   /** C-HP-VERIFY-DIALOG-HELP. */
   verifyDialogHelp:
-    "This record is yours and covers only your Hiring Alert feeds. Eve reads them only after it's saved. Only you see the basis.",
+    "Eve reads these feeds for you. Confirm that you are allowed to use them. Only you see the basis.",
   /** C-HP-VERIFY-SUBMIT. */
-  verifySubmit: "Save permitted use",
+  verifySubmit: "I confirm",
   /** C-HP-VERIFY-SAVED. */
-  verifySaved: "Permitted use saved.",
+  verifySaved: "Confirmation saved.",
   /** C-HP-VERIFY-ERR-NET. */
-  verifyErrNet: "Couldn't save permitted use. Nothing changed. Try again.",
+  verifyErrNet: "Couldn't save your confirmation. Nothing changed. Try again.",
   /** C-HP-FEEDS-NONE. */
-  feedsNone: "None yet. Create an alert from a query in Hiring search links.",
+  feedsNone: "No hiring alert feeds yet. Add one to see hiring posts.",
   /** C-HP-FEED-URL-HELP. */
-  feedUrlHelp: "The RSS link from your Google alert. The queries are in Hiring search links.",
+  feedUrlHelp: "The feed link from your Google Alert. The search behind it is in Hiring search links.",
   /** C-HP-FEED-ERR-LIMIT. */
-  feedErrLimit: "The limit is 10 Hiring Alert feeds. Remove one to add another.",
+  feedErrLimit: "The limit is 10 Hiring alert feeds. Remove one to add another.",
   /** C-HP-FEED-ERR-NET. */
-  feedErrNet: "Couldn't add the Hiring Alert feed. Nothing was saved. Try again.",
+  feedErrNet: "Couldn't add the Hiring alert feed. Nothing was saved. Try again.",
   /** C-HP-FEED-ERR-OTHER-LIST. */
-  feedErrOtherList: "This feed is already an Alert feed under Stack posts. Remove it there to add it here.",
+  feedErrOtherList: "This feed is already one of your other alert feeds. Remove it there to add it here.",
   /** C-HP-FEED-FALLBACK-NAME. */
-  feedFallbackName: "Hiring Alert feed",
+  feedFallbackName: "Hiring alert feed",
   /** C-HP-FEED-ADDED. */
-  feedAdded: "Hiring Alert feed added.",
+  feedAdded: "Hiring alert feed added.",
   /** C-HP-REMOVE-TITLE. */
-  removeTitle: "Remove this Hiring Alert feed?",
+  removeTitle: "Remove this Hiring alert feed?",
   /** C-HP-REMOVE-BODY. */
   removeBody: (name: string, maskedUrl: string) =>
     `Eve stops reading ${name} ${maskedUrl} now. Its posts stay until they age out. Adding it back needs its RSS link from Google Alerts.`,
   /** C-HP-REMOVE-DONE. */
-  removeDone: "Hiring Alert feed removed.",
+  removeDone: "Hiring alert feed removed.",
   /** C-HP-REMOVE-ERR-NET. */
-  removeErrNet: "Couldn't remove the Hiring Alert feed. Eve still reads it. Try again.",
+  removeErrNet: "Couldn't remove the Hiring alert feed. Eve still reads it. Try again.",
 
   /**
    * C-DATA-1 (copy-deck r2, "from Phase 3"), second sentence only. The first sentence ("Application records,
@@ -172,14 +172,14 @@ export const hiringCopy = {
    * already replaced it on the privacy page and says the opposite. See frontend-spec BLOCKER[copywriter].
    */
   dataRetentionPosts:
-    "Eve deletes Stack posts and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each.",
+    "Eve deletes posts from your field and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each.",
 
   // Hiring posts (Phase 3)
   /** C-HP-POSTS-TITLE. */
   postsTitle: "Hiring posts",
   /** C-HP-POSTS-DESC. */
   postsDesc:
-    "LinkedIn posts and articles from your Hiring Alert feeds, newest first. Eve hasn't vetted them. To check a job from one, use Check this job.",
+    "LinkedIn posts and articles from your Hiring alert feeds, newest first. Eve hasn't vetted them. To check a job from one, use Check this job.",
   /** C-HP-NOTCHECKED: never "Not checked yet", "Not checked" or "Unchecked". */
   notVetted: "Not vetted",
   /** C-HP-ROW-CHECK. */
@@ -197,20 +197,20 @@ export const hiringCopy = {
   /** C-HP-POSTS-EMPTY-UNVERIFIED-TITLE. */
   postsEmptyUnverifiedTitle: "Hiring posts start after you record permitted use",
   /** C-HP-POSTS-EMPTY-UNVERIFIED-BODY. */
-  postsEmptyUnverifiedBody: "Until then, you can't add Hiring Alert feeds. Hiring search links still work.",
+  postsEmptyUnverifiedBody: "Until then, you can't add Hiring alert feeds. Hiring search links still work.",
   /** C-HP-POSTS-EMPTY-UNVERIFIED-ACTION, to `#hiring-alert-feeds`. */
-  postsEmptyUnverifiedAction: "Go to Hiring Alert feeds",
+  postsEmptyUnverifiedAction: "Go to Hiring alert feeds",
   /** C-HP-POSTS-EMPTY-NOFEEDS-TITLE. */
-  postsEmptyNoFeedsTitle: "No Hiring Alert feeds yet",
+  postsEmptyNoFeedsTitle: "No Hiring alert feeds yet",
   /** C-HP-POSTS-EMPTY-NOFEEDS-BODY. */
-  postsEmptyNoFeedsBody: "Create an alert from a hiring query, then add its feed URL under Hiring Alert feeds.",
+  postsEmptyNoFeedsBody: "Create an alert from a hiring query, then add its feed URL under Hiring alert feeds.",
   /** C-HP-POSTS-EMPTY-NOFEEDS-ACTION, to `#hiring-search-links`. */
   postsEmptyNoFeedsAction: "Go to hiring queries",
   /** C-HP-POSTS-EMPTY-WAITING-TITLE. */
   postsEmptyWaitingTitle: "No Hiring posts yet",
   /** C-HP-POSTS-EMPTY-WAITING-BODY. */
   postsEmptyWaitingBody:
-    "Eve reads your Hiring Alert feeds at 02:00, 08:00, 14:00 and 20:00 WAT and keeps only LinkedIn posts and articles.",
+    "Eve reads your Hiring alert feeds at 02:00, 08:00, 14:00 and 20:00 WAT and keeps only LinkedIn posts and articles.",
 
   // Explanatory help (EPIC-0009 copy deck, C-EH-HIRING-*)
   /** C-EH-HIRING-LINE: under the view tabs, in every links-section state. */
@@ -238,8 +238,8 @@ export const hiringCopy = {
     checkGo: "Go to Check this job",
     /** C-EH-HIRING-WHY-FEEDS. */
     feeds:
-      "Hiring Alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you record permitted use. They miss some posts, and Eve hasn't vetted them.",
+      "Hiring alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you confirm you may use these feeds. They miss some posts, and Eve hasn't vetted them.",
     /** C-EH-HIRING-WHY-FEEDS-GO, to `#hiring-alert-feeds`. Same text as C-HP-POSTS-EMPTY-UNVERIFIED-ACTION; kept as its own key. */
-    feedsGo: "Go to Hiring Alert feeds",
+    feedsGo: "Go to Hiring alert feeds",
   },
 } as const

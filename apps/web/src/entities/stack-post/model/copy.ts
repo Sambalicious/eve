@@ -76,21 +76,21 @@ export const stackPostsCopy = {
     "Eve reads your Alert feeds only after you record that reading them is permitted. Then you can add feeds. Search links still work.",
   verifyMissingBodyHasFeeds: (n: number) =>
     n === 1
-      ? "Your 1 saved feed is kept, but Eve doesn't read it until you record that reading it is permitted. Search links still work."
-      : `Your ${n} saved feeds are kept, but Eve doesn't read them until you record that reading them is permitted. Search links still work.`,
+      ? "Your 1 saved feed is kept, but Eve doesn't read it until you confirm you may use these feeds. Search links still work."
+      : `Your ${n} saved feeds are kept, but Eve doesn't read them until you confirm you may use these feeds. Search links still work.`,
   verifyMissingAction: "Record permitted use",
   /** C-SP-VERIFY-RECORDED: the date only, never the basis (AC 1.6). */
-  verifyRecorded: (verifiedOn: string) => `Permitted use recorded ${formatWatDate(verifiedOn)}`,
+  verifyRecorded: (verifiedOn: string) => `Confirmed on ${formatWatDate(verifiedOn)}`,
   /** C-SP-VERIFY-UPDATE, C-SP-VERIFY-UPDATE-SR. */
   verifyUpdate: "Update",
-  verifyUpdateSr: "Update permitted use for your Alert feeds",
+  verifyUpdateSr: "Update your confirmation for Alert feeds",
   /** C-SP-VERIFY-DIALOG-TITLE, C-SP-VERIFY-DIALOG-HELP. */
-  verifyDialogTitle: "Permitted use for your Alert feeds",
+  verifyDialogTitle: "Confirm you may use these feeds",
   verifyDialogHelp:
-    "This record is yours and covers only your Stack posts Alert feeds. Eve reads them only after it's saved. Only you see the basis.",
+    "Eve reads these feeds for you. Confirm that you are allowed to use them. Only you see the basis.",
   /** C-SP-VERIFY-DATE-LABEL, C-SP-VERIFY-BASIS-LABEL (built strings, repeated: entities cannot import another entity), plus the built "(Required)" marker. */
   verifyDateLabel: "Verification date",
-  verifyBasisLabel: "Basis for permitted use",
+  verifyBasisLabel: "Basis for your confirmation",
   required: "(Required)",
   /** C-SP-VERIFY-BASIS-HELP. */
   verifyBasisHelp: "What you checked and where, for example the Google Alerts terms you reviewed.",
@@ -99,20 +99,20 @@ export const stackPostsCopy = {
   /** C-SP-VERIFY-DATE-ERR (built C-VAL-SRC-1), -DATE-FUTURE, -BASIS-ERR (built), -BASIS-LONG. */
   verifyDateErr: "Enter the verification date.",
   verifyDateFuture: "Enter today or an earlier date.",
-  verifyBasisErr: "Enter the basis for permitted use.",
+  verifyBasisErr: "Enter the basis for your confirmation.",
   verifyBasisLong: "Use 500 characters or fewer.",
   /** C-SP-VERIFY-BASIS-ERR-CHARS (copy deck r1). */
   verifyBasisErrChars: "The basis has hidden characters Eve can't save. Type it again or paste it as plain text.",
   /** C-SP-VERIFY-SUBMIT, C-SP-SAVING, C-SP-CANCEL. */
-  verifySubmit: "Save permitted use",
+  verifySubmit: "I confirm",
   saving: "Saving…",
   cancel: "Cancel",
   /** The dialog header's close control (sr-only, "Close"). */
   close: "Close",
   /** C-SP-VERIFY-SAVED. */
-  verifySaved: "Permitted use saved.",
+  verifySaved: "Confirmation saved.",
   /** C-SP-VERIFY-ERR-NET. */
-  verifyErrNet: "Couldn't save permitted use. Nothing changed. Try again.",
+  verifyErrNet: "Couldn't save your confirmation. Nothing changed. Try again.",
 
   // Alert feeds: list, form and removal
   /** C-SP-FEEDS-TITLE, C-SP-FEEDS-COUNT. */
@@ -121,11 +121,11 @@ export const stackPostsCopy = {
   /** C-SP-FEEDS-CHANGE-HELP. */
   feedsChangeHelp: "Saved URLs stay hidden. To change one, remove the feed and add the new URL.",
   /** C-SP-FEEDS-NONE. */
-  feedsNone: "None added yet. Create an alert from a query in Search links.",
+  feedsNone: "No alert feeds yet. Add a Google Alerts feed to see posts from your field.",
   /** C-SP-FEED-URL-LABEL, -PLACEHOLDER, -HELP. */
   feedUrlLabel: "Feed URL",
   feedUrlPlaceholder: "https://www.google.com/alerts/feeds/…",
-  feedUrlHelp: "The RSS link from your Google alert. The queries are in Search links.",
+  feedUrlHelp: "The feed link from your Google Alert. The search behind it is in Search links.",
   /** C-SP-FEED-LABEL-LABEL, C-SP-OPTIONAL, C-SP-FEED-LABEL-HELP. */
   feedLabelLabel: "Label",
   optional: "(optional)",
@@ -148,7 +148,7 @@ export const stackPostsCopy = {
   feedErrTooLarge: "Too large. The feed is over Eve's size limit. Nothing was saved.",
   feedErrTimeout: "Timed out. Google didn't answer in time. Nothing was saved. Try again.",
   /** C-SP-FEED-ERR-OTHER-LIST (EPIC-0007 copy-deck r1, SA-3): `url/in_other_list` from the Stack posts endpoint. */
-  feedErrOtherList: "This feed is already a Hiring Alert feed. Remove it from the Hiring view to add it here.",
+  feedErrOtherList: "This feed is already a hiring alert feed. Remove it there to add it here.",
   /** C-SP-FEED-ERR-NET. */
   feedErrNet: "Couldn't add the Alert feed. Nothing was saved. Try again.",
   /** C-SP-FEED-ERR-BUSY (copy-deck r2): registration 503 `service_unavailable`. */
@@ -202,7 +202,7 @@ export const stackPostsCopy = {
   pageStatus: (page: number, pages: number) => `Page ${page} of ${pages}`,
   pageNavSr: "Posts pages",
   /** C-SP-POSTS-UNVERIFIED-NOTE: above the rows while there is no record and at least 1 post (EPIC-0008). */
-  postsUnverifiedNote: "No new posts until you record permitted use. These posts stay until they age out.",
+  postsUnverifiedNote: "No new posts until you confirm you may use these feeds. These posts stay until they age out.",
   /** C-SP-POSTS-EMPTY-*. */
   postsEmptyUnverifiedTitle: "Posts start after you record permitted use",
   postsEmptyUnverifiedBody: "Eve reads no Alert feed until then. Search links still work.",

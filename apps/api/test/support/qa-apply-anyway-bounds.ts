@@ -26,7 +26,7 @@ export const AA_COPY = {
   notEligible: "This Job Posting is still being checked or couldn't be checked, so it can't become an Application yet.", // application_not_eligible
   emailOverrideFact: (reason: string) => `Override: you chose to apply despite ${reason}`, // C-AA-32
   summaryMarker: " [Override]", // C-AA-34 (leading space is part of the marker)
-  summaryOverrideDropped: "posting no longer matches your override", // C-AA-35
+  summaryOverrideDropped: "the posting changed after you chose to prepare it anyway", // C-AA-35
   postingClosed: "posting closed", // C-SKIP-7 short form
 } as const
 

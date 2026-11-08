@@ -220,10 +220,10 @@ describe("the rendered email (daily-summary.feature)", () => {
     expect(text).toContain("Failing Alert feeds")
     expect(text).toContain("React posts (…654321): Redirected (not followed)")
     // C-SP-EMAIL-SUMMARY-COUNT: appended to the existing "{k} skipped, {f} failed, {u} uncertain." count list (the preheader).
-    expect(decodedRaw(raw)).toContain("0 skipped, 0 failed, 0 uncertain, 2 new Stack posts.")
+    expect(decodedRaw(raw)).toContain("0 not a match, 0 failed, 0 uncertain, 2 new Stack posts.")
     // daily-summary.feature r3 (D-E5-14, AC 8.5): C-SP-EMAIL-TEXT-SUMMARY is the last line of the sent text/plain part.
     const textLines = text.replace(/\s+$/, "").split(/\r?\n/)
-    expect(textLines.at(-1)).toBe("0 skipped, 0 failed, 0 uncertain, 2 new Stack posts.")
+    expect(textLines.at(-1)).toBe("0 not a match, 0 failed, 0 uncertain, 2 new Stack posts.")
     expect(textLines.at(-2)).toBe("")
     expect(textLines.at(-3)).toMatch(/^Open your dashboard: /)
     expect(text.indexOf("Stack posts")).toBeLessThan(text.indexOf("Failing Alert feeds"))

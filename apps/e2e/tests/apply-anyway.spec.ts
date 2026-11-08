@@ -32,8 +32,9 @@ const COPY = {
   dialogLead: "You're overriding this reason:", // C-AA-4
   // Dialog quote = the posting's full reason line (copy deck mapping table). seedDecidedPosting stores no Match,
   // so the weak core Match row is the "Match null" form, C-SKIP-4; "weak core Match" is only the short form.
-  weakReason: "Skipped: core Match isn't strong enough.",
-  industryReason: "Excluded: violated industry rule.",
+  // EPIC-0011 R4 reworded the reason lines (no "Skipped:" / "Excluded:" prefix; copy deck status.reason.notMatch.*).
+  weakReason: "Your profile doesn't back enough of the core responsibilities.",
+  industryReason: "This job doesn't fit your industry rule.",
   autoSend: /^Eve may send this Application automatically\./, // C-AA-5
   scope: "This covers only the reason above. If the posting's decision changes, Eve won't send it automatically.", // C-AA-6
   confirm: "Prepare anyway", // C-AA-7
@@ -43,7 +44,7 @@ const COPY = {
   removeTitle: "Remove from the automatic queue?", // C-AA-25
   removeBody: "Eve won't send this Application automatically. Its documents, answers and any override are kept. You can't queue it again in Eve, but you can still apply on the employer's site.", // C-AA-26
   removed: "Removed from the queue. Nothing was sent, and its documents are kept.", // C-AA-29
-  preparedForYou: "Prepared for you", // C-DOC-5
+  preparedForYou: "Draft", // C-DOC-5
 } as const
 
 const ROLE = "Senior Frontend Engineer"
@@ -103,7 +104,7 @@ test.describe("apply anyway (AA-1, AA-2, AA-4, AA-5)", () => {
       expect(rows[0]).toMatchObject({ override_status: decision.status, override_skip_reason: decision.skipReason, override_violated_rules: [...decision.violatedRules] })
       expect(rows[0]!.override_created_at).not.toBeNull()
 
-      // The posting itself is unchanged (AA-1.5): still in the Skipped tab, not ranked.
+      // The posting itself is unchanged (AA-1.5): still in the Not a match tab, not a good match.
       await openPosting(page, posting.id, posting.title)
       await expect(page.getByRole("button", { name: COPY.anywayName(ROLE, posting.company), exact: true })).toBeVisible()
     })

@@ -64,7 +64,7 @@ describe("Posting age label (posting-age.feature AC-6.3)", () => {
 
 describe("Hidden-count line (hidden-postings-board.feature AC-3.5)", () => {
   it("names the total and each non-zero reason, links to Job criteria, and lists no hidden title", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked", {
+    const { user, currentPath } = openDiscovery("/postings?tab=good", {
       postings: [rankedPosting({ title: "Visible Lead", company: "Globex" })],
       extraHiddenCounts: { offTarget: 1247, belowSeniorityFloor: 12, olderThan60Days: 34 },
     })
@@ -91,12 +91,12 @@ describe("Hidden-count line (hidden-postings-board.feature AC-3.5)", () => {
   })
 
   it("uses the singular for one hidden posting", async () => {
-    openDiscovery("/postings?tab=ranked", { postings: [rankedPosting(), hidden("off_target")] })
+    openDiscovery("/postings?tab=good", { postings: [rankedPosting(), hidden("off_target")] })
     expect(await screen.findByText("1 posting hidden: 1 off-target role.", { exact: false })).toBeVisible()
   })
 
   it("is absent when nothing is hidden", async () => {
-    openDiscovery("/postings?tab=ranked", { postings: [rankedPosting()] })
+    openDiscovery("/postings?tab=good", { postings: [rankedPosting()] })
     await table()
     expect(screen.queryByText(/postings? hidden/)).not.toBeInTheDocument()
   })
@@ -112,13 +112,13 @@ describe("Hidden-count line (hidden-postings-board.feature AC-3.5)", () => {
   })
 
   it("sits above the Ranked tab's existing empty state, with its link, when other tabs have visible postings", async () => {
-    openDiscovery("/postings?tab=ranked", {
+    openDiscovery("/postings?tab=good", {
       postings: [
         rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" }),
         ...Array.from({ length: 5 }, () => hidden("off_target")),
       ],
     })
-    expect(await screen.findByText("Nothing eligible right now")).toBeVisible()
+    expect(await screen.findByText("No good matches yet")).toBeVisible()
     const line = screen.getByText("5 postings hidden: 5 off-target roles.", { exact: false }).closest("p")!
     expect(within(line).getByRole("link", { name: "Change job criteria" })).toBeVisible()
     expect(screen.queryByText("Every posting Eve found is hidden")).not.toBeInTheDocument()
@@ -127,11 +127,11 @@ describe("Hidden-count line (hidden-postings-board.feature AC-3.5)", () => {
 
 describe("All-hidden empty state (AC-3.6, AC-8.4)", () => {
   it("every posting undated: the bodyUndated variant, one link to Job criteria, the line without its link", async () => {
-    openDiscovery("/postings?tab=ranked", { postings: [hidden("undated"), hidden("undated")], extraHiddenCounts: { undated: 2220 } })
+    openDiscovery("/postings?tab=good", { postings: [hidden("undated"), hidden("undated")], extraHiddenCounts: { undated: 2220 } })
     expect(await screen.findByRole("heading", { level: 2, name: "Every posting Eve found is hidden" })).toBeVisible()
-    expect(screen.getByText("Posted dates fill in the next time Eve reads each Job Source. Your job criteria decide the rest.")).toBeVisible()
+    expect(screen.getByText("Posted dates fill in the next time Eve reads each job board. Your job criteria decide the rest.")).toBeVisible()
     expect(screen.getByText("2,222 postings hidden: 2,222 with no posted date.")).toBeVisible()
-    expect(screen.queryByText("No Job Postings yet")).not.toBeInTheDocument()
+    expect(screen.queryByText("No jobs yet")).not.toBeInTheDocument()
     expect(settingsLinks()).toHaveLength(1)
     expect(settingsLinks()[0]).toHaveAttribute("href", "/settings#job-criteria")
   })
@@ -146,13 +146,13 @@ describe("All-hidden empty state (AC-3.6, AC-8.4)", () => {
   })
 
   it("on Skipped by rules too", async () => {
-    openDiscovery("/postings?tab=skipped", { postings: Array.from({ length: 3 }, () => hidden("older_than_60_days")) })
+    openDiscovery("/postings?tab=not_a_match", { postings: Array.from({ length: 3 }, () => hidden("older_than_60_days")) })
     expect(await screen.findByRole("heading", { level: 2, name: "Every posting Eve found is hidden" })).toBeVisible()
   })
 
   it("no postings at all keeps the first-run state and no hidden line", async () => {
-    openDiscovery("/postings?tab=ranked")
-    expect(await screen.findByText("No Job Postings yet")).toBeVisible()
+    openDiscovery("/postings?tab=good")
+    expect(await screen.findByText("No jobs yet")).toBeVisible()
     expect(screen.queryByText(/postings? hidden/)).not.toBeInTheDocument()
   })
 })
@@ -166,16 +166,16 @@ describe("Not checked yet and failure lines (AC-4.3, AC-7.7)", () => {
       ],
     })
     const [, notChecked, failed] = within(await table()).getAllByRole("row")
-    const badge = within(notChecked).getByText("Not checked yet")
-    expect(badge.querySelector("svg")).toHaveClass("lucide-circle-dot-dashed")
-    expect(within(notChecked).getByText("Not checked while it was hidden. Use Check again on Job Postings.")).toBeVisible()
-    expect(within(failed).getByText("Not checked")).toBeVisible()
-    expect(within(failed).getByText("Not checked: Anthropic didn't answer. Use Check again on Job Postings to retry.")).toBeVisible()
+    const badge = within(notChecked).getByText("Couldn't check")
+    expect(badge.querySelector("svg")).toHaveClass("lucide-triangle-alert")
+    expect(within(notChecked).getByText("Not checked while it was hidden. Use Check again on Jobs.")).toBeVisible()
+    expect(within(failed).getByText("Couldn't check")).toBeVisible()
+    expect(within(failed).getByText("Not checked: Anthropic didn't answer. Use Check again on Jobs to retry.")).toBeVisible()
   })
 
   it.each([
-    ["invalid_output", "Not checked: the AI answer couldn't be used. Use Check again on Job Postings to retry."],
-    ["timed_out", "Not checked: the check took too long. Use Check again on Job Postings to retry."],
+    ["invalid_output", "Not checked: the AI answer couldn't be used. Use Check again on Jobs to retry."],
+    ["timed_out", "Not checked: the check took too long. Use Check again on Jobs to retry."],
     ["not_configured", "Not checked: the Anthropic API key isn't set on the server. Set it there, then use Check again."],
     ["no_career_profile", "Not checked: the Career Profile isn't approved. Approve it, then use Check again."],
   ] as const)("a %s row reads its deck line and never says 'Paste the link again later'", async (kind, line) => {
@@ -192,14 +192,14 @@ describe("Not checked yet and failure lines (AC-4.3, AC-7.7)", () => {
 
 describe("Waiting notice variant (waitingReason, AC-7.4)", () => {
   it("cost_pause reads the Operator text", async () => {
-    openDiscovery("/postings?tab=ranked", { waitingToBeCheckedCount: 1, postings: [rankedPosting()] })
+    openDiscovery("/postings?tab=good", { waitingToBeCheckedCount: 1, postings: [rankedPosting()] })
     expect(
       await screen.findByText("1 posting is waiting to be checked. Eve checks it when the cost pause ends, then ranks it with the rest.", { exact: false })
     ).toBeVisible()
   })
 
   it("checks_not_enabled reads the invitee text with no cost-pause wording", async () => {
-    openDiscovery("/postings?tab=ranked", { waitingToBeCheckedCount: 3, waitingReason: "checks_not_enabled", postings: [rankedPosting()] })
+    openDiscovery("/postings?tab=good", { waitingToBeCheckedCount: 3, waitingReason: "checks_not_enabled", postings: [rankedPosting()] })
     const text = await screen.findByText(
       "3 postings are waiting to be checked. They aren't checked until the person who runs your Eve turns on checks for you.",
       { exact: false }
@@ -213,7 +213,7 @@ describe("Waiting notice variant (waitingReason, AC-7.4)", () => {
   })
 
   it("no notice when nothing waits", async () => {
-    openDiscovery("/postings?tab=ranked", { postings: [rankedPosting()] })
+    openDiscovery("/postings?tab=good", { postings: [rankedPosting()] })
     await table()
     expect(screen.queryByText(/waiting to be checked\./)).not.toBeInTheDocument()
   })
@@ -243,7 +243,7 @@ describe("Posting filter panel lists only target families (AC-3.7, P7)", () => {
 
 describe("Row with a not_checked posting appears only on All (AC-4.3)", () => {
   it("is not on Ranked", async () => {
-    openDiscovery("/postings?tab=ranked", {
+    openDiscovery("/postings?tab=good", {
       postings: [rankedPosting({ title: "Visible", company: "A" }), rankedPosting({ title: "Solutions Architect", company: "Globex", status: "not_checked", rank: null })],
     })
     await table()

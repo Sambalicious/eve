@@ -31,7 +31,7 @@ describe("Posts list (posts-list.feature)", () => {
     })
     const posts = await loadedPosts()
     expect(postTitles(posts)).toEqual(["Undated post", "Later", "RSC deep dive", "TypeScript at scale", "Hooks in practice"])
-    expect(within(posts).getByText("LinkedIn posts and articles from your Alert feeds, newest first.")).toBeVisible()
+    expect(within(posts).getByText("Posts by people who work with the tools you use. They are not job listings.")).toBeVisible()
   })
 
   it("@ac-7.2 a row shows title link, kind, snippet, WAT date, matched technologies and source", async () => {
@@ -181,8 +181,8 @@ describe("Posts list (posts-list.feature)", () => {
     const posts = await loadedPosts()
     await user.click(within(posts).getByRole("link", { name: "Next" }))
     await waitFor(() => expect(postTitles(posts)).toEqual(["Post 0001"]))
-    expect(currentPath()).toBe("/stack-posts?page=2")
-    await waitFor(() => expect(within(posts).getByRole("heading", { name: "Posts" })).toHaveFocus())
+    expect(currentPath()).toBe("/find-jobs?spage=2")
+    await waitFor(() => expect(within(posts).getByRole("heading", { name: "Posts from your field" })).toHaveFocus())
     const nav = within(posts).getByRole("navigation")
     expect(within(nav).getByText("Page 2 of 2")).toBeVisible()
     expect(within(nav).getByRole("link", { name: "Next" })).toHaveAttribute("aria-disabled", "true")
@@ -191,11 +191,11 @@ describe("Posts list (posts-list.feature)", () => {
     await user.click(within(nav).getByRole("link", { name: "Previous" }))
     await waitFor(() => expect(within(posts).getAllByRole("listitem")).toHaveLength(50))
     expect(postTitles(posts)[0]).toBe("Post 0051")
-    expect(currentPath()).toBe("/stack-posts?page=1")
+    expect(currentPath()).toBe("/find-jobs")
   })
 
   it("DR-E5-01 enabled and disabled page controls both keep the outline button border", async () => {
-    openStackPosts({ path: "/stack-posts?page=2", stack: { verification: verifiedOn20Oct, posts: many(101) } })
+    openStackPosts({ path: "/find-jobs?spage=2", stack: { verification: verifiedOn20Oct, posts: many(101) } })
     const nav = within(await loadedPosts()).getByRole("navigation", { name: "Posts pages" })
     await within(nav).findByText("Page 2 of 3")
     for (const name of ["Previous", "Next"]) {
@@ -216,7 +216,7 @@ describe("Posts list (posts-list.feature)", () => {
   })
 
   it("@ac-7.1 new posts stored while page 2 is open appear only after reload (posts-list.feature)", async () => {
-    const view = openStackPosts({ path: "/stack-posts?page=2", stack: { verification: verifiedOn20Oct, posts: many(60) } })
+    const view = openStackPosts({ path: "/find-jobs?spage=2", stack: { verification: verifiedOn20Oct, posts: many(60) } })
     const posts = await loadedPosts()
     await waitFor(() => expect(postTitles(posts)).toHaveLength(10))
     const before = postTitles(posts)
@@ -235,7 +235,7 @@ describe("Posts list (posts-list.feature)", () => {
     expect(view.stack.requestsTo("GET", `${STACK_POSTS_PATH}?page=2`)).toHaveLength(reads)
 
     view.unmount()
-    renderApp("/stack-posts?page=2")
+    renderApp("/find-jobs?spage=2")
     const reloaded = await loadedPosts()
     await waitFor(() => expect(postTitles(reloaded)).toHaveLength(13))
     expect(postTitles(reloaded)[0]).toBe("Post 0013")
@@ -243,7 +243,7 @@ describe("Posts list (posts-list.feature)", () => {
   }, 15000)
 
   it("@ac-7.1 the last of 2,000 posts is reachable on page 40", async () => {
-    openStackPosts({ path: "/stack-posts?page=40", stack: { verification: verifiedOn20Oct, posts: many(2000) } })
+    openStackPosts({ path: "/find-jobs?spage=40", stack: { verification: verifiedOn20Oct, posts: many(2000) } })
     const posts = await loadedPosts()
     expect(within(posts).getAllByRole("listitem")).toHaveLength(50)
     expect(within(posts).getByText("Page 40 of 40")).toBeVisible()
@@ -252,11 +252,11 @@ describe("Posts list (posts-list.feature)", () => {
   })
 
   it.each([
-    ["/stack-posts?page=abc", "/stack-posts"],
-    ["/stack-posts?page=-1", "/stack-posts"],
-    ["/stack-posts?page=0", "/stack-posts"],
-    ["/stack-posts?page=01", "/stack-posts"],
-    ["/stack-posts?page=999", "/stack-posts?page=2"],
+    ["/find-jobs?spage=abc", "/find-jobs"],
+    ["/find-jobs?spage=-1", "/find-jobs"],
+    ["/find-jobs?spage=0", "/find-jobs"],
+    ["/find-jobs?spage=01", "/find-jobs"],
+    ["/find-jobs?spage=999", "/find-jobs?spage=2"],
   ])("a stale or invalid %s is normalised to %s before or after the totals arrive", async (path, expected) => {
     const { currentPath, stack } = openStackPosts({ path, stack: { verification: verifiedOn20Oct, posts: many(60) } })
     const posts = await loadedPosts()
@@ -268,11 +268,11 @@ describe("Posts list (posts-list.feature)", () => {
     }
   })
 
-  it("@ac-7.3 verified, no feeds, no posts: exactly one empty state, No Alert feeds yet", async () => {
+  it("@ac-7.3 confirmed, no feeds, no posts: exactly one empty state, find.stack.empty with Set up alerts", async () => {
     openStackPosts({ stack: { verification: verifiedOn20Oct } })
     const posts = await loadedPosts()
-    expect(within(posts).getByText("No Alert feeds yet")).toBeVisible()
-    expect(within(posts).getByText("Create an alert from a query in Search links, then add its feed URL under Alert feeds.")).toBeVisible()
+    expect(within(posts).getByText("Posts from your field appear here once you set up job alerts.")).toBeVisible()
+    expect(within(posts).getByRole("link", { name: "Set up alerts" })).toBeVisible()
     expect(within(posts).queryByText("Posts start after verification")).not.toBeInTheDocument()
     expect(within(posts).queryByText("No posts yet")).not.toBeInTheDocument()
     expect(within(posts).getAllByRole("heading", { level: 3 })).toHaveLength(1)
@@ -309,6 +309,6 @@ describe("Posts list (posts-list.feature)", () => {
       "https://www.linkedin.com/posts/ada-obi_react-activity-1-abcd",
     ])
     expect(within(row).queryByRole("button")).not.toBeInTheDocument()
-    expect(screen.getByRole("heading", { level: 1, name: "Stack posts" })).toBeVisible()
+    expect(screen.getByRole("heading", { level: 1, name: "Find jobs" })).toBeVisible()
   })
 })

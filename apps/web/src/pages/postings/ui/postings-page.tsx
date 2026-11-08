@@ -2,6 +2,7 @@ import { useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { BriefcaseBusiness, CircleAlert, Clock, EyeOff, ListChecks, SearchX } from "lucide-react"
 import { Link } from "react-router-dom"
+import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { cn } from "cn"
 
 import { AppShell } from "@/components/app-shell"
@@ -14,11 +15,10 @@ import {
   relevanceCopy,
   waitingNoticeText,
   type HiddenCounts,
-  type PostingsTab,
   type WaitingReason,
 } from "@/entities/job-posting"
 import { CheckAgainPanel, useCheckAgain } from "@/features/check-again"
-import { FilterBar, POSTINGS_TABS, postingsSearch } from "@/features/filter-postings"
+import { FilterBar, POSTINGS_TABS, postingsSearch, type PostingsWebTab } from "@/features/filter-postings"
 import { hasExcludedFamily, preferencesQueryOptions } from "@/entities/job-preferences"
 import { AddJobLink } from "@/features/paste-job-link"
 import { useOverflowEnd } from "@/shared/lib/use-overflow-end"
@@ -34,27 +34,33 @@ import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 import { usePostingsView } from "../model/use-postings-view"
 
 /**
- * Job Postings (`/postings`): Add a job link, the Ranked / Skipped by rules /
- * Excluded families / All tabs (EPIC-0002 B1), the filter bar, the count line and the paged list with
+ * Job Postings (`/postings`): Add a job link, the Good matches / Not a match /
+ * All tabs (EPIC-0002 B1, AC-4.5), the filter bar, the count line and the paged list with
  * Load more. Tab and filter live in the URL; loaded pages don't.
  */
 export function PostingsPage() {
   useDocumentTitle(jobPostingCopy.pageTitle)
   const listRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const excludedListRef = useRef<HTMLDivElement>(null)
   const view = usePostingsView({ listRef, searchRef })
   const { tab, page } = view
+  // Not a match stacks two existing list queries: `skipped`, then `excluded_family` (AC-4.5, no API change).
+  const isNotMatch = view.webTab === "not_a_match"
+  const excluded = usePostingsView({ listRef: excludedListRef, searchRef, apiTab: "excluded_family", enabled: isNotMatch })
+  const excludedShown = isNotMatch && excluded.rows.length > 0
+  useScrollToHash(excludedShown)
   const { content } = view
   const isFilterEmpty = content === "filterEmpty"
   const checkAgain = useCheckAgain({ onAnnounce: view.announce })
   const tabListRef = useRef<HTMLDivElement>(null)
   useOverflowEnd(tabListRef)
-  // F18a steps 6 and 7: the Excluded families empty state and the All hint read the saved tiers, not the postings page.
+  // F18a steps 6 and 7: the excluded-families empty state and the All hint read the saved tiers, not the postings page.
   const preferences = useQuery(preferencesQueryOptions())
   const anyExcluded = preferences.data ? hasExcludedFamily(preferences.data.values) : false
 
   return (
-    <AppShell title={jobPostingCopy.pageTitle}>
+    <AppShell title={jobPostingCopy.pageTitle} description={jobPostingCopy.pageDescription}>
       <div className="flex w-full max-w-[1120px] flex-col gap-4 px-4 lg:px-6">
         <AddJobLink className="mb-6" />
         {/* recheckableCount ignores tab, filter and cursor: the same panel on every tab (P13). */}
@@ -71,7 +77,7 @@ export function PostingsPage() {
             activeTab={() => tabListRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null}
           />
         )}
-        <Tabs value={tab} onValueChange={(next) => view.setTab(String(next) as PostingsTab)}>
+        <Tabs value={view.webTab} onValueChange={(next) => view.setTab(String(next) as PostingsWebTab)}>
           <TabsList
             ref={tabListRef}
             variant="line"
@@ -92,7 +98,7 @@ export function PostingsPage() {
           showClear={!isFilterEmpty}
           searchRef={searchRef}
         />
-        <section aria-label={jobPostingCopy.tabs[tab]} aria-busy={view.isFetching}>
+        <section aria-label={jobPostingCopy.tabs[view.webTab]} aria-busy={view.isFetching}>
           {view.isError ? (
             <LoadErrorAlert
               onRetry={view.retry}
@@ -110,8 +116,9 @@ export function PostingsPage() {
                     <p>{view.countLine}</p>
                     {tab === "ranked" && view.isFiltered && <p>{postingsCopy.rankHint.filtered}</p>}
                     <HiddenCountsLine counts={page.hiddenCounts} withLink />
-                    {tab === "all" && anyExcluded && <AllExcludedHint search={postingsSearch({ tab: "excluded_family", filter: view.filter })} />}
+                    {tab === "all" && anyExcluded && <AllExcludedHint search={postingsSearch({ tab: "not_a_match", filter: view.filter })} />}
                   </div>
+                  {excludedShown && <h2 className="text-sm font-semibold">{jobPostingCopy.notMatchSections.rules}</h2>}
                   <div
                     ref={listRef}
                     className={cn(
@@ -138,7 +145,8 @@ export function PostingsPage() {
                     withLink={content !== "allHidden"}
                     className="text-[0.8125rem] leading-[1.45] text-muted-foreground tabular-nums"
                   />
-                  {content === "filterEmpty" ? (
+                  {/* Not a match: when the excluded-family section below holds rows, this list's own empty state would contradict it. */}
+                  {excludedShown ? null : content === "filterEmpty" ? (
                     <FilterEmpty onClear={view.clearFilters} />
                   ) : content === "allHidden" ? (
                     <AllHiddenEmpty undated={page.hiddenCounts.undated > 0} />
@@ -161,6 +169,17 @@ export function PostingsPage() {
             </div>
           )}
         </section>
+        {excludedShown && (
+          <section id="excluded-families" aria-labelledby="excluded-families-heading" className="flex scroll-mt-20 flex-col gap-3">
+            <h2 id="excluded-families-heading" className="text-sm font-semibold">
+              {jobPostingCopy.notMatchSections.families}
+            </h2>
+            <div ref={excludedListRef} className="flex flex-col gap-4">
+              <PostingList postings={excluded.rows} showRank={false} />
+              {excluded.loadMore.isShown && <LoadMore {...excluded.loadMore} />}
+            </div>
+          </section>
+        )}
         <p role="status" className="sr-only">
           {view.status}
         </p>
@@ -358,7 +377,7 @@ function EmptyState({ first }: { first: boolean }) {
       icon={<BriefcaseBusiness />}
       title={copy.title}
       description={copy.text}
-      action={first && <ButtonLink to="/sources">{postingsCopy.firstRun.action}</ButtonLink>}
+      action={first && <ButtonLink to="/find-jobs">{postingsCopy.firstRun.action}</ButtonLink>}
     />
   )
 }

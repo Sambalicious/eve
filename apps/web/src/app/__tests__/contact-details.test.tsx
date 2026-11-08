@@ -42,7 +42,7 @@ describe("Settings: contact details (C-SET-3 to C-SET-6)", () => {
 
     const region = await card()
     expect(
-      within(region).getByText("These head every resume and cover letter. They're added after writing and are never sent to Anthropic.")
+      within(region).getByText("These appear at the top of every resume and cover letter. Eve adds them after writing, so they're never sent to Anthropic.")
     ).toBeVisible()
     expect(within(region).getByLabelText("Full name (Required)")).toHaveValue("Ada Okafor")
     const lines = within(region).getByRole("group", { name: "Contact lines" })

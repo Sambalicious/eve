@@ -28,7 +28,7 @@ const HELP_SOLO =
   "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. No link? Add the job description. Eve checks that job with your usual rules."
 const HOWTO = 'Create an alert with this query and set "Deliver to" to "RSS feed".'
 const HOWTO_FEEDS =
-  'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring Alert feeds.'
+  'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring alert feeds.'
 const COPY_ERR = "Couldn't copy. The query is selected, so press Ctrl+C or Cmd+C."
 
 const HIRING = '("we\'re hiring" OR "we are hiring" OR "now hiring" OR "join our team")'
@@ -128,7 +128,7 @@ describe("Hiring search links: PRD example and link shape (HSL, AC 3.2 to 3.6)",
     expect(window.getSelection()?.toString()).toBe(`site:linkedin.com/posts ${HIRING} ${FRONTEND} ("React")`)
   })
 
-  it("HSL:78 @phase3 the disclosure links to Google Alerts with C-HP-ALERTQ-HOWTO-FEEDS; its link moves to Hiring Alert feeds", async () => {
+  it("HSL:78 @phase3 the disclosure links to Google Alerts with C-HP-ALERTQ-HOWTO-FEEDS; its link moves to Hiring alert feeds", async () => {
     const { user } = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
     const [row] = await groupRows()
     await queryOf(row, user)
@@ -137,8 +137,8 @@ describe("Hiring search links: PRD example and link shape (HSL, AC 3.2 to 3.6)",
     const howTo = within(row).getByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith(`${HOWTO_FEEDS} `))
     expect(howTo).toBeVisible()
     expect(screen.queryByText(HOWTO, { exact: false })).not.toBeInTheDocument()
-    await user.click(within(row).getByRole("link", { name: "Hiring Alert feeds" }))
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Hiring Alert feeds" })).toHaveFocus())
+    await user.click(within(row).getByRole("link", { name: "Hiring alert feeds" }))
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Hiring alert feeds" })).toHaveFocus())
   })
 
   it("HV:228 every LinkedIn, Google and Google Alerts link opens in a new tab with rel noopener noreferrer", async () => {
@@ -227,17 +227,16 @@ describe("Role family choice (HSL AC 2.2)", () => {
 
   it("HSL:178 / HSL:195 choosing a family replaces the URL (no new history entry), rebuilds every group, announces it and sends no request", async () => {
     const { user, currentPath, app } = openHiring({
-      path: "/stack-posts",
+      path: "/find-jobs?view=hiring",
       criteria: { targetRoleFamilies: ["senior_frontend", "fullstack", "backend"], frameworks: ["A", "B", "C", "D", "E"] },
     })
-    await user.click(await screen.findByRole("tab", { name: "Hiring" }))
     await groupRows()
     const sent: string[] = []
     server.events.on("request:start", ({ request }) => void sent.push(request.url))
 
     await user.selectOptions(familySelect(), "fullstack")
     await user.selectOptions(familySelect(), "backend")
-    expect(currentPath()).toBe("/stack-posts?view=hiring&family=backend")
+    expect(currentPath()).toBe("/find-jobs?view=hiring&family=backend")
     const rows = await groupRows()
     expect(rows).toHaveLength(2)
     for (const row of rows) expect(decoded(linksOf(row).linkedin, "keywords")).toContain(` AND ${BACKEND} AND `)
@@ -246,9 +245,8 @@ describe("Role family choice (HSL AC 2.2)", () => {
     server.events.removeAllListeners("request:start")
     expect(sent).toEqual([])
 
-    // Replace, not push: Back leaves the Hiring view for the page it came from.
-    await app.router.navigate(-1)
-    await waitFor(() => expect(currentPath()).toBe("/stack-posts"))
+    // Replace, not push: the family choice adds no history entry.
+    expect(app.router.state.historyAction).toBe("REPLACE")
   })
 
   it("HSL:187 opening the URL with a valid family shows that family", async () => {
@@ -261,18 +259,13 @@ describe("Role family choice (HSL AC 2.2)", () => {
     expect(decoded(linksOf(row).linkedin, "keywords")).toContain(FULLSTACK)
   })
 
-  it("HSL:203 the choice is not saved: switching views drops it, and nothing is written", async () => {
-    const { user, currentPath, career, stack } = openHiring({
-      path: "/stack-posts?view=hiring&family=backend",
+  it("HSL:203 the choice is not saved: nothing is written, and the URL is the only place it lives", async () => {
+    const { career, stack } = openHiring({
+      path: "/find-jobs?view=hiring&family=backend",
       criteria: { targetRoleFamilies: ["senior_frontend", "backend"], frameworks: ["React"] },
     })
     await groupRows()
     expect(familySelect()).toHaveValue("backend")
-    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
-    await user.click(screen.getByRole("tab", { name: "Hiring" }))
-    expect(currentPath()).toBe("/stack-posts?view=hiring")
-    await groupRows()
-    expect(familySelect()).toHaveValue("senior_frontend")
     expect([...career.requests, ...stack.requests].filter((r) => r.method !== "GET")).toEqual([])
     expect(Object.values(localStorage).join(" ")).not.toContain("backend")
   })
@@ -360,13 +353,12 @@ describe("Technology groups and clauses (HSL AC 2.3 to 3.3)", () => {
   it("HSL:269 Hiring groups hold 4 terms while the Stack posts view keeps 8", async () => {
     const frameworks = Array.from({ length: 20 }, (_, i) => `F${i + 1}`)
     const technologies = Array.from({ length: 5 }, (_, i) => `T${i + 1}`)
-    const { user } = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks, technologies } })
+    openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks, technologies } })
     const rows = await groupRows()
     expect(rows).toHaveLength(7)
     expect(within(rows[6]).getByText("T5")).toBeVisible()
     expect(within(rows[0]).getByText("Group 1 of 7")).toBeVisible()
 
-    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
     const stackLinks = await screen.findByRole("region", { name: "Search links" })
     await within(stackLinks).findAllByRole("link", { name: /^LinkedIn posts for/ })
     expect(within(stackLinks).getAllByRole("listitem")).toHaveLength(4)

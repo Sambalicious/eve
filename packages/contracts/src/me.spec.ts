@@ -25,7 +25,7 @@ describe("v1.21.0 GET /v1/me", () => {
   })
 
   it("accepts the A2 body and refuses unknown keys", () => {
-    const body = { candidateId: KOFI, email: "kofi@example.test", isOperator: false, capabilities: { submission: "not_yet", notifications: "not_yet", spend: "not_yet" } }
+    const body = { candidateId: KOFI, email: "kofi@example.test", isOperator: false, capabilities: { submission: "not_yet", notifications: "not_yet", spend: "not_yet" }, advancedEnabled: false, advancedLocked: false, simplerNoteDue: false, improveListDismissed: false }
     expect(meResponseSchema.parse(body)).toEqual(body)
     expect(meResponseSchema.safeParse({ ...body, extra: 1 }).success).toBe(false)
     expect(meResponseSchema.safeParse({ ...body, capabilities: { ...body.capabilities, spend: "soon" } }).success).toBe(false)
@@ -35,8 +35,8 @@ describe("v1.21.0 GET /v1/me", () => {
 describe("v1.21.0 feature_not_yet_available", () => {
   it("follows v1.18.0's posting_hidden in the code list", () => {
     const codes = apiErrorCodeSchema.options
-    // v1.24.0 (apply anyway bounds) appends five override codes after it, v1.25.0 (EPIC-0002 B1) two more, and v1.27.0 (EPIC-0010) nine.
-    expect(codes.slice(-18)).toEqual(["posting_hidden", "feature_not_yet_available", "override_not_allowed", "override_acknowledgement_missing", "override_decision_changed", "override_application_state", "sample_not_allowed", "preferences_stale", "timezone_change_rate_limited", "job_description_too_short", "job_description_too_long", "job_title_required", "job_title_too_long", "company_required", "company_too_long", "employer_page_unreadable", "posting_still_checking", "manual_application_only"])
+    // v1.24.0 (apply anyway bounds) appends five override codes after it, v1.25.0 (EPIC-0002 B1) two more, v1.27.0 (EPIC-0010) nine, and v1.28.0 (EPIC-0011) one.
+    expect(codes.slice(-19)).toEqual(["posting_hidden", "feature_not_yet_available", "override_not_allowed", "override_acknowledgement_missing", "override_decision_changed", "override_application_state", "sample_not_allowed", "preferences_stale", "timezone_change_rate_limited", "job_description_too_short", "job_description_too_long", "job_title_required", "job_title_too_long", "company_required", "company_too_long", "employer_page_unreadable", "posting_still_checking", "manual_application_only", "advanced_locked"])
   })
 
   it("the envelope carries feature only as a converted feature", () => {

@@ -15,6 +15,7 @@ import { EligibilityPanel, MatchPanel } from "@/components/posting-evidence"
 import {
   applicationCopy,
   applicationName,
+  boardUiCopy,
   applicationQueryOptions,
   ApplicationStatusBadge,
   dropLine,
@@ -43,6 +44,7 @@ import {
   PastedWarningPanel,
   UnverifiedLabels,
 } from "@/entities/job-posting"
+import { isAdvancedOn, useViewer } from "@/entities/viewer"
 import { finalStatusLabel, recordCopy, requisitionRecordsQueryOptions } from "@/entities/requisition-record"
 import { expiryNote, fillCopy, retentionCopy } from "@/entities/retention"
 import { ClearRecordButton } from "@/features/clear-requisition-record"
@@ -80,8 +82,7 @@ import { ApplicationDetailSkeleton } from "@/components/page-skeletons"
  * "Record Outcome" and "Edit", the overflow menu with "Delete detailed
  * records" (C-CONFIRM-11), and the minimal record view once they are deleted.
  *
- * The breadcrumb parent is Documents: the `/applications` history list is
- * not in this slice.
+ * The breadcrumb parent is Applications (design-review.r1 F5).
  */
 export function ApplicationDetailPage() {
   const { applicationId = "" } = useParams()
@@ -100,8 +101,8 @@ export function ApplicationDetailPage() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbLink render={<Link to="/documents" />}>
-                {applicationCopy.documentsPageTitle}
+              <BreadcrumbLink render={<Link to="/applications" />}>
+                {applicationCopy.applicationsBreadcrumb}
               </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
@@ -127,6 +128,7 @@ export function ApplicationDetailPage() {
 }
 
 function ApplicationRecord({ app }: { app: ApplicationDetail }) {
+  const advanced = isAdvancedOn(useViewer())
   const posting = useQuery(jobPostingQueryOptions(app.jobPostingId))
   // PD-4.3 (MO:147): the decision comes from GET /v1/job-postings/{id}; a 404 (no longer held) shows no warning.
   const warning = posting.data ? pastedWarning(posting.data) : null
@@ -161,7 +163,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
           {submission?.state ? (
-            <SubmissionStatusBadge submission={submission} />
+            <SubmissionStatusBadge submission={submission} plain={!advanced} />
           ) : (
             <ApplicationStatusBadge state={app.state} />
           )}
@@ -251,7 +253,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
       {warning && <PastedWarningPanel warning={warning} body={pastedApplicationCopy.warningBody} />}
       {/* The show rules need the submission state, so nothing shows until it has loaded. */}
       {submission && <OverrideNotice app={app} submission={submission} />}
-      {submission && <SubmissionEvidence submission={submission} />}
+      {submission && <SubmissionEvidence submission={submission} plain={!advanced} />}
       {app.blocked && (
         <DocumentBlockedAlert
           document={app.blocked.document}
@@ -281,6 +283,16 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         <p className="text-sm text-muted-foreground">
           {applicationCopy.noDocumentsYet}
         </p>
+      )}
+      {app.state === "documents_ready" && app.documents.length > 0 && (
+        <nav aria-label={boardUiCopy.documents.heading} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <a href="#resume" className="underline underline-offset-4">
+            {boardUiCopy.documents.resume}
+          </a>
+          <a href="#cover-letter" className="underline underline-offset-4">
+            {boardUiCopy.documents.coverLetter}
+          </a>
+        </nav>
       )}
       <div className="grid gap-x-12 gap-y-7 xl:grid-cols-12">
         <div className="flex min-w-0 flex-col gap-7 xl:col-span-7">
@@ -487,6 +499,7 @@ const ANSWERS_TITLE = "Answers used"
  * Opened from an email link (any section hash), it also says C-DATA-6.
  */
 function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deletedAt: string }) {
+  const advanced = isAdvancedOn(useViewer())
   const { hash } = useLocation()
   const record = useQuery(requisitionRecordsQueryOptions()).data?.find((r) => r.applicationId === app.id)
   const company = app.company ?? app.requisitionId
@@ -520,7 +533,7 @@ function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deleted
         <MinimalField label={recordCopy.columns.date}>
           <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
         </MinimalField>
-        {record && <MinimalField label={recordCopy.columns.finalStatus}>{finalStatusLabel(record.finalStatus)}</MinimalField>}
+        {record && <MinimalField label={recordCopy.columns.finalStatus}>{finalStatusLabel(record.finalStatus, !advanced)}</MinimalField>}
       </dl>
       <div>
         <ClearRecordButton applicationId={app.id} requisitionId={app.requisitionId} company={company} label={recordCopy.clearRecord} />
@@ -562,7 +575,7 @@ function NotFound() {
           icon={<FileQuestion />}
           title={applicationCopy.notFound.title}
           description={applicationCopy.notFound.text}
-          action={<ButtonLink to="/documents">Back to Documents</ButtonLink>}
+          action={<ButtonLink to="/applications">Back to Applications</ButtonLink>}
         />
       </div>
     </AppShell>

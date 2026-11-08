@@ -24,6 +24,7 @@ import {
   checkRegion,
   openHiring,
   pastes,
+  openHiringFeeds,
 } from "./hiring-view-helpers"
 import { renderApp } from "./test-app"
 
@@ -40,148 +41,28 @@ const ERR_2 = "Couldn't check the link. Nothing changed. Try again."
 const GREENHOUSE = "https://boards.greenhouse.io/acme/jobs/4012345"
 
 describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
-  it("HV:18 @ac-1.1 offers 'Stack posts views' tabs Stack posts then Hiring, Stack posts selected", async () => {
-    openHiring({ path: "/stack-posts" })
-    const tablist = await screen.findByRole("tablist", {
-      name: "Stack posts views",
-    })
-    const tabs = within(tablist).getAllByRole("tab")
-    expect(tabs.map((t) => t.textContent)).toEqual(["Stack posts", "Hiring"])
-    expect(tabs[0]).toHaveAttribute("aria-selected", "true")
-    expect(tabs[1]).toHaveAttribute("aria-selected", "false")
-  })
-
-  it("HV:25 @ac-1.1 choosing Hiring puts view=hiring in the URL and shows the Hiring view; HV:47 Back returns", async () => {
-    const { user, currentPath, app } = openHiring({
-      path: "/stack-posts?page=2",
-    })
-    await user.click(await screen.findByRole("tab", { name: "Hiring" }))
-    expect(currentPath()).toBe("/stack-posts?view=hiring")
-    expect(await checkRegion()).toBeVisible()
-    expect(screen.getByRole("tab", { name: "Hiring" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-    expect(document.title).toBe("Hiring · Stack posts · Eve")
-
-    await app.router.navigate(-1)
-    await waitFor(() => expect(currentPath()).toBe("/stack-posts?page=2"))
-    expect(await screen.findByRole("region", { name: "Posts" })).toBeVisible()
-    expect(
-      screen.queryByRole("region", { name: "Check this job" })
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "Stack posts" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-  })
-
-  it("HV:32 @ac-1.1 opening the URL with view=hiring shows the Hiring view directly; choosing Stack posts drops view", async () => {
-    const { user, currentPath } = openHiring()
-    expect(await checkRegion()).toBeVisible()
-    expect(screen.getByRole("tab", { name: "Hiring" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-
-    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
-    expect(currentPath()).toBe("/stack-posts")
-    expect(
-      await screen.findByRole("region", { name: "Search links" })
-    ).toBeVisible()
-  })
-
-  it("HV:39 @ac-1.1 the view choice is not saved: the sidebar entry opens Stack posts, and no write is sent", async () => {
-    const { user, currentPath, discovery, stack } = openHiring()
-    await checkRegion()
-    await user.click(screen.getByRole("link", { name: "Stack posts" }))
-    expect(currentPath()).toBe("/stack-posts")
-    expect(
-      await screen.findByRole("tab", { name: "Stack posts" })
-    ).toHaveAttribute("aria-selected", "true")
-    const writes = [...discovery.requests, ...stack.requests].filter(
-      (r) => r.method !== "GET"
-    )
-    expect(writes).toEqual([])
-    const stored = Object.keys(localStorage).map(
-      (key) => `${key}=${localStorage.getItem(key)}`
-    )
-    expect(stored.join(" ")).not.toMatch(/hiring|view/i)
-  })
-
-  it("HV:53 @ac-1.1 the sidebar keeps one Stack posts entry and has no Hiring entry", async () => {
-    openHiring()
-    await checkRegion()
-    expect(screen.getAllByRole("link", { name: "Stack posts" })).toHaveLength(1)
-    expect(
-      screen.queryByRole("link", { name: "Hiring" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("HV:60 @ac-1.1 the Stack posts view keeps its three sections and shows no Hiring section", async () => {
-    openHiring({ path: "/stack-posts" })
-    await screen.findByRole("region", { name: "Alert feeds" })
-    const titles = screen
-      .getAllByRole("heading", { level: 2 })
-      .map((h) => h.textContent)
-    expect(titles).toEqual(["Search links", "Alert feeds", "Posts"])
-    expect(
-      screen.queryByRole("region", { name: "Check this job" })
-    ).not.toBeInTheDocument()
-    expect(document.title).toBe("Stack posts · Eve")
-  })
-
-  it.each([
-    "",
-    "stack",
-    "jobs",
-    "HIRING",
-    "hiring%20",
-    "%3Cscript%3Ex%3C%2Fscript%3E",
-  ])(
-    "HV:71 @ac-1.1 view=%j shows the Stack posts view with no error, and the value stays in the URL",
+  it.each(["", "stack", "jobs", "HIRING", "hiring%20", "%3Cscript%3Ex%3C%2Fscript%3E"])(
+    "HV:71 R5: view=%j is an old query value: Find jobs opens with every section, no error and no tabs",
     async (value) => {
-      const { currentPath } = openHiring({ path: `/stack-posts?view=${value}` })
-      expect(
-        await screen.findByRole("tab", { name: "Stack posts" })
-      ).toHaveAttribute("aria-selected", "true")
-      expect(
-        await screen.findByRole("region", { name: "Search links" })
-      ).toBeVisible()
-      expect(
-        screen.queryByRole("region", { name: "Check this job" })
-      ).not.toBeInTheDocument()
+      openHiring({ path: `/find-jobs?view=${value}` })
+      expect(await screen.findByRole("region", { name: "Search links" })).toBeVisible()
+      expect(screen.getByRole("region", { name: "Check this job" })).toBeVisible()
+      expect(screen.queryByRole("tab", { name: "Stack posts" })).not.toBeInTheDocument()
       expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-      expect(currentPath()).toBe(`/stack-posts?view=${value}`)
     }
   )
 
-  it("HV:104 @ac-1.2 Phase 3: exactly Hiring search links, Check this job, Hiring Alert feeds, Hiring posts", async () => {
-    openHiring({ criteria: { frameworks: ["React"] } })
+  it("HV:104 @ac-1.2 R5: Find jobs shows Hiring search links, Search links, Check this job, Hiring posts, Posts from your field, Set up alerts and, inside it, Hiring alert feeds", async () => {
+    openHiringFeeds({ criteria: { frameworks: ["React"] } })
     await screen.findByRole("link", { name: /^LinkedIn posts for/ })
-    const panel = screen.getByRole("tabpanel")
+    await screen.findByRole("heading", { name: "Hiring alert feeds" })
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent ?? "")
     expect(
-      within(panel)
-        .getAllByRole("heading", { level: 2 })
-        .map((h) => h.textContent)
-    ).toEqual(["Hiring search links", "Check this job", "Hiring Alert feeds", "Hiring posts"])
-    expect(panel).not.toHaveTextContent(/coming soon/i)
-  })
-
-  it("H1 step 7: the Hiring view requests no Stack posts data", async () => {
-    const { stack } = openHiring()
-    const loaded = vi.fn()
-    server.use(
-      http.get(STACK_POSTS_PATH, () => {
-        loaded()
-        return HttpResponse.json({})
-      })
-    )
-    await checkRegion()
-    expect(
-      stack.requests.filter((r) => r.path.startsWith(ALERT_FEEDS_PATH))
-    ).toEqual([])
-    expect(loaded).not.toHaveBeenCalled()
+      titles.filter((t) =>
+        ["Hiring search links", "Search links", "Check this job", "Hiring posts", "Posts from your field", "Set up alerts", "Hiring alert feeds"].includes(t)
+      )
+    ).toEqual(["Hiring search links", "Search links", "Check this job", "Hiring posts", "Posts from your field", "Set up alerts", "Hiring alert feeds"])
+    expect(document.body).not.toHaveTextContent(/coming soon/i)
   })
 
   it("HV:113 @ac-1.3 a visitor without a session is sent to sign-in and no Hiring view data is shown", async () => {
@@ -215,44 +96,20 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
   it("HV:191 / HV:198 @ac-1.3 every control has an accessible name and is reachable by keyboard", async () => {
     const { user } = openHiring()
     await checkRegion()
-    const tab = screen.getByRole("tab", { name: "Hiring" })
-    tab.focus()
-    await user.keyboard("{ArrowLeft}")
-    expect(screen.getByRole("tab", { name: "Stack posts" })).toHaveFocus()
-    await user.keyboard("{ArrowRight}")
-    expect(tab).toHaveFocus()
-
     const field = await applicationLink()
-    await screen.findByRole("link", { name: /^LinkedIn posts for/ })
-    // From the tab, Tab reaches the field after the links section's controls (Phase 1).
-    for (let stop = 0; stop < 15 && document.activeElement !== field; stop++)
-      await user.tab()
+    const firstLink = await screen.findByRole("link", { name: /^LinkedIn posts for/ })
+    firstLink.focus()
+    // From the first search link, Tab reaches the field after the links sections' controls.
+    for (let stop = 0; stop < 40 && document.activeElement !== field; stop++) await user.tab()
     expect(field).toHaveFocus()
     await user.tab()
     expect(checkLink()).toHaveFocus()
-    const panel = within(screen.getByRole("tabpanel"))
-    for (const control of [
-      ...panel.getAllByRole("textbox"),
-      ...panel.getAllByRole("button"),
-      ...panel.getAllByRole("link"),
-      ...panel.queryAllByRole("combobox"),
-      ...screen.getAllByRole("tab"),
-    ]) {
+    const page = within(screen.getByRole("main"))
+    for (const control of [...page.getAllByRole("textbox"), ...page.getAllByRole("button"), ...page.getAllByRole("link"), ...page.queryAllByRole("combobox")]) {
       expect(control).toHaveAccessibleName()
     }
   })
 
-  it("HV:334 @ac-1.1 two tabs can show different views at the same time", async () => {
-    openHiring({ path: "/stack-posts" })
-    const tabA = await screen.findByRole("tab", { name: "Stack posts" })
-    const second = renderApp("/stack-posts?view=hiring")
-    expect(
-      await within(second.container).findByRole("region", {
-        name: "Check this job",
-      })
-    ).toBeVisible()
-    expect(tabA).toHaveAttribute("aria-selected", "true")
-  })
 })
 
 describe("Check this job (check-this-job.feature, Phase 2)", () => {
@@ -324,7 +181,7 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     expect(currentPath()).toBe(`/postings/${posting.id}`)
   })
 
-  it("CTJ:53 @ac-5.3 the result line shows the posting's current status, e.g. Waiting to be checked", async () => {
+  it("CTJ:53 @ac-5.3 the result line shows the posting's current status word, e.g. Checking", async () => {
     const { user } = openHiring({
       discovery: {
         nextPasted: (url) =>
@@ -341,7 +198,7 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     await user.type(await applicationLink(), GREENHOUSE)
     await user.click(checkLink())
     const result = await within(await checkRegion()).findByRole("status")
-    expect(within(result).getByText("Waiting to be checked")).toBeVisible()
+    expect(within(result).getByText("Checking")).toBeVisible()
   })
 
   it("H4 step 5: editing the field clears the result line", async () => {
@@ -527,7 +384,7 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     await user.click(checkLink())
     const result = await within(await checkRegion()).findByRole("status")
     expect(result).toHaveTextContent("Job Posting saved.")
-    expect(within(result).getByText("Skipped")).toBeVisible()
+    expect(within(result).getByText("Not a match")).toBeVisible()
     expect(discovery.state.postings[0].skipReason).toBe(
       "unsupported_application_system"
     )
@@ -587,7 +444,7 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
 
     const result = await within(await checkRegion()).findByRole("status")
     expect(result).toHaveTextContent("Job Posting saved.")
-    expect(within(result).getByText("Skipped")).toBeVisible()
+    expect(within(result).getByText("Not a match")).toBeVisible()
     expect(pastes(discovery)).toEqual([
       { method: "POST", path: "/v1/job-postings/links", body: { url } },
     ])
@@ -723,22 +580,22 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
 
   it("HV:194 every Phase 3 control is reachable by keyboard: Update, Feed URL, Add feed, Remove, row Check this job, paging", async () => {
     // Page 2 of 2 holds one row, so tabbing to every control stays short.
-    const { user } = openHiring({
-      path: "/stack-posts?view=hiring&page=2",
+    const { user } = openHiringFeeds({
+      path: "/find-jobs?view=hiring&page=2#set-up-alerts",
       criteria: { frameworks: ["React"] },
       stack: { hiringVerification: record, hiringFeeds: [feed], hiringPosts: many(51) },
     })
     const posts = await screen.findByRole("region", { name: "Hiring posts" })
     await within(posts).findByText("Page 2 of 2")
     const targets = [
-      screen.getByRole("button", { name: "Update permitted use for Hiring Alert feeds" }),
+      screen.getByRole("button", { name: "Update your confirmation for hiring alert feeds" }),
       screen.getByRole("textbox", { name: "Feed URL" }),
       screen.getByRole("button", { name: "Add feed" }),
       screen.getByRole("button", { name: /^Remove Frontend hiring/ }),
       within(posts).getAllByRole("button", { name: /^Check this job from / })[0],
       within(posts).getByRole("link", { name: "Previous" }),
     ]
-    screen.getByRole("tab", { name: "Hiring" }).focus()
+    ;(await screen.findAllByRole("link", { name: /^LinkedIn posts for/ }))[0].focus()
     const reached = new Set<Element>()
     for (let stop = 0; stop < 80 && reached.size < targets.length; stop++) {
       await user.tab()
@@ -748,10 +605,10 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
   }, 20_000)
 
   it("HV:201 every Phase 3 control has an accessible name", async () => {
-    openHiring({ stack: { hiringVerification: record, hiringFeeds: [feed], hiringPosts: [post] } })
+    openHiringFeeds({ stack: { hiringVerification: record, hiringFeeds: [feed], hiringPosts: [post] } })
     const posts = await screen.findByRole("region", { name: "Hiring posts" })
     await within(posts).findByRole("button", { name: /^Check this job from / })
-    for (const name of ["Hiring Alert feeds", "Hiring posts"]) {
+    for (const name of ["Hiring alert feeds", "Hiring posts"]) {
       const region = screen.getByRole("region", { name })
       for (const control of [...within(region).getAllByRole("button"), ...within(region).queryAllByRole("link"), ...within(region).queryAllByRole("textbox")])
         expect(control).toHaveAccessibleName()
@@ -759,23 +616,23 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
   })
 
   it("HV:135 Phase 3 writes carry the session's CSRF token (register, remove, permitted-use save)", async () => {
-    const { user } = openHiring({ stack: { hiringVerification: record, hiringFeeds: [feed] } })
+    const { user } = openHiringFeeds({ stack: { hiringVerification: record, hiringFeeds: [feed] } })
     const writes: { method: string; path: string; token: string | null }[] = []
     server.events.on("request:start", ({ request }) => {
       const url = new URL(request.url)
       if (request.method !== "GET" && url.pathname.startsWith("/v1/stack-posts/hiring-feeds"))
         writes.push({ method: request.method, path: url.pathname, token: request.headers.get("x-csrf-token") })
     })
-    const feeds = await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    const feeds = await screen.findByRole("region", { name: "Hiring alert feeds" })
     await user.type(await within(feeds).findByRole("textbox", { name: "Feed URL" }), FEED.replace("123456", "777888"))
     await user.click(within(feeds).getByRole("button", { name: "Add feed" }))
-    await findToast("Hiring Alert feed added.")
+    await findToast("Hiring alert feed added.")
     await user.click(within(feeds).getByRole("button", { name: /^Remove Frontend hiring/ }))
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove feed" }))
-    await findToast("Hiring Alert feed removed.")
-    await user.click(within(feeds).getByRole("button", { name: "Update permitted use for Hiring Alert feeds" }))
-    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save permitted use" }))
-    await findToast("Permitted use saved.")
+    await findToast("Hiring alert feed removed.")
+    await user.click(within(feeds).getByRole("button", { name: "Update your confirmation for hiring alert feeds" }))
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "I confirm" }))
+    await findToast("Confirmation saved.")
     server.events.removeAllListeners()
     expect(writes.map((w) => w.method)).toEqual(["POST", "DELETE", "PUT"])
     expect(writes.every((w) => w.token === TEST_CSRF_TOKEN)).toBe(true)
@@ -811,10 +668,12 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
     expect([...hosts]).toEqual([window.location.host])
   })
 
-  it("H1 step 6 / OUT:115 the Hiring view reads only Hiring feeds and Hiring posts, never Stack posts or Job Sources data", async () => {
-    const { stack } = openHiring({ stack: { hiringVerification: record } })
-    await screen.findByRole("heading", { name: "No Hiring Alert feeds yet" })
-    expect(stack.requests.map((r) => r.path.split("?")[0]).sort()).toEqual(["/v1/stack-posts/hiring-feeds", "/v1/stack-posts/hiring-posts"])
+  it("H1 step 6 / OUT:115 R5: the page reads the Hiring feeds and Hiring posts, and never LinkedIn or Google", async () => {
+    const { stack } = openHiringFeeds({ stack: { hiringVerification: record } })
+    await screen.findByRole("heading", { name: "Hiring posts appear here once you set up job alerts. You can also use the search links above." })
+    const paths = stack.requests.map((r) => r.path.split("?")[0])
+    expect(paths).toEqual(expect.arrayContaining(["/v1/stack-posts/hiring-feeds", "/v1/stack-posts/hiring-posts"]))
+    expect(paths.every((p) => p.startsWith("/v1/"))).toBe(true)
   })
 })
 
@@ -870,7 +729,7 @@ const EH_BODY = [
   "Three ways to find them",
   "Hiring search links open LinkedIn and Google searches in your own browser, where you're signed in. Eve doesn't see the results. Go to Hiring search links",
   "Check this job needs the employer's application link from a post, not the post link. Eve checks it with your usual rules. Go to Check this job",
-  "Hiring Alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you record permitted use. They miss some posts, and Eve hasn't vetted them. Go to Hiring Alert feeds",
+  "Hiring alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you confirm you may use these feeds. They miss some posts, and Eve hasn't vetted them. Go to Hiring alert feeds",
 ]
 const HINT_TEXT =
   "Search hints for LinkedIn and Google. Results will include posts that don't fit. Eve can't check pay, hours or sponsorship from a search or post."
@@ -878,7 +737,7 @@ const HINT_TEXT =
 const linksSection = () => screen.findByRole("region", { name: "Hiring search links" })
 const ehTrigger = () => screen.getByRole("button", { name: EH_TRIGGER })
 
-/** The lead line comes after the tabs and before the links section, once, outside every section. */
+/** The lead line comes after the page description and before the links section, once, outside every section. */
 async function expectLeadLineFirst() {
   const line = await screen.findByText(EH_LINE)
   expect(line).toBeVisible()
@@ -886,8 +745,8 @@ async function expectLeadLineFirst() {
   const section = await linksSection()
   expect(line.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(section).not.toContainElement(line)
-  const tablist = screen.getByRole("tablist", { name: "Stack posts views" })
-  expect(tablist.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const title = screen.getByRole("heading", { level: 1, name: "Find jobs" })
+  expect(title.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 }
 
 /** Holds the hint terms request open so the links section stays loading. */
@@ -904,7 +763,7 @@ function holdHintTerms() {
 }
 
 describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
-  it("@ac-9 ready: the lead line is under the tabs, once, outside the unchanged C-HP-HINT note", async () => {
+  it("@ac-9 ready: the lead line is under the page title, once, outside the unchanged C-HP-HINT note", async () => {
     openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
     const note = await within(await linksSection()).findByText(HINT_TEXT, { exact: false })
     await expectLeadLineFirst()
@@ -948,16 +807,16 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
     await expectLeadLineFirst()
   })
 
-  it("@ac-9 the unrecorded Hiring posts empty state is unchanged next to the lead line", async () => {
+  it("@ac-9 the unconfirmed Hiring posts empty state (find.hiring.empty) sits next to the lead line", async () => {
     openHiring({ stack: { hiringVerification: null } })
     expect(await screen.findByText(EH_LINE)).toBeVisible()
-    expect(await screen.findByText("Hiring posts start after you record permitted use")).toBeVisible()
+    expect(await screen.findByText("Hiring posts appear here once you set up job alerts. You can also use the search links above.")).toBeVisible()
   })
 
   it("@ac-10 @ac-13 exactly one collapsed (i) after the line; it opens the reason and three ways, in order", async () => {
     const { user } = openHiring()
     const line = await screen.findByText(EH_LINE)
-    const triggers = screen.getAllByRole("button", { name: /^Why/ })
+    const triggers = screen.getAllByRole("button", { name: /^Why Eve doesn't show/ })
     expect(triggers).toHaveLength(1)
     expect(triggers[0]).toHaveAccessibleName(EH_TRIGGER)
     expect(triggers[0]).toHaveAttribute("aria-expanded", "false")
@@ -990,7 +849,7 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
     await user.keyboard("{Enter}")
     const popover = await screen.findByRole("dialog", { name: EH_TITLE })
     await waitFor(() => expect(popover).toHaveFocus())
-    for (const name of ["Close help", "Go to Hiring search links", "Go to Check this job", "Go to Hiring Alert feeds"]) {
+    for (const name of ["Close help", "Go to Hiring search links", "Go to Check this job", "Go to Hiring alert feeds"]) {
       await user.tab()
       expect(document.activeElement).toHaveAccessibleName(name)
     }
@@ -999,16 +858,16 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
   it.each([
     ["Go to Hiring search links", "Hiring search links"],
     ["Go to Check this job", "Check this job"],
-    ["Go to Hiring Alert feeds", "Hiring Alert feeds"],
+    ["Go to Hiring alert feeds", "Hiring alert feeds"],
   ])("@ac-11 %s closes the popover, focuses the heading and keeps view and family", async (link, heading) => {
-    const { user, currentPath } = openHiring({ path: "/stack-posts?view=hiring&family=senior_backend" })
-    await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    const { user, currentPath } = openHiring({ path: "/find-jobs?view=hiring&family=senior_backend" })
+    await screen.findByRole("region", { name: "Hiring search links" })
     await user.click(screen.getByRole("button", { name: EH_TRIGGER }))
     const popover = await screen.findByRole("dialog", { name: EH_TITLE })
     await user.click(within(popover).getByRole("link", { name: link }))
     await waitFor(() => expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument())
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: heading })).toHaveFocus())
-    expect(currentPath()).toBe("/stack-posts?view=hiring&family=senior_backend")
+    expect(currentPath()).toBe("/find-jobs?view=hiring&family=senior_backend")
   })
 
   it("@ac-11 a Go to link works by keyboard while the links section is loading", async () => {
@@ -1043,22 +902,10 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
     await waitFor(() => expect(ehTrigger()).toHaveFocus())
   })
 
-  it("@ac-12 the Stack posts view has no lead line and no trigger; switching away closes the popover", async () => {
-    const { user } = openHiring()
-    await screen.findByText(EH_LINE)
-    await user.click(ehTrigger())
-    await screen.findByRole("dialog", { name: EH_TITLE })
-    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
-    expect(await screen.findByRole("region", { name: "Search links" })).toBeVisible()
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: EH_TITLE })).not.toBeInTheDocument())
-    expect(screen.queryByText(EH_LINE)).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: EH_TRIGGER })).not.toBeInTheDocument()
-  })
-
   it("@ac-17 opening the popover, following a link and closing it sends no request, none to linkedin.com or google.com", async () => {
-    const { user } = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
+    const { user } = openHiringFeeds({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
     await screen.findByText(HINT_TEXT, { exact: false })
-    await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    await screen.findByRole("region", { name: "Hiring alert feeds" })
     await screen.findByRole("region", { name: "Hiring posts" })
     await new Promise((resolve) => setTimeout(resolve, 200))
     const urls: string[] = []

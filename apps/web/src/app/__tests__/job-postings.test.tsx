@@ -20,11 +20,11 @@ describe("Job Postings list (F4)", () => {
       ],
     })
 
-    await user.click(await screen.findByRole("link", { name: "Job Postings" }))
+    await user.click(await screen.findByRole("link", { name: "Jobs" }))
     expect(currentPath()).toBe("/postings")
-    expect(screen.getByRole("heading", { level: 1, name: "Job Postings" })).toBeVisible()
-    expect(document.title).toBe("Job Postings · Eve")
-    expect(screen.getByRole("tab", { name: "Ranked" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("heading", { level: 1, name: "Jobs" })).toBeVisible()
+    expect(document.title).toBe("Jobs · Eve")
+    expect(screen.getByRole("tab", { name: "Good matches" })).toHaveAttribute("aria-selected", "true")
     const rows = within(await table()).getAllByRole("row").slice(1)
     expect(rows[0]).toHaveTextContent("1Senior Frontend Engineer at Acme")
     expect(rows[0]).toHaveTextContent("Frontend")
@@ -39,7 +39,7 @@ describe("Job Postings list (F4)", () => {
     )
   })
 
-  it("Skipped by rules tab shows each reason from C-SKIP-*, including C-SKIP-4a and the Manual Application label", async () => {
+  it("Skipped by rules tab shows each reason from C-SKIP-*, including the employer-site line (R4)", async () => {
     const { user, currentPath } = openDiscovery("/postings", {
       postings: [
         rankedPosting({ status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: "location" }),
@@ -59,22 +59,23 @@ describe("Job Postings list (F4)", () => {
       ],
     })
 
-    await user.click(await screen.findByRole("tab", { name: "Skipped by rules" }))
-    expect(currentPath()).toBe("/postings?tab=skipped")
+    await user.click(await screen.findByRole("tab", { name: "Not a match" }))
+    expect(currentPath()).toBe("/postings?tab=not_a_match")
     const region = await table()
     for (const text of [
-      "Excluded: violated location rule.",
-      'Skipped: uncovered mandatory prerequisite "Professional Kotlin Android experience".',
-      "Skipped: core Match isn't strong enough.",
-      "Skipped: no core responsibilities found in the posting, so the Match can't be checked.",
-      "Not submitted automatically: Workday isn't a supported Application System. You can prepare it as a Manual Application.",
+      "This job needs a location that doesn't fit your criteria.",
+      "Your profile doesn't show a required prerequisite for this job: \"Professional Kotlin Android experience\".",
+      "Your profile doesn't back enough of the core responsibilities.",
+      "Eve found no core responsibilities in this job, so it can't check the match.",
+      "You'll apply on the employer's site",
     ]) {
       expect(await within(region).findByText(text)).toBeVisible()
     }
-    expect(within(region).getByText("Manual Application")).toBeVisible()
-    expect(within(region).getAllByText("Excluded")).toHaveLength(1)
+    // R4: no Manual Application badge and no Skipped or Excluded words; every row reads Not a match.
+    expect(within(region).queryByText("Manual Application")).not.toBeInTheDocument()
+    expect(within(region).getAllByText("Not a match")).toHaveLength(5)
     // An excluded row explains itself with the violated rule, never "All rules met" (break-ui finding 3).
-    const excludedRow = within(region).getByText("Excluded: violated location rule.").closest("tr")!
+    const excludedRow = within(region).getByText("This job needs a location that doesn't fit your criteria.").closest("tr")!
     expect(excludedRow).not.toHaveTextContent("All rules met")
   })
 
@@ -108,17 +109,17 @@ describe("Job Postings list (F4)", () => {
     expect(credit.getAttribute("rel") ?? "").not.toContain("nofollow")
   })
 
-  it("Ranked first run shows C-EMPTY-2 with Choose Job Sources", async () => {
+  it("Ranked first run shows C-EMPTY-2 with Find jobs", async () => {
     openDiscovery("/postings")
 
-    expect(await screen.findByRole("heading", { name: "No Job Postings yet" })).toBeVisible()
-    expect(screen.getByRole("link", { name: "Choose Job Sources" })).toHaveAttribute("href", "/sources")
+    expect(await screen.findByRole("heading", { name: "No jobs yet" })).toBeVisible()
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Find jobs" })).toHaveAttribute("href", "/find-jobs")
   })
 
   it("Ranked tab with only skipped postings shows the zero state, not the first-run one", async () => {
     openDiscovery("/postings", { postings: [rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })] })
 
-    expect(await screen.findByRole("heading", { name: "Nothing eligible right now" })).toBeVisible()
+    expect(await screen.findByRole("heading", { name: "No good matches yet" })).toBeVisible()
   })
 
   it("says how many postings wait for the cost pause, with See them (EPIC-0006 postings.waitingNotice.text)", async () => {

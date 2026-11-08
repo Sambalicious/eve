@@ -27,6 +27,19 @@ function deckSlots(source: string = deck): Map<string, string> {
  */
 const SUPERSEDED_BY_EPIC_0006 = (key: string) => key.startsWith("postings.family.") || key.startsWith("postings.waitingNotice.")
 
+/**
+ * Slots EPIC-0011 rewrites (copy-deck.md: jobs.empty.*, posting.detail.applyOnSite and the reason lines that no
+ * longer say Skipped or Excluded). The older decks no longer describe them; they are checked below instead.
+ */
+const REWRITTEN_BY_EPIC_0011: Readonly<Record<string, string>> = {
+  "postings.firstRun.title": "No jobs yet",
+  "postings.firstRun.text": "Every job Eve finds or you paste appears here. Paste one on Home to start.",
+  "postings.firstRun.action": "Find jobs",
+  "postings.rankedEmpty.title": "No good matches yet",
+  "postings.rankedEmpty.text": "Jobs that fit your profile appear here. Paste one on Home or set up alerts.",
+  "postings.list.skipNotSoftware": "This isn't a software engineering role.",
+}
+
 /** What the build renders for a deck key. Function slots are rendered with their placeholder. */
 function built(key: string): string | undefined {
   if (key === "postingDetail.meta.familyLabel") return jobPostingCopy.roleFamilyLabel
@@ -46,12 +59,12 @@ describe("postingsCopy follows the copy deck", () => {
   })
 
   const r4 = deckSlots(deckR4)
-  it.each([...slots].filter(([key]) => !SUPERSEDED_BY_EPIC_0006(key)))("%s is the deck's copy", (key, copy) => {
+  it.each([...slots].filter(([key]) => !SUPERSEDED_BY_EPIC_0006(key) && !(key in REWRITTEN_BY_EPIC_0011)))("%s is the deck's copy", (key, copy) => {
     expect(built(key)).toBe(r4.get(key) ?? copy)
   })
 
-  it("EPIC-0002 r4 changes postings.rankedEmpty.text (D17)", () => {
-    expect(r4.get("postings.rankedEmpty.text")).toBe(postingsCopy.rankedEmpty.text)
+  it.each(Object.entries(REWRITTEN_BY_EPIC_0011))("EPIC-0011 rewrites %s", (key, copy) => {
+    expect(built(key)).toBe(copy)
   })
 })
 

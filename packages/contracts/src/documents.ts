@@ -146,8 +146,7 @@ export const applicationDetailSchema = applicationSummarySchema
   .strict()
 export type ApplicationDetail = z.infer<typeof applicationDetailSchema>
 
-export const applicationsResponseSchema = z.object({ applications: z.array(applicationSummarySchema) }).strict()
-export type ApplicationsResponse = z.infer<typeof applicationsResponseSchema>
+// v1.28.0: `applicationsResponseSchema` moved to ./application-board.ts (list rows gain the board fields).
 
 export const createApplicationRequestSchema = z
   .object({

@@ -30,7 +30,7 @@ export function TodaysCapCard({ status }: { status: SubmissionStatus }) {
         {n >= cap && q > 0 && (
           <p className="text-sm">
             {c.queued(q)}{" "}
-            <Link to="/postings?tab=ranked" className="underline underline-offset-4">
+            <Link to="/postings?tab=good" className="underline underline-offset-4">
               {c.seeThem}
             </Link>
           </p>

@@ -14,12 +14,14 @@ export class StackFeedPage {
     this.page = page
   }
 
-  /** Opens /stack-posts and waits for the Alert feeds section to leave its loading state. */
+  /** Opens Find jobs, opens Set up alerts, and waits for the Alert feeds section to leave its loading state. */
   async openAndWait(): Promise<void> {
     const loaded = this.page.waitForResponse((r) => new URL(r.url()).pathname === ALERT_FEEDS_PATH && r.request().method() === "GET")
-    await this.page.goto("/stack-posts")
+    await this.page.goto("/find-jobs")
     await loaded
-    await expect(this.recordButton().or(this.updateButton())).toBeVisible()
+    const toggle = this.page.getByRole("button", { name: /^Set up alerts/ })
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
+    await expect(this.confirmButton().or(this.updateButton()).first()).toBeVisible()
   }
 
   feedsSection(): Locator {
@@ -30,8 +32,18 @@ export class StackFeedPage {
     return this.page.getByRole("region", { name: SP8.postsTitle, exact: true })
   }
 
+  /** The one "Confirm you may use these feeds" step at the top of Set up alerts (shown while any list is unconfirmed). */
+  confirmStep(): Locator {
+    return this.page.getByRole("group", { name: SP8.confirmTitle, exact: true })
+  }
+
+  confirmButton(): Locator {
+    return this.confirmStep().getByRole("button", { name: SP8.confirmButton, exact: true })
+  }
+
+  /** TD-RW1: what used to be this section's own "Record permitted use" button is now the shared confirm step. */
   recordButton(): Locator {
-    return this.feedsSection().getByRole("button", { name: SP8.verifyMissingAction, exact: true })
+    return this.confirmButton()
   }
 
   updateButton(): Locator {

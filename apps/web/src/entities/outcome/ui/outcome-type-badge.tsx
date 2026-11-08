@@ -1,4 +1,4 @@
-import { CalendarCheck, MailCheck, MailWarning, MailX } from "lucide-react"
+import { CalendarCheck, MailCheck, MailWarning, MailX, PartyPopper } from "lucide-react"
 
 import { Badge } from "@/shared/ui/badge"
 import { outcomeCopy } from "../model/copy"
@@ -16,5 +16,7 @@ export function OutcomeTypeBadge({ type }: { type: OutcomeType }) {
       return <Badge variant="success"><CalendarCheck aria-hidden="true" />{label}</Badge>
     case "request_for_action":
       return <Badge variant="warning"><MailWarning aria-hidden="true" />{label}</Badge>
+    case "offer":
+      return <Badge variant="success"><PartyPopper aria-hidden="true" />{label}</Badge>
   }
 }

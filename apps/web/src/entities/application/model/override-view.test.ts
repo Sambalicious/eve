@@ -19,10 +19,10 @@ const app = (o: Partial<ApplicationDetail> = {}): ApplicationDetail =>
 
 describe("overrideFactValue (C-AA-17, C-AA-18, C-AA-19)", () => {
   it.each([
-    [override(), "Chosen on 29 Oct 2026 despite weak core Match"],
+    [override(), "Chosen on 29 Oct 2026 despite your profile backing too few of the core responsibilities"],
     [override({ skipReason: "no_core_responsibilities" }), "Chosen on 29 Oct 2026 despite no core responsibilities found"],
-    [override({ skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Active security clearance" }), 'Chosen on 29 Oct 2026 despite uncovered mandatory prerequisite "Active security clearance"'],
-    [override({ status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violatedRules: ["industry"] }), "Chosen on 29 Oct 2026 despite violated industry rule"],
+    [override({ skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Active security clearance" }), 'Chosen on 29 Oct 2026 despite your profile not showing a required prerequisite "Active security clearance"'],
+    [override({ status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violatedRules: ["industry"] }), "Chosen on 29 Oct 2026 despite the posting not fitting your industry rule"],
     [override({ status: null, skipReason: null, skipDetail: null, violatedRules: null }), "Chosen on 29 Oct 2026. The reason wasn't recorded."],
   ])("%#", (o, text) => expect(overrideFactValue(o, "29 Oct 2026")).toBe(text))
 })

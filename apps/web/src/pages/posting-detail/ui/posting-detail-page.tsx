@@ -16,7 +16,6 @@ import {
   hiddenReasonHasSettingsLink,
   jobPostingCopy,
   jobPostingQueryOptions,
-  ManualApplicationBadge,
   PastedDescriptionBadge,
   pastedPostingCopy,
   pastedWarning,
@@ -130,7 +129,6 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
             </h1>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
               <PostingStatusBadge posting={posting} />
-              {posting.isManual && <ManualApplicationBadge />}
               {posting.pastedDescription && <PastedDescriptionBadge />}
               <PostingAge postedDate={posting.postedDate} className="text-sm [&>svg]:size-3.5" />
               {posting.attribution && (

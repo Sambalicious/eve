@@ -64,8 +64,12 @@ export class HelpPage {
 
   // ── Job Sources (S1, S2) ──────────────────────────────────────
 
+  /**
+   * EPIC-0011 R5: Job Sources is "Job boards" inside Find jobs > Set up alerts, for the Operator only. The
+   * `#job-sources` hash opens the collapsed Set up alerts; `/sources` still redirects there (find-upgrade spec).
+   */
   async openSources(): Promise<void> {
-    await this.page.goto("/sources")
+    await this.page.goto("/find-jobs#job-sources")
     await expect(this.boardsSection()).toBeVisible()
     await expect(this.row("We Work Remotely")).toBeVisible()
   }
@@ -135,8 +139,9 @@ export class HelpPage {
     return new HiringLinksPage(this.page)
   }
 
-  tablist(): Locator {
-    return this.page.getByRole("tablist", { name: COPY.viewsTablist })
+  /** The Find jobs page heading: the anchor the lead line and (i) used to follow in the Hiring view frame. */
+  pageHeading(): Locator {
+    return this.page.getByRole("heading", { level: 1, name: COPY.findTitle })
   }
 
   heading(name: string): Locator {
@@ -152,7 +157,7 @@ export class HelpPage {
   /** Navigates to the surface's page and, for "verify", opens the Mark verified dialog for We Work Remotely. */
   async reach(surface: Surface): Promise<void> {
     if (surface === "hiring") {
-      await this.page.goto("/stack-posts?view=hiring")
+      await this.page.goto("/find-jobs")
       await expect(this.line("hiring")).toBeVisible()
       return
     }

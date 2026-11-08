@@ -35,15 +35,15 @@ const criteriaRegion = () => screen.findByRole("region", { name: "Job criteria" 
 const contactRegion = () => screen.findByRole("region", { name: "Contact details" })
 
 describe("settings-b1.feature", () => {
-  it(":35 shows Job preferences, Job criteria, Contact details and Monthly cost in that order, with their anchors", async () => {
+  it(":35 shows Job preferences, Job criteria, Contact details and the Advanced switch in that order (Monthly cost moved to Pause and cost), with their anchors", async () => {
     open()
     await prefsRegion()
     const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
-    expect(titles.filter((t) => ["Job preferences", "Job criteria", "Contact details", "Monthly cost"].includes(t ?? ""))).toEqual([
+    expect(titles.filter((t) => ["Job preferences", "Job criteria", "Contact details", "Advanced: automatic applying"].includes(t ?? ""))).toEqual([
       "Job preferences",
       "Job criteria",
       "Contact details",
-      "Monthly cost",
+      "Advanced: automatic applying",
     ])
     expect(titles.indexOf("Job preferences")).toBe(0)
     expect((await prefsRegion()).id).toBe("preferences")

@@ -67,7 +67,7 @@ describe("E5.1 the Retention rule (C-RET-1 replaces C-DATA-1)", () => {
     const region = await retentionRegion()
     expect(
       within(region).getByText(
-        "Eve deletes Stack posts and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each."
+        "Eve deletes posts from your field and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each."
       )
     ).toBeVisible()
     expect(within(region).getByText(RULE)).toBeVisible()
@@ -354,7 +354,7 @@ describe("E5.6 the retention data fails to load (F-R5)", () => {
 
 describe("E5.7 the Expires column", () => {
   it("@ac-E5.7 'Expires' comes right after 'Created'; R-1042 shows Created 20 Oct 2025 and Expires 20 Oct 2026", async () => {
-    open("/applications", [app("R-1042", "2026-10-20", { createdAt: "2025-10-19T23:30:00Z" })])
+    open("/applications?view=list", [app("R-1042", "2026-10-20", { createdAt: "2025-10-19T23:30:00Z" })])
     await screen.findByRole("checkbox", { name: "Select all on this page" })
     const table = screen.getByRole("region", { name: "Applications, scrolls horizontally" })
     const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent)
@@ -366,7 +366,7 @@ describe("E5.7 the Expires column", () => {
   })
 
   it("@boundary @ac-E5.7 below 768px the row's details line shows 'Expires 20 Oct 2026' (row list; widths checked in the browser)", async () => {
-    open("/applications", [app("R-1042", "2026-10-20", { createdAt: "2025-10-20T08:15:00.000Z" })])
+    open("/applications?view=list", [app("R-1042", "2026-10-20", { createdAt: "2025-10-20T08:15:00.000Z" })])
     const list = await screen.findByRole("list", { name: "Applications" })
     const row = within(list).getAllByRole("listitem")[0]
     expect(within(row).getByText("Expires 20 Oct 2026")).toHaveAttribute("datetime", "2026-10-20")
@@ -374,7 +374,7 @@ describe("E5.7 the Expires column", () => {
   })
 
   it("an Application with no expiry date (older api) shows '—' with 'No expiry date' for screen readers", async () => {
-    open("/applications", [app("R-1042", null)])
+    open("/applications?view=list", [app("R-1042", null)])
     await screen.findByRole("checkbox", { name: "Select all on this page" })
     const cell = within(tableRows()[0]).getAllByRole("cell").at(-1) as HTMLElement
     expect(within(cell).getByText("No expiry date")).toHaveClass("sr-only")
@@ -415,7 +415,7 @@ describe("E5.7 the retention filters", () => {
     open(`/applications?retention=${filter}`, [r], {}, { retention: { today: filter === "due" ? "2026-10-20" : "2026-12-01", waiting: filter === "due" ? [] : [r.id] } })
     const text = await screen.findByText((_, el) => el?.tagName === "P" && el.textContent === `${notice} Show all Applications`)
     const showAll = within(text).getByRole("link", { name: "Show all Applications" })
-    expect(showAll).toHaveAttribute("href", "/applications")
+    expect(showAll).toHaveAttribute("href", "/applications?view=list")
     await screen.findByRole("checkbox", { name: "Select all on this page" })
     expect(text.compareDocumentPosition(screen.getByRole("checkbox", { name: "Select all on this page" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -424,7 +424,7 @@ describe("E5.7 the retention filters", () => {
     const { user, currentPath } = open("/applications?retention=due", dueFixture())
     await waitFor(() => expect(listedRequisitions()).toEqual(["L-77", "R-1042", "A-9"]))
     await user.click(screen.getByRole("link", { name: "Show all Applications" }))
-    await waitFor(() => expect(currentPath()).toBe("/applications"))
+    await waitFor(() => expect(currentPath()).toBe("/applications?view=list"))
     await waitFor(() => expect(listedRequisitions()).toEqual(["R-1042", "L-77", "A-9", "B-5"]))
     expect(screen.queryByText("Due in the next 30 days, earliest first.")).not.toBeInTheDocument()
   })
@@ -444,7 +444,7 @@ describe("E5.7 the retention filters", () => {
     open(`/applications?retention=${filter}`, [app("R-1042", "2027-03-01")])
     expect(await screen.findByText("No Applications match right now.")).toBeVisible()
     expect(screen.getByRole("link", { name: "Show all Applications" })).toBeVisible()
-    expect(screen.queryByText("No Applications yet")).not.toBeInTheDocument()
+    expect(screen.queryByText("Applications appear here once you prepare one. Paste a job on Home to start.")).not.toBeInTheDocument()
   })
 
   it.each(["overdue", "DUE", "", "due,waiting", "due&retention=waiting"])(

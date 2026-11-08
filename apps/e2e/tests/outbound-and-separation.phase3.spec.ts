@@ -26,12 +26,15 @@ test.beforeEach(async ({ context }) => {
   await signIn(context, ADA.email)
 })
 
-test("OUT3-01 with Phases 1, 2 and 3 the Hiring view has four sections in order and no placeholder (HV:104 r5; replaces retired HV1-01)", async ({ page }) => {
+test("OUT3-01 Find jobs holds the four Hiring sections in order (links, check, posts) with the feeds in Set up alerts, and no placeholder (HV:104 r5; replaces retired HV1-01)", async ({ page }) => {
   const hiring = new HiringPhase3Page(page)
   await hiring.openAndWait()
-  const panel = page.getByRole("tabpanel", { name: COPY.viewHiring })
-  await expect(panel.getByRole("heading", { level: 2 })).toHaveText([LINKS_COPY.title, COPY.checkTitle, P3.feedsTitle, P3.postsTitle])
-  await expect(panel).not.toContainText(PLACEHOLDER_PATTERN)
+  const main = page.getByRole("main")
+  const headings = await main.getByRole("heading", { level: 2 }).allInnerTexts()
+  const order = [LINKS_COPY.title, COPY.checkTitle, P3.postsTitle, P3.feedsTitle].map((t) => headings.findIndex((h) => h.trim() === t))
+  expect(order.every((i) => i >= 0), `headings: ${headings.join(" | ")}`).toBe(true)
+  expect([...order].sort((a, b) => a - b)).toEqual(order)
+  await expect(main).not.toContainText(PLACEHOLDER_PATTERN)
 })
 
 test("OUT3-02 with Phase 3 the Alerts disclosure says C-HP-ALERTQ-HOWTO-FEEDS and its \"Hiring Alert feeds\" links to the section (HSL:89 r5; replaces retired HSL-06)", async ({ page }) => {

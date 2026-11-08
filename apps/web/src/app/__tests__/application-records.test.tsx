@@ -190,7 +190,7 @@ describe("Bulk deletion on /applications (data-retention-and-privacy.feature, F1
 
   it("select all on this page, then 'Delete detailed records (3)' with C-CONFIRM-12 and C-DATA-4", async () => {
     const apps = three()
-    const { user, controlsApi } = open("/applications", apps)
+    const { user, controlsApi } = open("/applications?view=list", apps)
     await user.click(await screen.findByRole("checkbox", { name: "Select all on this page" }))
     const action = await screen.findByRole("button", { name: "Delete detailed records (3)" })
     await user.click(action)
@@ -201,11 +201,11 @@ describe("Bulk deletion on /applications (data-retention-and-privacy.feature, F1
     const sent = controlsApi.requests.find((r) => r.path === "/v1/applications/delete-details")?.body as { applicationIds: string[] }
     expect([...sent.applicationIds].sort()).toEqual(apps.map((a) => a.id).sort())
     // Deleted Applications leave the list; their minimal records are on /privacy.
-    expect(await screen.findByText("No Applications yet")).toBeVisible()
+    expect(await screen.findByText("Applications appear here once you prepare one. Paste a job on Home to start.")).toBeVisible()
   })
 
   it("one selected row: the toolbar counts it; nothing shows with no selection", async () => {
-    const { user } = open("/applications", three())
+    const { user } = open("/applications?view=list", three())
     await screen.findByRole("checkbox", { name: "Select all on this page" })
     expect(screen.queryByRole("button", { name: /Delete detailed records/ })).not.toBeInTheDocument()
     await user.click(screen.getAllByRole("checkbox", { name: /^Select / }).find((c) => c.getAttribute("aria-label")?.includes("Staff Engineer")) as HTMLElement)
@@ -221,7 +221,7 @@ describe("Pagination and the 100-ID limit on /applications (CR7-01, F9 step 1: 2
 
   it("with 101 Applications, select all selects only this page (25) and the delete sends at most 100 IDs and succeeds", async () => {
     const apps = many(101)
-    const { user, controlsApi } = open("/applications", apps)
+    const { user, controlsApi } = open("/applications?view=list", apps)
     await user.click(await screen.findByRole("checkbox", { name: "Select all on this page" }))
     await user.click(await screen.findByRole("button", { name: "Delete detailed records (25)" }))
     const dialog = await screen.findByRole("alertdialog", { name: "Delete detailed records for 25 Applications?" })
@@ -236,7 +236,7 @@ describe("Pagination and the 100-ID limit on /applications (CR7-01, F9 step 1: 2
 
   it("shows 25 rows per page with page controls; the next page shows the rest and select all covers only it", async () => {
     const apps = many(30)
-    const { user } = open("/applications", apps)
+    const { user } = open("/applications?view=list", apps)
     const nav = await screen.findByRole("navigation", { name: "Pagination" })
     expect(within(nav).getByText("Page 1 of 2")).toBeVisible()
     expect(within(nav).getByRole("button", { name: "Previous page" })).toBeDisabled()
@@ -252,7 +252,7 @@ describe("Pagination and the 100-ID limit on /applications (CR7-01, F9 step 1: 2
   }, 20_000)
 
   it("25 or fewer Applications: no page controls", async () => {
-    open("/applications", many(25))
+    open("/applications?view=list", many(25))
     await screen.findByRole("checkbox", { name: "Select all on this page" })
     expect(screen.queryByRole("navigation", { name: "Pagination" })).not.toBeInTheDocument()
   })

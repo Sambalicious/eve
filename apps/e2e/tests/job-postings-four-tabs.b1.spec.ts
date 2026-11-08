@@ -26,6 +26,8 @@ async function openPostings(page: Page, query = ""): Promise<void> {
 
 const tab = (page: Page, name: string) => page.getByRole("tablist").getByRole("tab", { name, exact: true })
 const panel = (page: Page, name: string) => page.getByRole("region", { name, exact: true })
+/** Not a match's second list: the former Excluded families tab (`#excluded-families`, heading "Outside your role families"). */
+const familiesSection = (page: Page) => page.getByRole("region", { name: B1.notMatchFamiliesHeading, exact: true })
 // The list renders each posting twice: a table at md and up, and a CSS-hidden list below md
 // (components/posting-list/ui/posting-list.tsx). Text matches take the visible copy only.
 const visibleText = (scope: Page | Locator, text: string) => scope.getByText(text, { exact: true }).filter({ visible: true })
@@ -42,96 +44,113 @@ test.beforeEach(async ({ page }) => {
   await freshRecord(page, BOLA.email, kenyaValues())
 })
 
-test.describe("four tabs (jppc :507, :603, :613, :618)", () => {
-  test("B1-P01 (:507) the tabs are Ranked, Skipped by rules, Excluded families, All in order, none with a count; the old label is gone", async ({ page }) => {
+test.describe("three tabs (jppc :507, :603, :613, :618; EPIC-0011 AC-4.5)", () => {
+  test("B1-P01 (:507) the tabs are Good matches, Not a match, All in order, none with a count; the old labels are gone", async ({ page }) => {
     await openPostings(page)
     await expect(page.getByRole("tablist").getByRole("tab")).toHaveText([...B1.tabs])
     for (const name of B1.tabs) await expect(tab(page, name)).not.toHaveText(/\d/)
     await expect(page.getByText(B1.retiredSkippedTab)).toHaveCount(0)
+    for (const old of B1.retiredTabs) await expect(tab(page, old)).toHaveCount(0)
   })
 
-  test("B1-P02 (:603) an old ?tab=skipped link opens Skipped by rules with its filter kept and no excluded-family posting", async ({ page }) => {
+  test("B1-P02 (:603) an old ?tab=skipped link opens Not a match with its filter kept; excluded-family postings sit in the second list", async ({ page }) => {
     await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
     for (let i = 0; i < 2; i += 1) await seedPosting(BOLA.email, { title: `Backend Engineer ${i}`, family: "backend", status: "skipped", skipReason: "weak_core_match" })
     for (let i = 0; i < 3; i += 1) await seedPosting(BOLA.email, { title: `Mobile Engineer ${i}`, family: "mobile", status: "skipped", skipReason: "excluded_role_family" })
-    const url = "/postings?tab=skipped&families=backend,mobile&keyword=engineer"
-    await page.goto(url)
-    await expect(tab(page, "Skipped by rules")).toHaveAttribute("aria-selected", "true")
-    expect(new URL(page.url()).search).toBe(new URL(url, "http://x").search)
+    // Deterministic (was flaky: the page could still read "Loading…" at the first assertion). Wait for the two list reads
+    // Not a match makes (skipped, then excluded_family) to settle, and for the section to leave aria-busy, before asserting.
+    const isList = (tabValue: string) => (r: { url(): string; request(): { method(): string } }) => {
+      const url = new URL(r.url())
+      return r.request().method() === "GET" && url.pathname.endsWith("/v1/job-postings") && url.searchParams.get("tab") === tabValue && !url.searchParams.has("cursor")
+    }
+    const reads = Promise.all([page.waitForResponse(isList("skipped")), page.waitForResponse(isList("excluded_family"))])
+    await page.goto("/postings?tab=skipped&families=backend,mobile&keyword=engineer")
+    for (const response of await reads) expect(response.status()).toBe(200)
+    await expect(tab(page, "Not a match")).toHaveAttribute("aria-selected", "true")
+    await expect(panel(page, "Not a match")).not.toHaveAttribute("aria-busy", "true")
+    await expect.poll(() => new URL(page.url()).search).toBe("?tab=not_a_match&families=backend,mobile&keyword=engineer")
     await expect(page.getByRole("searchbox", { name: B1.searchLabel }).or(page.getByRole("textbox", { name: B1.searchLabel }))).toHaveValue("engineer")
-    await expect(page.getByText(/^Mobile Engineer/)).toHaveCount(0)
-    await expect(panel(page, "Skipped by rules").getByRole("link", { name: /^Backend Engineer 0 at / })).toBeVisible()
+    await expect(panel(page, "Not a match").getByRole("link", { name: /^Backend Engineer 0 at / })).toBeVisible()
+    // The excluded-family postings are not in the first list; they are in the "Outside your role families" section.
+    await expect(panel(page, "Not a match").getByText(/^Mobile Engineer/)).toHaveCount(0)
+    await expect(familiesSection(page).getByRole("link", { name: /^Mobile Engineer 0 at / })).toBeVisible()
   })
 
-  test("B1-P03 (:613) ?tab=excluded_family selects Excluded families", async ({ page }) => {
+  test("B1-P03 (:613) ?tab=excluded_family selects Not a match and scrolls to the Outside your role families list", async ({ page }) => {
+    await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
+    await seedPosting(BOLA.email, { title: "Mobile Engineer", family: "mobile", status: "skipped", skipReason: "excluded_role_family" })
     await openPostings(page, "?tab=excluded_family")
-    await expect(tab(page, "Excluded families")).toHaveAttribute("aria-selected", "true")
+    await expect(tab(page, "Not a match")).toHaveAttribute("aria-selected", "true")
+    await expect(familiesSection(page)).toBeInViewport()
+    await expect.poll(() => new URL(page.url()).hash).toBe("#excluded-families")
+  })
+
+  test("B1-P03b ?tab=ranked opens Good matches", async ({ page }) => {
+    await openPostings(page, "?tab=ranked")
+    await expect(tab(page, "Good matches")).toHaveAttribute("aria-selected", "true")
   })
 
   for (const value of ["excluded", "excluded_families", "Skipped"]) {
-    test(`B1-P04 (:618) ?tab=${value} opens Ranked and drops the tab parameter`, async ({ page }) => {
+    test(`B1-P04 (:618) ?tab=${value} opens Good matches and drops the tab parameter`, async ({ page }) => {
       await openPostings(page, `?tab=${value}`)
-      await expect(tab(page, "Ranked")).toHaveAttribute("aria-selected", "true")
+      await expect(tab(page, "Good matches")).toHaveAttribute("aria-selected", "true")
       await expect.poll(() => new URL(page.url()).searchParams.has("tab")).toBe(false)
     })
   }
 })
 
 test.describe("empty states and the All hint (jppc :590, :597, :682, :689, :698, :705, :711)", () => {
-  test("B1-P05 (:682) Excluded families with no family excluded: none title and text, link Change job preferences to /settings#preferences", async ({ page }) => {
+  test("B1-P05 (:682) Not a match with nothing ruled out and no family excluded: the Nothing ruled out empty state (the old Excluded families none state has no tab of its own)", async ({ page }) => {
     await seedPosting(BOLA.email, { title: "Senior React Engineer", status: "ranked" })
-    await openPostings(page, "?tab=excluded_family")
-    const region = panel(page, "Excluded families")
-    await expect(region.getByText(B1.excludedNoneTitle, { exact: true })).toBeVisible()
-    await expect(region.getByText(B1.excludedNoneText, { exact: true })).toBeVisible()
-    await expect(region.getByRole("link", { name: B1.changePrefs, exact: true })).toHaveAttribute("href", "/settings#preferences")
+    await openPostings(page, "?tab=not_a_match")
+    const region = panel(page, "Not a match")
+    await expect(region.getByText(B1.skippedEmptyTitle, { exact: true })).toBeVisible()
+    await expect(region.getByText(B1.skippedEmptyText, { exact: true })).toBeVisible()
+    await expect(familiesSection(page)).toHaveCount(0)
   })
 
-  test("B1-P06 (:689) Excluded families with people management excluded and no posting in it: some title and text, no action", async ({ page }) => {
-    await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ people_management: "excluded" }) })
-    await seedPosting(BOLA.email, { title: "Senior React Engineer", status: "ranked" })
-    await openPostings(page, "?tab=excluded_family")
-    const region = panel(page, "Excluded families")
-    await expect(region.getByText(B1.excludedSomeTitle, { exact: true })).toBeVisible()
-    await expect(region.getByText(B1.excludedSomeText, { exact: true })).toBeVisible()
-    await expect(region.getByRole("link")).toHaveCount(0)
-    await expect(region.getByRole("button")).toHaveCount(0)
+  test("B1-P06 (:689) Not a match with only excluded-family postings: the Outside your role families list shows them and the Nothing ruled out state does not contradict it", async ({ page }) => {
+    await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
+    await seedPosting(BOLA.email, { title: "Senior iOS Engineer", family: "mobile", status: "skipped", skipReason: "excluded_role_family" })
+    await openPostings(page, "?tab=not_a_match")
+    await expect(familiesSection(page).getByRole("link", { name: /^Senior iOS Engineer at / })).toBeVisible()
+    await expect(page.getByText(B1.skippedEmptyTitle, { exact: true })).toHaveCount(0)
   })
 
-  test("B1-P07 (:698) Skipped by rules with nothing skipped: its own empty state and no action", async ({ page }) => {
+  test("B1-P07 (:698) Not a match with nothing skipped: its own empty state and no action", async ({ page }) => {
     for (let i = 0; i < 4; i += 1) await seedPosting(BOLA.email, { title: `Ranked ${i}`, status: "ranked" })
-    await openPostings(page, "?tab=skipped")
-    const region = panel(page, "Skipped by rules")
+    await openPostings(page, "?tab=not_a_match")
+    const region = panel(page, "Not a match")
     await expect(region.getByText(B1.skippedEmptyTitle, { exact: true })).toBeVisible()
     await expect(region.getByText(B1.skippedEmptyText, { exact: true })).toBeVisible()
     await expect(region.getByRole("link")).toHaveCount(0)
   })
 
-  test("B1-P08 (:705) the Ranked empty state names both skip tabs", async ({ page }) => {
+  test("B1-P08 (:705) the Good matches empty state tells the user how to get matches", async ({ page }) => {
     await seedPosting(BOLA.email, { title: "Weak One", status: "skipped", skipReason: "no_core_responsibilities" })
     await openPostings(page)
-    const region = panel(page, "Ranked")
+    const region = panel(page, "Good matches")
     await expect(region.getByText(B1.rankedEmptyTitle, { exact: true })).toBeVisible()
     await expect(region.getByText(B1.rankedEmptyText, { exact: true })).toBeVisible()
   })
 
-  test("B1-P09 (:711) Excluded families filtered to backend when only mobile is excluded gives the filter empty state", async ({ page }) => {
+  test("B1-P09 (:711) Not a match filtered to backend when only mobile is excluded gives the filter empty state", async ({ page }) => {
     await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
     for (let i = 0; i < 3; i += 1) await seedPosting(BOLA.email, { title: `Mobile ${i}`, family: "mobile", status: "skipped", skipReason: "excluded_role_family" })
-    await openPostings(page, "?tab=excluded_family&families=backend")
-    const region = panel(page, "Excluded families")
+    await openPostings(page, "?tab=not_a_match&families=backend")
+    const region = panel(page, "Not a match")
     await expect(region.getByText(B1.filterEmptyTitle, { exact: true })).toBeVisible()
     await expect(region.getByText(B1.filterEmptyText, { exact: true })).toBeVisible()
   })
 
-  test("B1-P10 (:590) the All tab with mobile excluded shows the hint under the count, linking to ?tab=excluded_family&families=backend", async ({ page }) => {
+  test("B1-P10 (:590) the All tab with mobile excluded shows the hint under the count, linking to ?tab=not_a_match&families=backend", async ({ page }) => {
     await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
     await seedPosting(BOLA.email, { title: "Backend Engineer", family: "backend", status: "ranked" })
     await openPostings(page, "?tab=all&families=backend")
     const region = panel(page, "All")
     await expect(region.getByText(B1.allExcludedHint, { exact: true })).toBeVisible()
     const link = region.getByRole("link", { name: B1.allExcludedHintLink, exact: true })
-    await expect(link).toHaveAttribute("href", "/postings?tab=excluded_family&families=backend")
+    await expect(link).toHaveAttribute("href", "/postings?tab=not_a_match&families=backend")
   })
 
   test("B1-P11 (:597) the All tab shows no hint when no family is excluded", async ({ page }) => {
@@ -140,10 +159,11 @@ test.describe("empty states and the All hint (jppc :590, :597, :682, :689, :698,
     await expect(page.getByText(B1.allExcludedHint)).toHaveCount(0)
   })
 
-  test("B1-P12 (copy key 92) the criteria empty body names Skipped by rules, never the old tab label", async ({ page }) => {
+  test("B1-P12 (copy key 92) the criteria empty body never uses the old tab labels", async ({ page }) => {
     await seedPosting(BOLA.email, { title: "Weak One", status: "skipped", skipReason: "weak_core_match" })
     await openPostings(page)
     await expect(page.getByText(B1.retiredSkippedTab)).toHaveCount(0)
+    await expect(page.getByText("Skipped by rules")).toHaveCount(0)
   })
 })
 
@@ -158,22 +178,18 @@ test.describe("count lines and paging (jppc :567, :666, :732)", () => {
   // Seeds keep the <other> tab's count different from "Showing 25 of 60 postings" so the return is the announcement.
   const weak = (i: number) => ({ title: `Weak ${i}`, status: "skipped" as const, skipReason: "weak_core_match" })
   for (const { name, query, other, seed } of [
-    { name: "Ranked", query: "", other: "All", seed: async () => {
+    { name: "Good matches", query: "", other: "All", seed: async () => {
       for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { title: `Ranked ${i}`, status: "ranked", minutesAgo: 60 + i })
       for (let i = 0; i < 2; i += 1) await seedPosting(BOLA.email, { ...weak(i), minutesAgo: 200 + i })
     } },
-    { name: "Skipped by rules", query: "?tab=skipped", other: "Ranked", seed: async () => {
+    { name: "Not a match", query: "?tab=not_a_match", other: "Good matches", seed: async () => {
       for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { ...weak(i), minutesAgo: 60 + i })
     } },
-    { name: "Excluded families", query: "?tab=excluded_family", other: "Ranked", seed: async () => {
-      for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { title: `Mobile ${i}`, family: "mobile", status: "skipped", skipReason: "excluded_role_family", minutesAgo: 60 + i })
-    } },
-    { name: "All", query: "?tab=all", other: "Ranked", seed: async () => {
+    { name: "All", query: "?tab=all", other: "Good matches", seed: async () => {
       for (let i = 0; i < 60; i += 1) await seedPosting(BOLA.email, { ...weak(i), minutesAgo: 60 + i })
     } },
   ] as const) {
     test(`B1-P13 (:567) opening on ${name} with 60 postings shows "Showing 25 of 60 postings" unannounced; after ${other} and back it is announced`, async ({ page }) => {
-      if (name === "Excluded families") await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
       await seed()
       const line = B1.countPartial(25, 60)
       const announced = page.getByRole("status").filter({ hasText: new RegExp(`^${escapeRegExp(line)}$`) })
@@ -199,10 +215,10 @@ test.describe("count lines and paging (jppc :567, :666, :732)", () => {
   // interception, which tier 3 forbids (qa.md; eslint no-restricted-properties). The server refuses a cursor
   // after a tier change the same way (400; use-postings-view.ts treats every 400 cursor alike), so that drives
   // the page here. The cross-tab 400 itself is api-tier: qa-b1-four-tabs.int-spec.ts (jppc :644).
-  test("B1-P14 (:666) after 2 pages, a refused cursor: Load more shows the error and Try again; Try again reloads page 1 and announces the restart", async ({ page }) => {
+  test("B1-P14 (:666) on Not a match, after 2 pages, a refused cursor: Load more shows the error and Try again; Try again reloads page 1 and announces the restart", async ({ page }) => {
     for (let i = 0; i < 55; i += 1) await seedPosting(BOLA.email, { title: `Weak ${i}`, family: "backend", status: "skipped", skipReason: "weak_core_match", minutesAgo: 60 + i })
-    const region = panel(page, "Skipped by rules")
-    await openPostings(page, "?tab=skipped")
+    const region = panel(page, "Not a match")
+    await openPostings(page, "?tab=not_a_match")
     await expect(region.getByText(B1.countPartial(25, 55), { exact: true })).toBeVisible()
     await page.getByRole("button", { name: B1.loadMore, exact: true }).click()
     await expect(region.getByText(B1.countPartial(50, 55), { exact: true })).toBeVisible()
@@ -227,10 +243,10 @@ test.describe("count lines and paging (jppc :567, :666, :732)", () => {
     await expect(page.getByRole("button", { name: B1.loadMore, exact: true })).toBeVisible()
   })
 
-  test("B1-P14b (:732) excluding mobile in another tab while paging Skipped by rules: the open cursor gets 400, and page 1 of Excluded families succeeds", async ({ page }) => {
+  test("B1-P14b (:732) excluding mobile in another tab while paging Not a match: the open skipped cursor gets 400, and page 1 of the excluded-family list succeeds on reload", async ({ page }) => {
     for (let i = 0; i < 30; i += 1) await seedPosting(BOLA.email, { title: `Weak ${i}`, family: "backend", status: "skipped", skipReason: "weak_core_match", minutesAgo: 60 + i })
-    await openPostings(page, "?tab=skipped")
-    await expect(panel(page, "Skipped by rules").getByText(B1.countPartial(25, 30), { exact: true })).toBeVisible()
+    await openPostings(page, "?tab=not_a_match")
+    await expect(panel(page, "Not a match").getByText(B1.countPartial(25, 30), { exact: true })).toBeVisible()
     await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
     const refused = page.waitForResponse(listResponse("skipped", true))
     await page.getByRole("button", { name: B1.loadMore, exact: true }).click()
@@ -238,20 +254,21 @@ test.describe("count lines and paging (jppc :567, :666, :732)", () => {
     await expect(page.getByRole("button", { name: B1.loadMoreRetry, exact: true })).toBeVisible()
     await expect(page.getByRole("status").filter({ hasText: new RegExp(`^${escapeRegExp(B1.announceLoadFailed)}$`) })).toHaveCount(1)
     const excluded = page.waitForResponse(listResponse("excluded_family", false))
-    await tab(page, "Excluded families").click()
+    await page.reload()
     expect((await excluded).status()).toBe(200)
-    await expect(tab(page, "Excluded families")).toHaveAttribute("aria-selected", "true")
+    await expect(tab(page, "Not a match")).toHaveAttribute("aria-selected", "true")
   })
 })
 
 test.describe("skip reasons on rows and details (jppc :360, :369, :779, :788; jcip :446, :455)", () => {
-  test("B1-P15 (jcip :446, jppc :779) saving react skips the ranked 'Senior Vue Engineer'; on the next load its Skipped by rules row says why", async ({ page }) => {
+  test("B1-P15 (jcip :446, jppc :779) saving react skips the ranked 'Senior Vue Engineer'; on the next load its Not a match row says why", async ({ page }) => {
     const vue = await seedPosting(BOLA.email, { title: "Senior Vue Engineer", status: "ranked" })
     await changePreferences(page, BOLA.email, { titleKeyword: "react" })
     expect(await postingState(BOLA.email, vue)).toEqual({ status: "skipped", skipReason: "keyword_mismatch" })
-    await openPostings(page, "?tab=skipped")
-    const row = panel(page, "Skipped by rules").getByRole("row").filter({ hasText: "Senior Vue Engineer" })
+    await openPostings(page, "?tab=not_a_match")
+    const row = panel(page, "Not a match").getByRole("row").filter({ hasText: "Senior Vue Engineer" })
     await expect(row.getByText(B1.rowSkipKeyword, { exact: true })).toBeVisible()
+    await expect(visibleText(row, "Not a match")).toBeVisible()
     await expect(page.getByText("Waiting to be checked")).toHaveCount(0)
   })
 
@@ -263,13 +280,13 @@ test.describe("skip reasons on rows and details (jppc :360, :369, :779, :788; jc
     await expect(page.getByRole("link", { name: B1.changePrefs, exact: true })).toHaveAttribute("href", "/settings#preferences")
   })
 
-  test("B1-P17 (jcip :455, jppc :360) excluding mobile skips the ranked 'Senior iOS Engineer'; the Excluded families row names Mobile", async ({ page }) => {
+  test("B1-P17 (jcip :455, jppc :360) excluding mobile skips the ranked 'Senior iOS Engineer'; the Outside your role families row names Mobile", async ({ page }) => {
     const ios = await seedPosting(BOLA.email, { title: "Senior iOS Engineer", family: "mobile", status: "ranked" })
     await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
     expect(await postingState(BOLA.email, ios)).toEqual({ status: "skipped", skipReason: "excluded_role_family" })
-    await openPostings(page, "?tab=excluded_family")
-    await expect(visibleText(panel(page, "Excluded families"), B1.rowSkipFamily(B1.familyMobile))).toBeVisible()
-    await tab(page, "Ranked").click()
+    await openPostings(page, "?tab=not_a_match")
+    await expect(visibleText(familiesSection(page), B1.rowSkipFamily(B1.familyMobile))).toBeVisible()
+    await tab(page, "Good matches").click()
     await expect(page.getByText("Senior iOS Engineer")).toHaveCount(0)
     await tab(page, "All").click()
     await expect(page.getByText("Senior iOS Engineer")).toHaveCount(0)
@@ -293,10 +310,10 @@ test.describe("skip reasons on rows and details (jppc :360, :369, :779, :788; jc
 })
 
 test.describe("the Frontend label (jppc :742, :757, :490)", () => {
-  test("B1-P20 (:742) the family panel, the Ranked row and the detail say Frontend, never Senior frontend", async ({ page }) => {
+  test("B1-P20 (:742) the family panel, the Good matches row and the detail say Frontend, never Senior frontend", async ({ page }) => {
     const id = await seedPosting(BOLA.email, { title: "Senior React Engineer", family: "senior_frontend", status: "ranked" })
     await openPostings(page)
-    await expect(panel(page, "Ranked").getByText(B1.familyFrontend, { exact: true }).first()).toBeVisible()
+    await expect(panel(page, "Good matches").getByText(B1.familyFrontend, { exact: true }).first()).toBeVisible()
     await page.getByRole("button", { name: new RegExp(`^${B1.familyTrigger}`) }).click()
     await expect(page.getByRole("dialog").getByRole("checkbox", { name: B1.familyFrontend, exact: true })).toBeVisible()
     await page.keyboard.press("Escape")

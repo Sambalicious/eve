@@ -17,7 +17,7 @@ export const relevanceCopy = {
       notCheckedYet: "Not checked yet",
       failed: "Not checked",
     },
-    notCheckedYet: { line: "Not checked while it was hidden. Use Check again on Job Postings." },
+    notCheckedYet: { line: "Not checked while it was hidden. Use Check again on Jobs." },
   },
   postingDetail: {
     posted: { label: "Posted" },
@@ -47,7 +47,7 @@ export const relevanceCopy = {
     allHidden: {
       title: "Every posting Eve found is hidden",
       body: "Your role families, seniority setting and the 60-day age limit decide what shows. The line above gives each reason.",
-      bodyUndated: "Posted dates fill in the next time Eve reads each Job Source. Your job criteria decide the rest.",
+      bodyUndated: "Posted dates fill in the next time Eve reads each job board. Your job criteria decide the rest.",
       action: "Change job criteria",
     },
     checkAgain: {

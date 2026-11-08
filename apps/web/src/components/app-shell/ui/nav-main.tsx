@@ -18,12 +18,12 @@ export interface NavItem {
   badge?: string | null
 }
 
-export function NavMain({ label, items }: { label: string; items: NavItem[] }) {
+export function NavMain({ label, items }: { label: string | null; items: NavItem[] }) {
   const location = useLocation()
 
   return (
     <SidebarGroup>
-      <SidebarGroupLabel>{label}</SidebarGroupLabel>
+      {label && <SidebarGroupLabel>{label}</SidebarGroupLabel>}
       <SidebarMenu>
         {items.map((item) => (
           <SidebarMenuItem key={item.title}>

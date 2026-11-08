@@ -137,7 +137,7 @@ describe("the own-record gate (AC 9.1, 9.2; DSH:222, DSH:239, DSH:267, DSH:319)"
     expect(text).toContain("New Hiring posts: 2")
     expect(text).not.toContain("New Stack posts")
     expect(text).not.toContain("Failing Alert feeds")
-    expect(summaryLine(text)).toBe("0 skipped, 0 failed, 0 uncertain, 2 new Hiring posts.")
+    expect(summaryLine(text)).toBe("0 not a match, 0 failed, 0 unsure, 2 new Hiring posts.")
   })
 
   it.each([true, false])("DSH:267 the Stack posts parts are byte-identical with or without her own record (shared %s)", (shared) => {
@@ -150,7 +150,7 @@ describe("the own-record gate (AC 9.1, 9.2; DSH:222, DSH:239, DSH:267, DSH:319)"
   })
 
   it("DSH:298 the Hiring count follows the Stack posts count as a separate count", () => {
-    expect(summaryLine(render({ hiringNewCount: 12 }).text)).toBe("0 skipped, 0 failed, 0 uncertain, 4 new Stack posts, 12 new Hiring posts.")
+    expect(summaryLine(render({ hiringNewCount: 12 }).text)).toBe("0 not a match, 0 failed, 0 unsure, 4 new Stack posts, 12 new Hiring posts.")
   })
 
   it.each([
@@ -162,7 +162,7 @@ describe("the own-record gate (AC 9.1, 9.2; DSH:222, DSH:239, DSH:267, DSH:319)"
   })
 
   it("DSH:319 without her own record the line ends with the Stack posts count", () => {
-    expect(summaryLine(render({ hiringVerified: false, newCount: 3 }).text)).toBe("0 skipped, 0 failed, 0 uncertain, 3 new Stack posts.")
+    expect(summaryLine(render({ hiringVerified: false, newCount: 3 }).text)).toBe("0 not a match, 0 failed, 0 unsure, 3 new Stack posts.")
   })
 
   it("DSH:330 a section with no Hiring record and no Hiring posts renders as before EPIC-0007 Phase 3", () => {
@@ -170,6 +170,6 @@ describe("the own-record gate (AC 9.1, 9.2; DSH:222, DSH:239, DSH:267, DSH:319)"
     const legacy: StackPostsSection = { groups: section().groups, hiring: section().hiring, verified: true, newPosts: [STACK_POST], newCount: 4, failingFeeds: [], hiringVerified: false, hiringNewPosts: [], hiringNewCount: 0, failingHiringFeeds: [] }
     const { text } = renderDailySummary(input(legacy), BASE)
     expect(text).not.toMatch(/Hiring posts/)
-    expect(summaryLine(text)).toBe("0 skipped, 0 failed, 0 uncertain, 4 new Stack posts.")
+    expect(summaryLine(text)).toBe("0 not a match, 0 failed, 0 unsure, 4 new Stack posts.")
   })
 })

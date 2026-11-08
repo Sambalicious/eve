@@ -481,12 +481,8 @@ Feature: Hiring posts kept and listed
     When she opens the Hiring view
     Then the "Hiring posts" section shows only the C-HP-POSTS-EMPTY-UNVERIFIED empty state
 
-  @empty-state @phase3 @ac-7.5 @ac-3.7 @r1 @r4
-  Scenario: The recorded-no-feeds empty state still points to the links section when that section is empty
-    Given "ada@example.com" targets only the Role family Other and has no Hiring Alert feeds
-    When she opens the Hiring view
-    Then the "Hiring posts" section shows the C-HP-POSTS-EMPTY-NOFEEDS empty state with the link "Go to hiring queries"
-    And following it moves to the "Hiring search links" section, which shows "No role family to search for" and its "Choose role families" link
+  # Superseded by the EPIC-0011 one-step confirm (superseded-scenarios.md S-03): the empty state has one action, "Set up alerts".
+  # The links section's own "No role family to search for" state is covered by hiring-search-links.feature.
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1

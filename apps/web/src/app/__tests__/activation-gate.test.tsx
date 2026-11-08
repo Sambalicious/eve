@@ -16,7 +16,7 @@ describe("Activation Gate (/activation)", () => {
     const { user, currentPath } = openSubmission("/dashboard", [entry(awaitingSample(), { roleTitle: "Sample one" })], {
       status: submissionStatus({ countingSamples: 2 }),
     })
-    await user.click(await screen.findByRole("link", { name: "Activation Gate" }))
+    await user.click(await screen.findByRole("link", { name: "Check first sends" }))
     expect(currentPath()).toBe("/activation")
     expect(await screen.findByRole("heading", { level: 2, name: "2 of 5 samples approved" })).toBeVisible()
     expect(screen.getByText(C_GATE_1)).toBeVisible()
@@ -204,7 +204,7 @@ describe("Sample review (/activation/:applicationId)", () => {
     openSample()
     expect(await screen.findByRole("heading", { level: 1, name: "Senior Frontend Engineer at Acme Payments" })).toBeVisible()
     expect(screen.getByText("R-1042")).toBeVisible()
-    expect(screen.getByText("Career Profile version 1")).toBeVisible()
+    expect(screen.getByText("Profile version 1")).toBeVisible()
     expect(await screen.findByText("Application System")).toBeVisible()
     expect(screen.getByRole("tab", { name: "Resume" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "Cover letter" })).toBeVisible()
@@ -475,8 +475,8 @@ describe("Sample review: approval answered pending (v1.8.0, F-QA5-01)", () => {
     server.events.on("request:start", ({ request }) => {
       if (new URL(request.url).pathname === `/v1/applications/${id}/submission`) gets++
     })
-    await user.click(within(screen.getByRole("navigation", { name: /breadcrumb/i })).getByRole("link", { name: "Activation Gate" }))
-    expect(await screen.findByRole("heading", { level: 1, name: "Activation Gate" })).toBeVisible()
+    await user.click(within(screen.getByRole("navigation", { name: /breadcrumb/i })).getByRole("link", { name: "Check first sends" }))
+    expect(await screen.findByRole("heading", { level: 1, name: "Check first sends" })).toBeVisible()
     await tick(60_000)
     server.events.removeAllListeners()
     expect(gets).toBe(0)

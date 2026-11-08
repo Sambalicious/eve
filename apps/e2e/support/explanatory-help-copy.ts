@@ -45,8 +45,8 @@ export const EH = {
   hiringCheck: "Check this job needs the employer's application link from a post, not the post link. Eve checks it with your usual rules.", // C-EH-HIRING-WHY-CHECK
   hiringCheckGo: "Go to Check this job", // C-EH-HIRING-WHY-CHECK-GO
   hiringFeeds:
-    "Hiring Alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you record permitted use. They miss some posts, and Eve hasn't vetted them.", // C-EH-HIRING-WHY-FEEDS
-  hiringFeedsGo: "Go to Hiring Alert feeds", // C-EH-HIRING-WHY-FEEDS-GO
+    "Hiring alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you confirm you may use these feeds. They miss some posts, and Eve hasn't vetted them.", // C-EH-HIRING-WHY-FEEDS
+  hiringFeedsGo: "Go to Hiring alert feeds", // C-EH-HIRING-WHY-FEEDS-GO
 
   // Shared
   popoverClose: "Close help", // C-EH-POPOVER-CLOSE

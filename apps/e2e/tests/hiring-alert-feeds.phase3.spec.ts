@@ -53,17 +53,20 @@ test.describe("Not recorded (HAF:314, :333, :352; HP:357)", () => {
     [BOLA.email, true],
     [BOLA.email, false],
   ] as const) {
-    test(`HAF-01 ${who} with no own record, shared record ${shared ? "recorded" : "not recorded"}: the not-recorded panel and no form`, async ({ page }) => {
+    test(`HAF-01 ${who} with no own record, shared record ${shared ? "recorded" : "not recorded"}: the confirm step, the not-confirmed hint and no form`, async ({ page }) => {
       await setSharedVerification(shared)
       const feedsResponse = page.waitForResponse((r) => new URL(r.url()).pathname === HIRING_FEEDS_PATH && r.request().method() === "GET")
       await signIn(page.context(), who)
-      await page.goto("/stack-posts?view=hiring")
+      await page.goto("/find-jobs#set-up-alerts")
       expect(await (await feedsResponse).json()).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false }) // r2 OWN-1
       const hiring = new HiringPhase3Page(page)
       const section = hiring.feedsSection()
-      await expect(section.getByText(P3.verifyMissingTitle, { exact: true })).toBeVisible()
-      await expect(section.getByText(P3.verifyMissingBody, { exact: true })).toBeVisible()
-      await expect(hiring.verifyMissingButton()).toBeVisible()
+      // TD-RW1: no per-section panel any more. The shared "Confirm you may use these feeds" step asks, and the section
+      // says there are no feeds yet and to confirm above.
+      await expect(hiring.confirmStep()).toBeVisible()
+      await expect(section.getByText(P3.hiringFeedsEmpty, { exact: true })).toBeVisible()
+      await expect(section.getByText(P3.unconfirmedHint, { exact: true })).toBeVisible()
+      await expect(hiring.confirmButton()).toBeVisible()
       await expect(hiring.feedUrlField()).toHaveCount(0)
       await expect(hiring.addFeedButton()).toHaveCount(0)
     })
@@ -130,7 +133,10 @@ test.describe("Record and update her own permitted use (HAF:362 to :421; AC 6.6;
     await expect(hiring.dialog()).toHaveCount(0)
     await expect(hiring.feedsSection().getByText(P3.verifyDone("21 Oct 2026"), { exact: true })).toBeVisible()
     await expect(hiring.feedsSection().getByRole("heading", { name: P3.feedsListTitle, exact: true })).toBeVisible()
-    await expect(hiring.feedUrlField()).toBeFocused()
+    // TD-RW1: the one confirm step records both lists, so the form appears in both sections and focus moves to the
+    // first form (the Alert feeds' Feed URL field), not to this section's.
+    await expect(hiring.feedUrlField()).toBeVisible()
+    await expect(page.getByRole("region", { name: P3.stackFeedsTitle, exact: true }).getByRole("textbox", { name: P3.feedUrlLabel, exact: true })).toBeFocused()
     await expect(hiring.feedsSection()).not.toContainText(BASIS)
     expect(await hiringVerification(BOLA.email)).toMatchObject({ verifiedOn: "2026-10-21", verificationBasis: BASIS })
     expect(await hiringVerification(ADA.email)).toBeNull()
@@ -154,14 +160,14 @@ test.describe("Record and update her own permitted use (HAF:362 to :421; AC 6.6;
     await expect(ada.feedsSection().getByText(P3.verifyDone("1 Oct 2026"), { exact: true })).toBeVisible()
     const adaBefore = await hiringVerification(ADA.email)
 
-    await bola.page.reload()
+    await bola.openAndWait() // reload collapses Set up alerts (EPIC-0011 FJ); reopen it as openAs does
     await expect(bola.verifyMissingButton()).toBeVisible()
     await bola.verifyMissingButton().click()
     await bola.saveVerification("2026-10-21", "Bola's basis")
     await expect(bola.feedsSection().getByText(P3.verifyDone("21 Oct 2026"), { exact: true })).toBeVisible()
 
     expect(await hiringVerification(ADA.email)).toEqual(adaBefore)
-    await ada.page.reload()
+    await ada.openAndWait()
     await expect(ada.feedsSection().getByText(P3.verifyDone("1 Oct 2026"), { exact: true })).toBeVisible()
     await ada.updateButton().click()
     await expect(ada.basisField()).toHaveValue("Ada's basis")
@@ -243,7 +249,7 @@ test.describe("Record and update her own permitted use (HAF:362 to :421; AC 6.6;
 
   test("HAF-11 a save without a valid CSRF token is 403 csrf_invalid and records nothing (HAF:545, HV:141)", async ({ page }) => {
     await signIn(page.context(), BOLA.email)
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     const response = await page.request.put(HIRING_VERIFICATION_PATH, { data: { verifiedOn: "2026-10-21", verificationBasis: "x" }, headers: { [CSRF_HEADER]: "not-the-token" } })
     expect(response.status()).toBe(403)
     expect(await response.json()).toEqual({ error: { code: "csrf_invalid", message: COPY.csrfInvalid } })
@@ -392,7 +398,7 @@ test.describe("Limit, duplicate and the other list (HAF:94 to :164, :254 to :294
     await insertHiringFeed(ADA.email, HFEED_A, "Frontend hiring")
     await onFeed(HFEED_A, { kind: "body", body: atomFeed([]) })
     await signIn(page.context(), ADA.email)
-    await page.goto("/stack-posts")
+    await page.goto("/find-jobs#set-up-alerts")
     const feeds = page.getByRole("region", { name: P3.stackFeedsTitle, exact: true })
     await expect(feeds).not.toContainText("Frontend hiring")
     const url = feeds.getByRole("textbox", { name: P3.feedUrlLabel, exact: true })

@@ -141,8 +141,8 @@ describe("E3 daily summary (AC 7.3)", () => {
   it("an empty day still has every section with its none line", () => {
     const email = renderDailySummary(summary(), BASE)
     expect(email.subject).toBe("Eve, 20 Oct 2026: 0 submitted, 0 need you")
-    expect(email.preheader).toBe("0 skipped, 0 failed, 0 uncertain.")
-    for (const line of ["No Applications were submitted today.", "Nothing needs you.", "No Uncertain Submissions.", "Nothing failed.", "Nothing was skipped."]) expect(email.text).toContain(line)
+    expect(email.preheader).toBe("0 not a match, 0 failed, 0 unsure.")
+    for (const line of ["No Applications were submitted today.", "Nothing needs you.", "No unsure sends.", "Nothing failed.", "No jobs were ruled out."]) expect(email.text).toContain(line)
     expect(email.text).toContain(`Open your dashboard: ${BASE}/dashboard`)
   })
 
@@ -167,16 +167,16 @@ describe("E3 daily summary (AC 7.3)", () => {
       BASE
     )
     expect(email.subject).toBe("Eve, 20 Oct 2026: 1 submitted, 4 need you")
-    expect(email.preheader).toBe("3 skipped, 1 failed, 2 uncertain.")
+    expect(email.preheader).toBe("3 not a match, 1 failed, 2 unsure.")
     expect(email.text).toContain("Automatic submissions: 1 of 5.")
     expect(email.text).toContain("Senior Frontend Engineer at Acme Payments (R-1042)")
-    expect(email.text).toContain(`Blocked Applications: 2 (${BASE}/blocked)`)
-    expect(email.text).toContain(`Uncertain Submissions: 2 (${BASE}/uncertain)`)
+    expect(email.text).toContain(`Blocked: 2 (${BASE}/blocked)`)
+    expect(email.text).toContain(`Unsure sends: 2 (${BASE}/uncertain)`)
     expect(email.text).toContain("Fullstack Engineer at Umbrella, submitted 10:15 WAT. A CAPTCHA appeared after the submit click, so receipt can't be confirmed; it won't be retried.")
     expect(email.text).toContain("Platform Engineer at Soylent, submitted 11:00 WAT. No confirmation seen; it won't be retried.")
     expect(email.text).toContain("Frontend Lead at Initech: document validation blocked")
     expect(email.text).toContain("Product Designer at Hooli: uncovered mandatory prerequisite")
-    expect(email.text).toContain("Frontend Engineer at Contoso: unsupported Application System. You can prepare it as a Manual Application.")
+    expect(email.text).toContain("Frontend Engineer at Contoso: unsupported Application System. You can prepare it anyway, then apply on the employer's site.")
     expect(email.text).toContain("Fullstack Engineer at Initech: posting closed")
   })
 

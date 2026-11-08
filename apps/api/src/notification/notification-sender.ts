@@ -26,20 +26,20 @@ const BATCH = 1
 export type SendRunResult = Readonly<{ sent: number; retrying: number; failed: number; skipped: "not_configured" | null }>
 
 export const SKIP_LABEL: Readonly<Record<string, (detail: string | null) => string>> = {
-  unsupported_application_system: () => "unsupported Application System",
-  // D44: the rule in the dashboard's inline words ("violated employment type rule").
-  violated_rule: (detail) => `violated ${detail === null ? "a" : ruleInlineLabel(detail)} rule`,
-  uncovered_mandatory_prerequisite: () => "uncovered mandatory prerequisite",
-  weak_core_match: () => "weak core Match",
+  unsupported_application_system: () => "Eve can't apply through this employer's application system",
+  // D44: the rule in the dashboard's inline words ("doesn't fit your employment type rule").
+  violated_rule: (detail) => (detail === null ? "doesn't fit one of your rules" : `doesn't fit your ${ruleInlineLabel(detail)} rule`),
+  uncovered_mandatory_prerequisite: () => "your profile doesn't show a required prerequisite",
+  weak_core_match: () => "your profile backs too few of the core responsibilities",
   no_core_responsibilities: () => "no core responsibilities found",
   // EPIC-0004 AC 5.9 and copy deck C-JC-SKIP-TECH: the dashboard line, verbatim.
-  technology_mismatch: () => "Skipped: doesn't mention your frameworks or technologies.",
+  technology_mismatch: () => "doesn't mention your frameworks or technologies",
 }
 
 /** Copy deck C-AA-35: a queued override dropped at a check. */
-const OVERRIDE_DROPPED = "posting no longer matches your override"
+const OVERRIDE_DROPPED = "the posting changed after you chose to prepare it anyway"
 
-/** v1.24.0 drop table, "Daily summary Skipped reason": `closed` and no-override drops stay "posting closed" (C-SKIP-7). */
+/** v1.24.0 drop table, "Daily summary Not a match reason": `closed` and no-override drops stay "posting closed" (C-SKIP-7). */
 export function droppedReason(detail: string | null, override: boolean): string {
   if (detail === "override_mismatch") return OVERRIDE_DROPPED
   if (detail === "hidden" && override) return OVERRIDE_DROPPED
@@ -132,7 +132,8 @@ export class NotificationSender {
     const identity = { applicationId: facts.id, role: facts.role_title ?? facts.title ?? "Role", company: facts.company ?? "Company", requisitionId: facts.requisition_id }
     // v1.24.0 (AA-4.6): only a stored decision gets the C-AA-32 line; a legacy override gets none (C-AA-33 reserved).
     const decision = facts.details_deleted_at === null ? storedDecision(facts) : null
-    const override = decision === null ? null : { reason: overrideReasonShort(decision) }
+    const reason = decision === null ? null : overrideReasonShort(decision)
+    const override = reason === null || !(await this.repository.advancedEnabled()) ? null : { reason }
     if (row.kind === "blocked") {
       if (!facts.blocked_reason) return null
       return renderBlocked({ ...identity, reason: facts.blocked_reason, subReason: facts.blocked_sub_reason, detail: facts.blocked_detail, override }, base)
@@ -157,21 +158,22 @@ export class NotificationSender {
 
   private async summaryInput(day: string): Promise<DailySummaryInput> {
     const facts = await this.repository.dailySummaryFacts(day)
+    const advanced = await this.repository.advancedEnabled()
     const name = (role: string | null, company: string | null) => ({ role: role ?? "Role", company: company ?? "Company" })
     return {
       watDay: day,
       automaticToday: facts.automaticToday,
-      submitted: facts.submitted.map((row) => ({ ...name(row.role, row.company), requisitionId: row.requisition_id, override: row.override })),
+      submitted: facts.submitted.map((row) => ({ ...name(row.role, row.company), requisitionId: row.requisition_id, override: advanced && row.override })),
       blockedCount: facts.counts.blocked,
       uncertainCount: facts.counts.uncertain,
-      uncertain: facts.uncertain.map((row) => ({ ...name(row.role, row.company), submittedAt: row.submit_clicked_at ?? row.updated_at, captchaAfterSubmit: row.captcha_after_submit, override: row.override })),
-      failures: facts.failures.map((row) => ({ ...name(row.role, row.company), reason: FAILURE_LABEL[row.state as keyof typeof FAILURE_LABEL], override: row.override })),
+      uncertain: facts.uncertain.map((row) => ({ ...name(row.role, row.company), submittedAt: row.submit_clicked_at ?? row.updated_at, captchaAfterSubmit: row.captcha_after_submit, override: advanced && row.override })),
+      failures: facts.failures.map((row) => ({ ...name(row.role, row.company), reason: FAILURE_LABEL[row.state as keyof typeof FAILURE_LABEL], override: advanced && row.override })),
       skipped: [
         // `not_software_role` has no catalogue label and is not listed (OPEN[designer]).
         ...facts.skipped
           .filter((row) => row.skip_reason !== null && row.skip_reason in SKIP_LABEL)
-          .map((row) => ({ ...name(row.title, row.company), reason: SKIP_LABEL[row.skip_reason!]!(row.skip_detail), manualPossible: row.skip_reason === "unsupported_application_system", override: row.override })),
-        ...facts.dropped.map((row) => ({ ...name(row.role, row.company), reason: droppedReason(row.detail, row.override), manualPossible: false, override: row.override })),
+          .map((row) => ({ ...name(row.title, row.company), reason: SKIP_LABEL[row.skip_reason!]!(row.skip_detail), manualPossible: row.skip_reason === "unsupported_application_system", override: advanced && row.override })),
+        ...facts.dropped.map((row) => ({ ...name(row.role, row.company), reason: droppedReason(row.detail, row.override), manualPossible: false, override: advanced && row.override })),
       ],
       globalPaused: facts.control.global_paused,
       costPaused: facts.control.cost_paused,

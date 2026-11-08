@@ -4,7 +4,7 @@ import type { RoleFamilyValue } from "@eve/contracts"
 
 import { ownRecord21Oct, rankedPosting, storedPost } from "@/shared/testing"
 import { openDocuments } from "./documents-helpers"
-import { checkRegion, openHiring } from "./hiring-view-helpers"
+import { checkRegion, openHiringFeeds as openHiring } from "./hiring-view-helpers"
 
 /**
  * EPIC-0007 Phase 3 QA gate: component tests for @phase3 scenarios in Gherkin r6 that
@@ -114,7 +114,7 @@ describe("HV:291 (r5) Check this job shows C-HP-CHECK-HELP-SOLO exactly when the
       })
       // Phase 3 is shipped in this build: its two sections are present.
       expect(
-        await screen.findByRole("region", { name: "Hiring Alert feeds" })
+        await screen.findByRole("region", { name: "Hiring alert feeds" })
       ).toBeInTheDocument()
       const links = await screen.findByRole("region", {
         name: "Hiring search links",
@@ -150,7 +150,7 @@ describe("HP:222 (r6) the privacy page states the posts retention under the 12-m
       "Detailed records are deleted automatically 12 months after creation, on the same date one year later. This covers documents, answers and Outcomes. Minimal records stay to block duplicates."
     )
     const posts = within(region).getByText(
-      "Eve deletes Stack posts and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each."
+      "Eve deletes posts from your field and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each."
     )
     expect(
       rule.compareDocumentPosition(posts) & Node.DOCUMENT_POSITION_FOLLOWING

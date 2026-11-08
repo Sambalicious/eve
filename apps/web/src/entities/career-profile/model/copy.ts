@@ -3,7 +3,9 @@ const countFormat = new Intl.NumberFormat("en-US")
 
 /** Career Profile copy from design-spec.r3.md, copy catalogue. Exact strings. */
 export const careerProfileCopy = {
-  pageTitle: "Career Profile",
+  pageTitle: "Profile",
+  /** AC-8.1. No copy deck slot yet: PROPOSAL, raised as BLOCKER[copywriter]. */
+  pageDescription: "The facts Eve may use. Every resume and cover letter it writes comes from these and nothing else.",
   uploadDisabled: "Approve Anthropic before uploading your resume.", // C-PROFILE-1
   reviewAndApprove: "Review and approve", // C-PROFILE-1 action
   chooseResume: "Choose resume", // C-PROFILE-UP-1
@@ -12,7 +14,7 @@ export const careerProfileCopy = {
   dropZoneText: "Drop your resume here. PDF or DOCX, up to 5 MB and 20 pages.", // C-PROFILE-UP-3
   replaceTitle: "Upload a new resume",
   replaceText: "Eve drafts a new version from it. Your approved profile stays in use until you approve the new draft.",
-  drafting: (filename: string) => `Drafting your Career Profile from ${filename}…`, // C-PROFILE-2
+  drafting: (filename: string) => `Drafting your profile from ${filename}…`, // C-PROFILE-2
   draftNotice:
     "This is a draft. Nothing in it is used for documents or answers until you approve it. Check every fact: documents can only claim what's here.", // C-PROFILE-3
   /** C-PROFILE-4, first sentence: the fallback when no reason is known. */

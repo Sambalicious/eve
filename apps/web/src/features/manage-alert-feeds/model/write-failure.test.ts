@@ -87,8 +87,8 @@ describe("verificationFieldMessages", () => {
     [field("verifiedOn", "missing"), { date: "Enter the verification date." }],
     [field("verifiedOn", "invalid"), { date: "Enter the verification date." }],
     [field("verifiedOn", "future_date"), { date: "Enter today or an earlier date." }],
-    [field("verificationBasis", "missing"), { basis: "Enter the basis for permitted use." }],
-    [field("verificationBasis", "invalid"), { basis: "Enter the basis for permitted use." }],
+    [field("verificationBasis", "missing"), { basis: "Enter the basis for your confirmation." }],
+    [field("verificationBasis", "invalid"), { basis: "Enter the basis for your confirmation." }],
     [field("verificationBasis", "too_long"), { basis: "Use 500 characters or fewer." }],
     [
       field("verificationBasis", "invalid_characters"),
@@ -101,7 +101,7 @@ describe("verificationFieldMessages", () => {
   it("every field error of one 400 is mapped together (CR-E5-01)", () => {
     expect(verificationFieldMessages([field("verifiedOn", "future_date"), field("verificationBasis", "missing")])).toEqual({
       date: "Enter today or an earlier date.",
-      basis: "Enter the basis for permitted use.",
+      basis: "Enter the basis for your confirmation.",
     })
   })
 })

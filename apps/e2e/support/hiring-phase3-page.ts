@@ -1,5 +1,6 @@
 import { type Locator, type Response, expect } from "@playwright/test"
 
+import { COPY } from "./copy.ts"
 import { HiringPage } from "./hiring-page.ts"
 import { P3 } from "./phase3-copy.ts"
 
@@ -14,12 +15,17 @@ export const ALERT_FEEDS_PATH = "/v1/stack-posts/alert-feeds"
  * role, accessible name and copy-deck text only.
  */
 export class HiringPhase3Page extends HiringPage {
-  /** Opens the Hiring view and waits for the Hiring Alert feeds section to leave its loading state. */
+  /**
+   * Opens Find jobs with Set up alerts open and waits for the Hiring Alert feeds section to leave its
+   * loading state. `query` is a raw query string such as "&page=2" or "?page=2".
+   */
   async openAndWait(query = ""): Promise<void> {
     const feedsLoaded = this.page.waitForResponse((r) => new URL(r.url()).pathname === HIRING_FEEDS_PATH && r.request().method() === "GET")
-    await this.page.goto(`/stack-posts?view=hiring${query}`)
+    const search = query === "" ? "" : `?${query.replace(/^[?&]/, "")}`
+    await this.page.goto(`${COPY.findPath}${search}`)
     await feedsLoaded
-    await expect(this.verifyMissingButton().or(this.updateButton())).toBeVisible()
+    await this.openAlerts()
+    await expect(this.confirmButton().or(this.updateButton()).first()).toBeVisible()
   }
 
   feedsSection(): Locator {
@@ -30,8 +36,19 @@ export class HiringPhase3Page extends HiringPage {
     return this.page.getByRole("region", { name: P3.postsTitle, exact: true })
   }
 
+  /** The one "Confirm you may use these feeds" step at the top of Set up alerts (shown while any list is unconfirmed). */
+  confirmStep(): Locator {
+    return this.page.getByRole("group", { name: P3.confirmTitle, exact: true })
+  }
+
+  /** Its "I confirm" button: opens the date-and-basis dialog, which records every unconfirmed list. */
+  confirmButton(): Locator {
+    return this.confirmStep().getByRole("button", { name: P3.confirmButton, exact: true })
+  }
+
+  /** TD-RW1: what used to be this section's own "Record permitted use" button is now the shared confirm step. */
   verifyMissingButton(): Locator {
-    return this.feedsSection().getByRole("button", { name: P3.verifyMissingAction, exact: true })
+    return this.confirmButton()
   }
 
   updateButton(): Locator {

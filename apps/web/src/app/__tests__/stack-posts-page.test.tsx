@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest"
 import { ALERT_FEEDS_PATH, JOB_CRITERIA_PATH, STACK_POSTS_PATH } from "@eve/contracts"
 
 import { routeSkeleton } from "@/components/page-skeletons"
-import { stackPostsCopy } from "@/entities/stack-post"
 import { apiErrorResponse, expiredSession, noSession, server, storedFeed, storedPost, verifiedOn20Oct } from "@/shared/testing"
 import { renderApp } from "./test-app"
 import { loadedFeeds, loadedPosts, openStackPosts, region } from "./stack-posts-helpers"
@@ -32,35 +31,36 @@ function linksOf(row: HTMLElement) {
 }
 
 describe("Stack posts page frame (stack-posts-page.feature)", () => {
-  it("@ac-1.1 sidebar: Work group entry after Documents with the Newspaper icon, opens the page and is current", async () => {
+  it("@ac-1.1 R5: the nav has Find jobs and no Stack posts entry; /stack-posts opens Find jobs at the Stack posts section", async () => {
     const { user, currentPath } = openStackPosts({ path: "/dashboard" })
 
-    const nav = await screen.findByRole("link", { name: "Documents" })
-    const workItems = [...nav.closest("ul")!.querySelectorAll("a")].map((a) => a.textContent)
-    expect(workItems).toEqual(["Job Postings", "Applications", "Documents", "Stack posts"])
-    const entry = screen.getByRole("link", { name: "Stack posts" })
-    expect(entry.querySelector("svg.lucide-newspaper")).not.toBeNull()
+    const entry = await screen.findByRole("link", { name: "Find jobs" })
+    expect(entry.querySelector("svg.lucide-search")).not.toBeNull()
+    expect(screen.queryByRole("link", { name: "Stack posts" })).not.toBeInTheDocument()
 
     await user.click(entry)
-    expect(currentPath()).toBe("/stack-posts")
-    expect(await screen.findByRole("heading", { level: 1, name: "Stack posts" })).toBeVisible()
-    expect(screen.getByRole("link", { name: "Stack posts" })).toHaveAttribute("aria-current", "page")
+    expect(await screen.findByRole("heading", { level: 1, name: "Find jobs" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Find jobs" })).toHaveAttribute("aria-current", "page")
+    expect(currentPath()).toBe("/find-jobs")
   })
 
-  it("@ac-1.1 @ac-9.2 Stack posts is in Work, Job Sources stays in Setup", async () => {
+  it("@ac-1.1 @ac-9.2 R5: Job Sources has no nav entry either; its content is in Set up alerts", async () => {
     openStackPosts({ path: "/dashboard" })
-    const stack = await screen.findByRole("link", { name: "Stack posts" })
-    const sources = screen.getByRole("link", { name: "Job Sources" })
-    expect(stack.closest("ul")).not.toBe(sources.closest("ul"))
-    expect(within(sources.closest("ul")!).getByRole("link", { name: "Settings" })).toBeInTheDocument()
+    await screen.findByRole("link", { name: "Find jobs" })
+    expect(screen.queryByRole("link", { name: "Job Sources" })).not.toBeInTheDocument()
   })
 
-  it("@ac-1.1 shows Search links, Alert feeds and Posts in order, even on a new installation; title is Stack posts · Eve", async () => {
+  it("@ac-1.1 shows Search links, Posts from your field and Set up alerts (with Alert feeds) in order, even on a new installation; title is Find jobs · Eve", async () => {
     openStackPosts()
     await loadedFeeds()
-    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
-    expect(titles).toEqual(["Search links", "Alert feeds", "Posts"])
-    expect(document.title).toBe("Stack posts · Eve")
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent ?? "")
+    expect(titles.filter((t) => ["Search links", "Posts from your field", "Set up alerts", "Alert feeds"].includes(t))).toEqual([
+      "Search links",
+      "Posts from your field",
+      "Set up alerts",
+      "Alert feeds",
+    ])
+    expect(document.title).toBe("Find jobs · Eve")
   })
 
   it("@ac-1.2 a visitor without a session is sent to sign-in and no Stack posts data is requested", async () => {
@@ -79,7 +79,7 @@ describe("Stack posts page frame (stack-posts-page.feature)", () => {
   })
 
   it("has a first-load skeleton with the page's own title", () => {
-    expect(routeSkeleton("/stack-posts")?.title).toBe(stackPostsCopy.pageTitle)
+    expect(routeSkeleton("/stack-posts")?.title).toBe("Find jobs")
   })
 
   it("each section shows its own skeleton while loading and its own load error with Try again", async () => {
@@ -89,7 +89,7 @@ describe("Stack posts page frame (stack-posts-page.feature)", () => {
     expect(await within(posts).findByText("Couldn't load this page.", {}, { timeout: 8000 })).toBeVisible()
     expect(within(posts).getByRole("button", { name: "Try again" })).toBeVisible()
     expect(within(await region("Search links")).getAllByRole("link", { name: /LinkedIn posts for React/ })).toHaveLength(1)
-    expect(within(await loadedFeeds()).getByText("Permitted use recorded 20 Oct 2026")).toBeVisible()
+    expect(within(await loadedFeeds()).getByText("Confirmed on 20 Oct 2026")).toBeVisible()
   }, 15000)
 
   it("Search links shows its load error without hiding the other sections", async () => {
@@ -111,7 +111,7 @@ describe("Stack posts page frame (stack-posts-page.feature)", () => {
     expect(within(tabA).queryByRole("listitem", { name: /^React posts/ })).not.toBeInTheDocument()
 
     view.unmount()
-    renderApp("/stack-posts")
+    renderApp("/find-jobs#set-up-alerts")
     const reloaded = await loadedFeeds()
     expect(await within(reloaded).findByRole("listitem", { name: "React posts, feed ending 6 5 4 3 2 1" })).toBeVisible()
   }, 15000)
@@ -241,7 +241,7 @@ describe("Search links (search-links.feature)", () => {
     expect(await navigator.clipboard.readText()).toBe(text)
     expect(button).toHaveTextContent("Copied")
     expect(button).toHaveFocus()
-    expect(screen.getByRole("status", { name: "" }).textContent ?? "").toBe(live)
+    expect(within(await region("Search links")).getByRole("status").textContent ?? "").toBe(live)
   })
 
   it("@ac-1.3 a refused copy is announced as failed, not as copied, and the text is selected", async () => {
@@ -318,7 +318,7 @@ describe("Search links (search-links.feature)", () => {
     view.career.state.jobCriteria = { ...view.career.state.jobCriteria, frameworks: ["Vue", "Nuxt"], version: 2 }
     expect((await groupRows())[0]).toHaveTextContent("React")
     view.unmount()
-    renderApp("/stack-posts")
+    renderApp("/find-jobs")
     await waitFor(async () => expect((await groupRows())[0]).toHaveTextContent("Vue, Nuxt"))
     expect(document.body.innerHTML).not.toContain("%22React%22")
   })
@@ -400,20 +400,21 @@ describe("External links and names (stack-posts-page.feature @ac-1.3 @ac-1.4)", 
     await groupRows()
     await loadedFeeds()
     await within(await region("Posts")).findByRole("link", { name: /Next/ })
-    screen.getByRole("link", { name: "Change job criteria" }).focus()
+    within(await region("Search links")).getByRole("link", { name: "Change job criteria" }).focus()
     const order: string[] = []
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 90; i++) {
       await user.tab()
       const el = document.activeElement as HTMLElement
       order.push(el.getAttribute("aria-label") ?? el.textContent ?? "")
     }
     const at = (pattern: RegExp) => order.findIndex((name) => pattern.test(name))
     expect(at(/^LinkedIn posts for/)).toBeLessThan(at(/^Google Alerts queries for/))
-    expect(at(/^Google Alerts queries for/)).toBeLessThan(at(/^Update permitted use for your Alert feeds/))
-    expect(at(/^Update permitted use for your Alert feeds/)).toBeLessThan(at(/^Remove React posts/))
+    // R5: the posts come before Set up alerts, so the feeds' controls follow the posts' paging.
+    expect(at(/^Google Alerts queries for/)).toBeLessThan(at(/^Post 50/))
+    expect(at(/^Post 50/)).toBeLessThan(at(/^Update your confirmation for Alert feeds/))
+    expect(at(/^Update your confirmation for Alert feeds/)).toBeLessThan(at(/^Remove React posts/))
     expect(at(/^Remove React posts/)).toBeLessThan(at(/^Add feed/))
-    expect(at(/^Add feed/)).toBeLessThan(at(/^Post 50/))
     expect(at(/Next/)).toBeGreaterThan(at(/^Post 1\b/))
-    // F-QA-E5-06: 70 tab presses over a full page; 1.6 s alone, over 5 s at host load ≥24.
-  }, 15000)
+    // F-QA-E5-06: 90 tab presses over a full page and the hiring sections before it.
+  }, 30000)
 })

@@ -18,7 +18,7 @@ import { renderApp } from "./test-app"
 
 /**
  * Signs in and installs the Job criteria, controls and Stack posts fakes, then
- * opens `path` (default `/stack-posts`). Criteria default to empty lists.
+ * opens `path` (default `/find-jobs#set-up-alerts`: Set up alerts open, as the old Stack posts page showed its feeds). Criteria default to empty lists.
  */
 export function openStackPosts(
   options: {
@@ -41,10 +41,12 @@ export function openStackPosts(
   )
   server.use(signedInSession, ...career.handlers, ...controlsApi.handlers, ...stack.handlers)
   const user = userEvent.setup({ delay: null })
-  return { ...renderApp(options.path ?? "/stack-posts"), career, stack, user }
+  return { ...renderApp(options.path ?? "/find-jobs#set-up-alerts"), career, stack, user }
 }
 
-export const region = (name: "Search links" | "Alert feeds" | "Posts") => screen.findByRole("region", { name })
+/** "Posts" is the Stack posts section, titled "Posts from your field" on Find jobs. */
+export const region = (name: "Search links" | "Alert feeds" | "Posts") =>
+  screen.findByRole("region", { name: name === "Posts" ? "Posts from your field" : name })
 
 export async function feedsRegion() {
   return region("Alert feeds")
@@ -55,7 +57,7 @@ export async function loadedFeeds() {
   const feeds = await feedsRegion()
   await waitFor(() =>
     expect(
-      within(feeds).queryByText("You haven't recorded permitted use") ?? within(feeds).queryByText(/^Permitted use recorded/)
+      within(feeds).queryByText(/Confirm above to add feeds\./) ?? within(feeds).queryByText(/^Confirmed on/)
     ).not.toBeNull()
   )
   return feeds

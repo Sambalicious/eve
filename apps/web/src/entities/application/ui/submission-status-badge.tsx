@@ -1,5 +1,6 @@
 import { Ban, CalendarClock, CircleCheck, CircleQuestionMark, CircleSlash, Hand, ListOrdered, LoaderCircle, RotateCcw, ShieldAlert, UserRound } from "lucide-react"
 
+import { plainWords } from "@/shared/lib/plain-words"
 import { Badge } from "@/shared/ui/badge"
 import { submissionCopy } from "../model/submission-copy"
 import { isSampleSubmitting, type Submission } from "../model/submission"
@@ -12,8 +13,9 @@ const spin = "animate-spin motion-reduce:animate-none"
  * yet already reads "Submitting" (v1.8.0). Otherwise null when the
  * Application hasn't entered submission, so the document badge shows instead.
  */
-export function SubmissionStatusBadge({ submission }: { submission: Submission }) {
-  const s = submissionCopy.status
+export function SubmissionStatusBadge({ submission, plain = false }: { submission: Submission; /** Advanced is off: plain words. */ plain?: boolean }) {
+  const raw = submissionCopy.status
+  const s = plain ? (Object.fromEntries(Object.entries(raw).map(([key, text]) => [key, plainWords(text)])) as typeof raw) : raw
   const submitting = <Badge variant="info"><LoaderCircle aria-hidden="true" className={spin} />{s.submitting}</Badge>
   switch (submission.state) {
     case null:

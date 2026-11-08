@@ -6,16 +6,17 @@
  * the product fails the test instead of passing with it.
  */
 export const COPY = {
-  // View frame
-  viewsTablist: "Stack posts views", // C-HP-VIEWS-SR
-  viewStack: "Stack posts", // C-HP-VIEW-STACK
-  viewHiring: "Hiring", // C-HP-VIEW-HIRING
-  docTitleHiring: "Hiring · Stack posts", // C-HP-DOC-TITLE (view first; a shell suffix may follow)
+  // EPIC-0011 R5: the Stack posts / Hiring view frame (tablist, two tabs) is gone. Both lists are sections of Find jobs.
+  findTitle: "Find jobs", // find.title (EXACT); also the document title
+  findPath: "/find-jobs", // architecture route table
+  setUpAlerts: "Set up alerts", // find.alerts.heading (EXACT); a collapsed section holding both Alert feeds lists
+  stackSectionTitle: "Posts from your field", // find.stack.heading (PROPOSAL), the former Stack posts "Posts"
+  stackLinksSectionTitle: "Search links", // find.search.heading (PROPOSAL)
 
   // Section titles (fixed)
   checkTitle: "Check this job", // C-HP-CHECK-TITLE
   hiringLinksTitle: "Hiring search links", // C-HP-LINKS-TITLE (Phase 1, must be absent)
-  hiringFeedsTitle: "Hiring Alert feeds", // C-HP-FEEDS-SEC-TITLE (Phase 3, must be absent)
+  hiringFeedsTitle: "Hiring alert feeds", // C-HP-FEEDS-SEC-TITLE (Phase 3, must be absent)
   hiringPostsTitle: "Hiring posts", // C-HP-POSTS-TITLE (Phase 3, must be absent)
 
   // Check this job
@@ -27,7 +28,7 @@ export const COPY = {
   urlLabel: "Application link", // C-HP-CHECK-URL-LABEL
   submit: "Check link", // C-HP-CHECK-SUBMIT
   pending: "Checking…", // C-HP-CHECK-PENDING
-  created: "Job Posting saved.", // C-HP-CHECK-CREATED
+  created: "Job Posting saved.", // C-HP-CHECK-CREATED (unchanged by EPIC-0011)
   view: "View it", // C-HP-CHECK-VIEW
   liWarn:
     "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one, or add the job description.", // C-HP-LI-WARN
@@ -48,12 +49,12 @@ export const COPY = {
   hiddenView: "View it", // addJobLink.hidden.view
   hiddenUndated: "no posted date", // addJobLink.hidden.reason.undated
   detailHiddenUndated: "Hidden from your board: no posted date.", // postingDetail.hidden.reason.undated
-  statusWaiting: "Waiting to be checked", // posting status badge
+  statusWaiting: "Checking", // posting status badge; EPIC-0011 ST:15 maps waiting_to_be_checked to the posting word "Checking"
 
   // EPIC-0005 Stack posts view (unchanged)
   stackLinksTitle: "Search links",
   stackFeedsTitle: "Alert feeds",
-  stackPostsTitle: "Posts",
+  stackPostsTitle: "Posts from your field", // was "Posts" before EPIC-0011 (find.stack.heading)
 
   // Sign-in (EPIC-0001 design-spec.r4.md copy catalogue)
   sessionEnded: "Your session ended. Sign in with Google again to continue where you left off.", // C-AUTH-2

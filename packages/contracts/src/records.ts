@@ -4,7 +4,7 @@ import { z } from "zod"
  * v1.11.0 (slice 7): manual Outcomes (AC 8, AC 9.3) and deleting detailed
  * records (AC 10.3, 10.4). design-spec r4 F9, F10, C-DATA-*, C-OUT-1.
  */
-export const outcomeTypeSchema = z.enum(["confirmation", "rejection", "interview_invitation", "request_for_action"])
+export const outcomeTypeSchema = z.enum(["confirmation", "rejection", "interview_invitation", "request_for_action", "offer"])
 export type OutcomeTypeValue = z.infer<typeof outcomeTypeSchema>
 
 export const outcomeSchema = z

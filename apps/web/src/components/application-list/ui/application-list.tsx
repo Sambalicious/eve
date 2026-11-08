@@ -1,7 +1,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Link } from "react-router-dom"
 
-import { applicationName, ApplicationStatusBadge, OverrideBadge, PastedApplicationBadge, type Application } from "@/entities/application"
+import { applicationName, BoardStageBadge, boardUiCopy, OverrideBadge, PastedApplicationBadge, type Application } from "@/entities/application"
+import { isAdvancedOn, useViewer } from "@/entities/viewer"
 import { fillCopy, retentionCopy } from "@/entities/retention"
 import { DeleteSelectedRecords } from "@/features/delete-detailed-records"
 import { formatWatDate } from "@/shared/lib/format-wat"
@@ -25,6 +26,7 @@ const SELECT_ALL = "Select all on this page"
  * adds "Expires {date}" (C-RET-14s, E5.7). Rows keep the order they are given.
  */
 export function ApplicationList({ applications: all }: { applications: readonly Application[] }) {
+  const advanced = isAdvancedOn(useViewer())
   const { page, pageCount, pageItems: applications, goTo } = usePagination(all)
   const selection = useSelection(applications.map((a) => a.id))
   const changePage = (next: number) => {
@@ -56,7 +58,7 @@ export function ApplicationList({ applications: all }: { applications: readonly 
               <TableHead className="w-8"><span className="sr-only">Select</span></TableHead>
               <TableHead>Application</TableHead>
               <TableHead>Requisition ID</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead>{boardUiCopy.listStage}</TableHead>
               <TableHead>Created</TableHead>
               <TableHead>{retentionCopy["applications.columns.expires"]}</TableHead>
             </TableRow>
@@ -75,9 +77,9 @@ export function ApplicationList({ applications: all }: { applications: readonly 
                 {/* v1.27.0 (B4): a pasted Application's requisition ID is synthetic; the cell renders empty. */}
                 <TableCell className="font-mono text-[13px] [overflow-wrap:anywhere] whitespace-normal">{app.pastedDescription ? null : app.requisitionId}</TableCell>
                 <TableCell>
-                  {/* Status and Override badges share one line in the table (design B5): never wrap, at least 207px. */}
+                  {/* Stage and Override badges share one line in the table (design B5): never wrap, at least 207px. */}
                   <div className="flex min-w-[13.5rem] flex-nowrap gap-1.5">
-                    <ApplicationStatusBadge state={app.state} />
+                    <BoardStageBadge app={app} advanced={advanced} />
                     {app.override && <OverrideBadge />}
                     {app.pastedDescription && <PastedApplicationBadge />}
                   </div>
@@ -101,7 +103,7 @@ export function ApplicationList({ applications: all }: { applications: readonly 
                 <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{app.requisitionId}</span>
               )}
               <div className="flex flex-wrap gap-1.5">
-                <ApplicationStatusBadge state={app.state} />
+                <BoardStageBadge app={app} advanced={advanced} />
                 {app.override && <OverrideBadge />}
                 {app.pastedDescription && <PastedApplicationBadge />}
               </div>

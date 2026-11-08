@@ -10,6 +10,7 @@ import {
 } from "@eve/contracts"
 
 import type { JobPostingStatus, StoredRule } from "../db/schema.js"
+import { ruleInlineLabel } from "../notification/rule-labels.js"
 
 /**
  * api-contract.md v1.24.0 "Apply anyway: bounds and consent", Terms. Pure rules
@@ -112,17 +113,20 @@ export function dropDetail(override: OverrideColumns | null, posting: PostingDec
 }
 
 /** Copy deck reason mapping, short form (C-AA-32 `{reason}`): reuses the C-SKIP-* daily-summary short forms. */
-export function overrideReasonShort(decision: OverrideDecision): string {
-  if (decision.status === "excluded") return `violated ${decision.violatedRules[0] ?? decision.skipDetail ?? "a"} rule`
+export function overrideReasonShort(decision: OverrideDecision): string | null {
+  if (decision.status === "excluded") {
+    const rule = decision.violatedRules[0] ?? decision.skipDetail
+    return rule ? `the posting not fitting your ${ruleInlineLabel(rule)} rule` : "the posting not fitting one of your rules"
+  }
   switch (decision.skipReason) {
     case "weak_core_match":
-      return "weak core Match"
+      return "your profile backing too few of the core responsibilities"
     case "no_core_responsibilities":
       return "no core responsibilities found"
     case "uncovered_mandatory_prerequisite":
-      return decision.skipDetail === null ? "uncovered mandatory prerequisite" : `uncovered mandatory prerequisite "${decision.skipDetail}"`
+      return decision.skipDetail === null ? "your profile not showing a required prerequisite" : `your profile not showing a required prerequisite "${decision.skipDetail}"`
     default:
-      return "its reason"
+      return null
   }
 }
 

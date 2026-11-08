@@ -212,7 +212,7 @@ describe("Saving families updates the Posting filter panel (AC-3.7)", () => {
     await view.user.click(within(region).getByRole("button", { name: "Save job criteria" }))
     expect(await findToast("Job criteria saved.")).toBeInTheDocument()
 
-    await view.user.click(screen.getByRole("link", { name: "Job Postings" }))
+    await view.user.click(screen.getByRole("link", { name: "Jobs" }))
     await view.user.click(await screen.findByRole("button", { name: "Role family" }))
     const panel = await screen.findByRole("dialog", { name: "Role family" })
     const labels = within(panel).getAllByRole("checkbox").map((b) => b.closest("label")?.textContent)

@@ -62,8 +62,8 @@ describe("v1.25.0 paths, limits and enums", () => {
   })
 
   it("adds two error codes, two skip reasons and the excluded_family tab", () => {
-    // v1.27.0 (EPIC-0010) appends nine codes after these two.
-    expect(apiErrorCodeSchema.options.slice(-11, -9)).toEqual(["preferences_stale", "timezone_change_rate_limited"])
+    // v1.27.0 (EPIC-0010) appends nine codes and v1.28.0 (EPIC-0011) one more after these two.
+    expect(apiErrorCodeSchema.options.slice(-12, -10)).toEqual(["preferences_stale", "timezone_change_rate_limited"])
     expect(skipReasonSchema.options.slice(-2)).toEqual(["excluded_role_family", "keyword_mismatch"])
     expect(postingsTabSchema.options).toEqual(["ranked", "skipped", "excluded_family", "all"])
     expect(postingsTabSchema.safeParse("excluded").success).toBe(false)

@@ -84,7 +84,7 @@ describe("Settings > Job preferences: the form", () => {
   it("excluding a family shows the note; excluding all is refused with the error summary focused", async () => {
     const { api, user } = openSettings({ record: record(1, { roleFamilyTiers: Object.fromEntries(Object.keys(DEFAULT_ROLE_FAMILY_TIERS).map((k) => [k, k === "backend" ? 1 : "excluded"])) as PreferencesValues["roleFamilyTiers"] }) })
     const region = await form()
-    expect(within(region).getByText("Postings in an excluded family go to the Excluded families tab. Eve never applies to them.")).toBeVisible()
+    expect(within(region).getByText("Postings in an excluded family go to the Not a match tab. Eve never applies to them.")).toBeVisible()
     await user.click(within(within(region).getByRole("radiogroup", { name: "Backend" })).getByRole("radio", { name: "Excluded" }))
     await user.click(primary())
     const summary = await screen.findByRole("alert")

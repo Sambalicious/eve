@@ -14,21 +14,21 @@ export function ApplicationStatusBadge({ state }: { state: ApplicationState }) {
       return (
         <Badge variant="info">
           <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-          {applicationCopy.badge.generating}
+          {applicationCopy.badge.draft}
         </Badge>
       )
     case "documents_blocked":
       return (
         <Badge variant="destructive">
           <CircleX aria-hidden="true" />
-          {applicationCopy.badge.blocked}
+          {applicationCopy.badge.draft}
         </Badge>
       )
     case "documents_failed":
       return (
         <Badge variant="warning">
           <TriangleAlert aria-hidden="true" />
-          {applicationCopy.badge.failed}
+          {applicationCopy.badge.draft}
         </Badge>
       )
     case "prepared":
@@ -36,7 +36,7 @@ export function ApplicationStatusBadge({ state }: { state: ApplicationState }) {
       return (
         <Badge variant="info">
           <FileCheck aria-hidden="true" />
-          {applicationCopy.badge.preparedForYou}
+          {applicationCopy.badge.draft}
         </Badge>
       )
   }

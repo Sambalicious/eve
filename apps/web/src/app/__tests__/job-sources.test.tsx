@@ -13,11 +13,11 @@ function boardRow(name: string) {
 
 describe("Job Sources: employer list (F1 step 7a)", () => {
   it("before approval: C-SRC-6, C-SRC-5, the companies with board URLs as text, the crypto flag, and the count", async () => {
-    const { user, currentPath } = openDiscovery("/dashboard")
+    const { currentPath } = openDiscovery("/sources")
 
-    await user.click(await screen.findByRole("link", { name: "Job Sources" }))
-    expect(currentPath()).toBe("/sources")
-    expect(await screen.findByRole("heading", { level: 1, name: "Job Sources" })).toBeVisible()
+    // EPIC-0011 R5: /sources opens Find jobs at the job boards, for the Operator.
+    expect(await screen.findByRole("heading", { level: 1, name: "Find jobs" })).toBeVisible()
+    expect(currentPath()).toBe("/find-jobs#job-sources")
     const card = await screen.findByRole("region", { name: "Employer list" })
     expect(
       within(card).getByText("Not approved yet. The daily 08:00 WAT discovery stays off until you approve this list. Pasted links still work.")

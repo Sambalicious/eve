@@ -29,15 +29,15 @@ function documentsRegion() {
 }
 
 describe("Application detail: header and evidence (slice 4 parts)", () => {
-  it("shows the name, Prepared for you, Career Profile version, requisition, employment type, Eligibility and Match", async () => {
+  it("shows the name, Draft, Profile version, requisition, employment type, Eligibility and Match", async () => {
     const posting = rankedPosting({ match: strongMatch(), unverifiedLabels: ["hours"] })
     const app = readyApplication({ jobPostingId: posting.id })
     openDocuments(`/applications/${app.id}`, { applications: [app] }, { discovery: { postings: [posting] } })
 
     expect(await screen.findByRole("heading", { level: 1, name: "Senior Frontend Engineer at Acme Payments" })).toBeVisible()
     expect(document.title).toBe("Senior Frontend Engineer at Acme Payments · Eve")
-    expect(screen.getByText("Prepared for you")).toBeVisible()
-    expect(screen.getByText("Career Profile version 1")).toBeVisible()
+    expect(screen.getByText("Draft")).toBeVisible()
+    expect(screen.getByText("Profile version 1")).toBeVisible()
     expect(screen.getByText("R-1042")).toBeVisible()
     expect(await screen.findByText("Direct employment")).toBeVisible()
     expect(screen.getByText("Unverified: hours")).toBeVisible()
@@ -58,12 +58,12 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
     expect(await within(outcomes).findByText("No Outcomes yet.")).toBeVisible()
   })
 
-  it("an unknown id shows C-ERR-3 with Back to Documents", async () => {
+  it("an unknown id shows C-ERR-3 with Back to Applications", async () => {
     openDocuments("/applications/30000000-0000-4000-8000-999999999999")
 
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeVisible()
     expect(screen.getByText("This Application doesn't exist or its records were cleared.")).toBeVisible()
-    expect(screen.getByRole("link", { name: "Back to Documents" })).toHaveAttribute("href", "/documents")
+    expect(screen.getByRole("link", { name: "Back to Applications" })).toHaveAttribute("href", "/applications")
   })
 })
 
@@ -147,7 +147,7 @@ describe("Application detail: Documents viewer (F5)", () => {
 
     await within(await documentsRegion()).findByTitle(/^Resume,/)
     expect(URL.revokeObjectURL).not.toHaveBeenCalled()
-    await user.click(screen.getByRole("link", { name: "Job Postings" }))
+    await user.click(screen.getByRole("link", { name: "Jobs" }))
 
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/1"))
   })
@@ -237,8 +237,8 @@ describe("Application detail: generating documents", () => {
     const app = readyApplication({ state: "prepared", careerProfileVersion: null, documents: [] })
     const { user, api } = openDocuments(`/applications/${app.id}`, { applications: [app] }, { fakeTimers: true })
 
-    expect(await screen.findByText("Prepared for you")).toBeVisible()
-    expect(screen.queryByText(/Career Profile version/)).not.toBeInTheDocument()
+    expect(await screen.findByText("Draft")).toBeVisible()
+    expect(screen.queryByText(/Profile version/)).not.toBeInTheDocument()
     expect(
       screen.getByText("No documents yet. Generate a resume and cover letter for this posting from your approved Career Profile.")
     ).toBeVisible()
@@ -248,9 +248,9 @@ describe("Application detail: generating documents", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Writing your resume and cover letter. This usually takes under a minute."
     )
-    expect(screen.getByText("Generating")).toBeVisible()
+    expect(screen.getByText("Draft")).toBeVisible()
     await advance(5000)
-    expect(await screen.findByText("Career Profile version 1")).toBeVisible()
+    expect(await screen.findByText("Profile version 1")).toBeVisible()
     expect(await screen.findByRole("link", { name: "Download PDF, Resume" })).toBeVisible()
     expect(api.requests).toEqual([{ method: "POST", path: `/v1/applications/${app.id}/documents/generate`, body: null }])
   })
@@ -279,7 +279,7 @@ describe("Application detail: generating documents", () => {
         "Your Career Profile and this posting are fine. The server's storage needs fixing, so another try may fail the same way until it is."
       )
     ).toBeVisible()
-    expect(screen.getByText("Not generated")).toBeVisible()
+    expect(screen.getByText("Draft")).toBeVisible()
     expect(screen.getAllByRole("button", { name: /Generate/ })).toHaveLength(1)
     await user.click(screen.getByRole("button", { name: "Generate again" }))
 

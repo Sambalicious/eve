@@ -126,7 +126,7 @@ describe("Application detail: submission states (slice 5)", () => {
   it("before submission nothing new shows: no Evidence card", async () => {
     const app = entry(submission())
     openSubmission(`/applications/${app.app.id}`, [app])
-    expect(await screen.findByText("Prepared for you")).toBeVisible()
+    expect(await screen.findByText("Draft")).toBeVisible()
     expect(screen.queryByRole("heading", { name: "Evidence" })).not.toBeInTheDocument()
   })
 })

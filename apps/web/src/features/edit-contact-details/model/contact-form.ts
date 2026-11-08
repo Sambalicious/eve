@@ -3,7 +3,7 @@ import { CONTACT_LINE_MAX, CONTACT_LINES_MAX, CONTACT_NAME_MAX } from "@/entitie
 /** C-SET-3 to C-SET-6, C-VAL-SET-3 to C-VAL-SET-5 (design-spec.r4.md). Exact strings. */
 export const contactFormCopy = {
   heading: "Contact details",
-  help: "These head every resume and cover letter. They're added after writing and are never sent to Anthropic.",
+  help: "These appear at the top of every resume and cover letter. Eve adds them after writing, so they're never sent to Anthropic.",
   nameLabel: "Full name",
   required: "Required",
   linesLabel: "Contact lines",

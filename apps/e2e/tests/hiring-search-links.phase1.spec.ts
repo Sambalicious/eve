@@ -204,7 +204,8 @@ test.describe("Family choice (AC 2.2)", () => {
     const requests = recordRequests(page)
     await hiring.familySelect().selectOption("backend")
     await expect(page).toHaveURL(/[?&]family=backend(&|$)/)
-    expect(new URL(page.url()).searchParams.get("view")).toBe("hiring")
+    // EPIC-0011 FJ: Find jobs is one screen with no tabs, so no view param; the family choice keeps the page.
+    expect(new URL(page.url()).pathname).toBe("/find-jobs")
     await expect.poll(async () => decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe(BACKEND)
     for (const href of await hiring.linkedinHrefs()) expect(decodedParam(href, "keywords")).toContain(BACKEND)
     await expect(page.getByRole("status").filter({ hasText: LINKS_COPY.liveFamily("Backend") })).toHaveCount(1)
@@ -240,8 +241,8 @@ test.describe("Family choice (AC 2.2)", () => {
     const hiring = await openAs(page, ADA.email)
     await hiring.familySelect().selectOption("backend")
     await expect(page).toHaveURL(/family=backend/)
-    await page.goto("/stack-posts")
-    await hiring.tab("Hiring").click()
+    // Leaving and returning to Find jobs without the query forgets the choice (the Role family lives in the URL only).
+    await page.goto("/find-jobs")
     await hiring.waitUntilReady()
     await expect(hiring.familySelect()).toHaveValue("senior_frontend")
     expect(new URL(page.url()).searchParams.get("family")).toBeNull()

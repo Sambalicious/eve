@@ -30,7 +30,7 @@ describe("AC-3.5 @AC-3.5 the hidden-count line (hidden-postings-board.feature:26
     expect(within(line).getByRole("link", { name: CHANGE })).toHaveAttribute("href", SETTINGS_HREF)
   })
 
-  it.each([["Ranked"], ["Skipped by rules"], ["All"]])("board:276 the same line shows on the %s tab", async (tab) => {
+  it.each([["Good matches"], ["Not a match"], ["All"]])("board:276 the same line shows on the %s tab", async (tab) => {
     const { user } = openBoard("/postings", { postings: [posting(), posting(), posting()], hiddenCounts: counts({ offTarget: 4, undated: 2 }) })
     await user.click(await screen.findByRole("tab", { name: tab }))
     await hiddenLine("6 postings hidden: 4 off-target roles and 2 with no posted date.")
@@ -68,7 +68,7 @@ describe("AC-3.5 @AC-3.5 the hidden-count line (hidden-postings-board.feature:26
   })
 
   it("board:322 the line ignores the Posting filter", async () => {
-    openBoard("/postings?tab=ranked&families=backend&keyword=zzz", { postings: [posting(), posting(), posting()], hiddenCounts: counts({ offTarget: 4 }) })
+    openBoard("/postings?tab=good&families=backend&keyword=zzz", { postings: [posting(), posting(), posting()], hiddenCounts: counts({ offTarget: 4 }) })
     await hiddenLine("4 postings hidden: 4 off-target roles.")
   })
 
@@ -88,7 +88,7 @@ describe("AC-3.5 @AC-3.5 the hidden-count line (hidden-postings-board.feature:26
 describe("AC-3.6 @AC-3.6 @AC-8.4 empty states with hidden postings (board:347-410)", () => {
   it("board:350 an empty Ranked tab keeps its own empty state and shows the linked line", async () => {
     openBoard("/postings", { postings: [posting({ status: "skipped", rank: null, skipReason: "weak_core_match" }), posting({ status: "skipped", rank: null, skipReason: "weak_core_match" })], hiddenCounts: counts({ offTarget: 5 }) })
-    expect(await screen.findByText("Nothing eligible right now")).toBeVisible()
+    expect(await screen.findByText("No good matches yet")).toBeVisible()
     const line = await hiddenLine("5 postings hidden: 5 off-target roles.")
     expect(within(line).getByRole("link", { name: CHANGE })).toBeVisible()
     expect(screen.queryByText("Every posting Eve found is hidden")).toBeNull()
@@ -104,15 +104,15 @@ describe("AC-3.6 @AC-3.6 @AC-8.4 empty states with hidden postings (board:347-41
 
   it("board:368 the all-hidden state does not show while a visible posting exists on another tab", async () => {
     openBoard("/postings", { postings: [posting({ status: "skipped", rank: null, skipReason: "weak_core_match" })], hiddenCounts: counts({ undated: 8 }) })
-    expect(await screen.findByText("Nothing eligible right now")).toBeVisible()
+    expect(await screen.findByText("No good matches yet")).toBeVisible()
     expect(screen.queryByText("Every posting Eve found is hidden")).toBeNull()
   })
 
   it("board:376 / migration:189 all 2,222 undated: the all-hidden state, the undated body, one link, and a line without a link", async () => {
     openBoard("/postings", { hiddenCounts: counts({ undated: 2222 }) })
     expect(await screen.findByRole("heading", { name: "Every posting Eve found is hidden" })).toBeVisible()
-    expect(screen.getByText("Posted dates fill in the next time Eve reads each Job Source. Your job criteria decide the rest.")).toBeVisible()
-    expect(screen.queryByText("No Job Postings yet")).toBeNull()
+    expect(screen.getByText("Posted dates fill in the next time Eve reads each job board. Your job criteria decide the rest.")).toBeVisible()
+    expect(screen.queryByText("No jobs yet")).toBeNull()
     const line = await hiddenLine("2,222 postings hidden: 2,222 with no posted date.")
     expect(within(line).queryByRole("link")).toBeNull()
     expect(criteriaLinks()).toHaveLength(1)
@@ -121,7 +121,7 @@ describe("AC-3.6 @AC-3.6 @AC-8.4 empty states with hidden postings (board:347-41
 
   it("board:388 with no postings at all, the first-run state and no line", async () => {
     openBoard("/postings")
-    expect(await screen.findByText("No Job Postings yet")).toBeVisible()
+    expect(await screen.findByText("No jobs yet")).toBeVisible()
     expect(screen.queryByText(/postings? hidden:/)).toBeNull()
   })
 
@@ -193,7 +193,7 @@ describe("AC-7.3 @AC-7.3 @AC-7.5 Check again on the board (check-again-and-worke
   const failed = () => posting({ status: "evaluation_failed", rank: null, evaluationFailure: "not_configured" })
   const notChecked = () => posting({ status: "not_checked", rank: null })
 
-  it.each([["Ranked"], ["Skipped by rules"], ["All"]])("check-again:150 the panel is above the tabs with count 3 on %s", async (tab) => {
+  it.each([["Good matches"], ["Not a match"], ["All"]])("check-again:150 the panel is above the tabs with count 3 on %s", async (tab) => {
     const { user } = openBoard("/postings", { postings: [failed(), failed(), notChecked()] })
     await user.click(await screen.findByRole("tab", { name: tab }))
     const button = await screen.findByRole("button", { name: "Check again" })
@@ -294,16 +294,16 @@ describe("AC-7.3 @AC-7.3 @AC-7.5 Check again on the board (check-again-and-worke
 })
 
 describe("AC-4.3 @AC-4.3 @AC-7.10 Not checked yet and failure lines (settings-apply, evaluation-failure-lines)", () => {
-  it("settings-apply:156 a not_checked posting shows the Not checked yet badge and its line on All", async () => {
+  it("settings-apply:156 a not_checked posting shows the Couldn't check word and its line on All", async () => {
     openBoard("/postings?tab=all", { postings: [posting({ status: "not_checked", rank: null })] })
-    expect((await screen.findAllByText("Not checked yet")).length).toBeGreaterThan(0)
-    expect(screen.getAllByText("Not checked while it was hidden. Use Check again on Job Postings.").length).toBeGreaterThan(0)
+    expect((await screen.findAllByText("Couldn't check")).length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Not checked while it was hidden. Use Check again on Jobs.").length).toBeGreaterThan(0)
   })
 
   it.each([
-    ["provider_error", "Not checked: Anthropic didn't answer. Use Check again on Job Postings to retry."],
-    ["invalid_output", "Not checked: the AI answer couldn't be used. Use Check again on Job Postings to retry."],
-    ["timed_out", "Not checked: the check took too long. Use Check again on Job Postings to retry."],
+    ["provider_error", "Not checked: Anthropic didn't answer. Use Check again on Jobs to retry."],
+    ["invalid_output", "Not checked: the AI answer couldn't be used. Use Check again on Jobs to retry."],
+    ["timed_out", "Not checked: the check took too long. Use Check again on Jobs to retry."],
     ["not_configured", "Not checked: the Anthropic API key isn't set on the server. Set it there, then use Check again."],
     ["no_career_profile", "Not checked: the Career Profile isn't approved. Approve it, then use Check again."],
   ] as const)("failure kind %s reads %j", async (kind, line) => {

@@ -58,8 +58,8 @@ describe("AA-5.1: not offered outside the queued state", () => {
   ])("%s", async (_label, sub) => {
     open(sub)
     await screen.findByRole("heading", { level: 1 })
-    // Wait for the submission: its status badge replaces "Prepared for you" when it has a state.
-    if (sub.state !== null) await waitFor(() => expect(screen.queryByText("Prepared for you")).not.toBeInTheDocument())
+    // Wait for the submission: its status badge replaces "Draft" when it has a state.
+    if (sub.state !== null) await waitFor(() => expect(screen.queryByText("Draft")).not.toBeInTheDocument())
     expect(screen.queryByRole("button", { name: /Remove from queue/ })).not.toBeInTheDocument()
   })
 
@@ -80,7 +80,7 @@ describe("AA-5.2: removing", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove from queue" }))
     expect(await findToast(SUCCESS)).toBeInTheDocument()
     expect(screen.getAllByText(SUCCESS)).toHaveLength(1)
-    expect(await screen.findByText("Prepared for you")).toBeVisible()
+    expect(await screen.findByText("Draft")).toBeVisible()
     expect(screen.queryByRole("button", { name: NAME })).not.toBeInTheDocument()
     expect(removeRequests(api, id)).toHaveLength(1)
     expect(api.state.submissions[id]).toMatchObject({ state: null, kind: null, queuedForWatDay: null })

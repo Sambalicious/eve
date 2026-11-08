@@ -61,7 +61,7 @@ export function SpendCard({ spend }: { spend: MonthlySpend }) {
         </p>
         <SpendBar spend={spend} />
         <NearCeilingLine spend={spend} />
-        <Link to="/settings#cost" className="w-fit text-sm underline underline-offset-4">
+        <Link to="/pause-and-cost#cost" className="w-fit text-sm underline underline-offset-4">
           {c.seeBreakdown}
         </Link>
       </CardContent>

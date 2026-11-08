@@ -28,10 +28,10 @@ describe("ruleInlineLabel", () => {
 })
 
 describe("emails print the inline words", () => {
-  it("daily summary: violated employment type rule; the five EPIC-0001 rules read as before", () => {
-    expect(SKIP_LABEL.violated_rule!("employment_type")).toBe("violated employment type rule")
-    expect(SKIP_LABEL.violated_rule!("industry")).toBe("violated industry rule")
-    expect(SKIP_LABEL.violated_rule!(null)).toBe("violated a rule")
+  it("daily summary: doesn't fit your employment type rule; the five EPIC-0001 rules read as before", () => {
+    expect(SKIP_LABEL.violated_rule!("employment_type")).toBe("doesn't fit your employment type rule")
+    expect(SKIP_LABEL.violated_rule!("industry")).toBe("doesn't fit your industry rule")
+    expect(SKIP_LABEL.violated_rule!(null)).toBe("doesn't fit one of your rules")
   })
 
   it("E1 Unverified line: employment type, seniority", () => {

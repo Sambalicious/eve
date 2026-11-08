@@ -71,6 +71,8 @@ const OPERATOR_TABLES = [
   "alert_feed_candidate_verification",
   // EPIC-0002 B1: A's Job Preferences record and history (0018, 0027).
   "job_preferences", "job_preferences_version",
+  // EPIC-0011: A's Advanced flag and notes (0033).
+  "candidate_view_setting",
 ] as const
 const SHARED_TABLES = ["employer_list_state", "remote_board", "evaluation_setting", "control_state", "spend_month", "ai_provider_approval"] as const
 /** EPIC-0008 (AR-5): the legacy shared Stack posts record stays for rollback but is not in `Database`; read raw, it must never change. */
@@ -108,6 +110,7 @@ async function seedOperatorRows(): Promise<void> {
   for (const version of [1, 7]) {
     await database.db.insertInto("career_profile_version").values({ candidate_id: op, version, status: version === 1 ? "approved" : "draft", source: "edit", resume_upload_id: null, sections: JSON.stringify([{ id: "s1", kind: "summary", title: SENTINEL, facts: [{ id: "f1", text: SENTINEL }] }]), created_at: at, approved_at: version === 1 ? at : null }).execute()
   }
+  await database.db.insertInto("candidate_view_setting").values({ candidate_id: op, advanced_enabled: true, simpler_note_due: false, improve_list_dismissed_at: null, updated_at: at }).onConflict((oc) => oc.column("candidate_id").doUpdateSet({ advanced_enabled: true })).execute()
   // EPIC-0008: A's own Stack posts record, sentinel-marked, so B's GET and PUT are checked over HTTP.
   await database.db.insertInto("alert_feed_candidate_verification").values({ candidate_id: op, verified_on: "2026-10-01", verification_basis: `${SENTINEL} stack basis`, updated_at: at }).execute()
   await database.db.insertInto("alert_feed").values({ candidate_id: op, id: A["alert-feed"], url: "https://www.google.com/alerts/feeds/11111111111111111111/3333333333333333333", label: SENTINEL, created_at: at, last_read_at: at, last_failure_reason: null, last_failed_at: null }).execute()
@@ -123,6 +126,7 @@ function concretePath(entry: RegistryCase, id: string | undefined): string {
   return entry.path
     .replace(":id", id ?? NEVER.application)
     .replace(":version", id ?? NEVER["career-profile-version"])
+    .replace(":note", "improve_results")
     .replace(":key", "remoteok")
     .replace(":file", "resume.pdf")
 }

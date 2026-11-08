@@ -38,6 +38,7 @@ import { http, HttpResponse, type JsonBodyType } from "msw"
 
 import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 import type { DocumentsApi } from "./documents-api"
+import type { MeApi } from "./me-api"
 
 /**
  * An in-memory stand-in for the slice 5 API (api-contract.md v1.7.0), layered
@@ -151,7 +152,17 @@ export function submissionStatus(overrides: Partial<SubmissionStatus> = {}): Sub
   }
 }
 
-export function createSubmissionApi(documents: DocumentsApi, initial: Partial<SubmissionApiState> = {}) {
+/** Options linking this fake to another fake's state; both are optional so existing tests stay unchanged. */
+export interface SubmissionApiOptions {
+  /**
+   * The `/v1/me` fixture state. Contract v1.28.0 MSW section: the server sets
+   * `advancedEnabled` and `advancedLocked` in the same `enabled: true` write, so a
+   * viewer refetch must see them (CR-01).
+   */
+  viewer?: MeApi["state"]
+}
+
+export function createSubmissionApi(documents: DocumentsApi, initial: Partial<SubmissionApiState> = {}, options: SubmissionApiOptions = {}) {
   const state: SubmissionApiState = {
     status: submissionStatus(),
     submissions: {},
@@ -267,6 +278,10 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       if (!parsed.success) return apiErrorResponse("bad_request")
       if (parsed.data.enabled && state.status.gatePassedAt === null) return apiErrorResponse("gate_requirements_unmet")
       state.status = { ...state.status, automaticEnabled: parsed.data.enabled }
+      // Contract v1.28.0: the same transaction sets Advanced on and locks it.
+      if (parsed.data.enabled && options.viewer) {
+        options.viewer.me = { ...options.viewer.me, advancedEnabled: true, advancedLocked: true }
+      }
       return respond(submissionStatusSchema, state.status)
     }),
     http.get(SUBMISSIONS_PATH, ({ request }) => {
@@ -388,8 +403,14 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       }
       Object.assign(s, { state: fresh ? "queued" : "not_submitted", markedNotSubmittedAt: NOW })
     }),
-    action("/v1/applications/:id/manual-complete", (s) => {
+    // v1.28.0 C3: no submission state is the Draft path (any Candidate); blocked is the Operator path; the rest conflict.
+    action("/v1/applications/:id/manual-complete", (s, id) => {
       if (s.state === "manual") return
+      if (s.state === null) {
+        if (s.sample !== null || app(id)?.detailsDeletedAt) return apiErrorResponse("application_state_conflict")
+        Object.assign(s, { state: "manual", manualCompletedAt: NOW })
+        return
+      }
       if (s.state !== "blocked") return apiErrorResponse("application_state_conflict")
       Object.assign(s, { state: "manual", manualCompletedAt: NOW })
     }),

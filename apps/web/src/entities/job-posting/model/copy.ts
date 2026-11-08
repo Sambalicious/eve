@@ -2,9 +2,13 @@ import { coveragePercent, type EmploymentType, type EvaluationFailure, type JobP
 
 /** Copy from design-spec.r4.md (copy catalogue, status vocabulary). Exact strings. */
 export const jobPostingCopy = {
-  pageTitle: "Job Postings",
+  pageTitle: "Jobs",
+  /** Copy deck jobs.description (PROPOSAL). */
+  pageDescription: "Jobs Eve found and jobs you pasted, with how well each fits your profile.",
+  /** Headings when Not a match shows two stacked sections (PROPOSAL). */
+  notMatchSections: { rules: "Doesn't fit your criteria", families: "Outside your role families" },
   /** copy-b1 keys 63 to 66 (`postings.tabs.*`, D17). */
-  tabs: { ranked: "Ranked", skipped: "Skipped by rules", excluded_family: "Excluded families", all: "All" },
+  tabs: { good: "Good matches", not_a_match: "Not a match", all: "All" },
   ruleLabel: {
     location: "Location",
     sponsorship: "Sponsorship",
@@ -72,22 +76,20 @@ export const jobPostingCopy = {
   status: {
     checking: "Checking",
     waiting: "Waiting to be checked",
-    skipped: "Skipped",
-    excluded: "Excluded",
   },
   /** C-SKIP-1 to C-SKIP-4a. */
   skip: {
-    violated: (rule: string) => `Excluded: violated ${ruleInline(rule)} rule.`,
-    uncovered: (prerequisite: string) => `Skipped: uncovered mandatory prerequisite "${prerequisite}".`,
-    unsupported: (system: string) =>
-      `Not submitted automatically: ${system} isn't a supported Application System. You can prepare it as a Manual Application.`,
+    violated: (rule: string) => violatedRuleLine(rule),
+    uncovered: (prerequisite: string) => `Your profile doesn't show a required prerequisite for this job: "${prerequisite}".`,
+    /** Copy deck posting.detail.applyOnSite (EXACT). The Application System name is no longer shown. */
+    unsupported: () => "You'll apply on the employer's site",
     /** C-SKIP-4: now only the fallback when a weak_core_match row has no numbers. */
-    weak: "Skipped: core Match isn't strong enough.",
+    weak: "Your profile doesn't back enough of the core responsibilities.",
     /** EPIC-0004 C-JC-SKIP-WEAK (fixed). {p} = floor(covered × 100 / total), {t} = the decision's threshold. */
-    weakBelow: (percent: number, threshold: number) => `Skipped: core Match ${percent}% is below your ${threshold}%.`,
+    weakBelow: (percent: number, threshold: number) => `Your profile backs only ${percent}% of the core responsibilities. Your minimum is ${threshold}%.`,
     /** EPIC-0004 C-JC-SKIP-TECH (fixed). */
-    technology: "Skipped: doesn't mention your frameworks or technologies.",
-    noCore: "Skipped: no core responsibilities found in the posting, so the Match can't be checked.",
+    technology: "This job doesn't mention the technologies you told Eve to look for.",
+    noCore: "Eve found no core responsibilities in this job, so it can't check the match.",
   },
   /** Status vocabulary: "Manual Application", secondary badge. */
   manualApplication: "Manual Application",
@@ -101,19 +103,22 @@ export const jobPostingCopy = {
   requisitionLabel: "Requisition ID",
   /** C-EMPTY-2. */
   emptyFirstRun: {
-    title: "No Job Postings yet",
-    text: "Discovery runs every day at 08:00 WAT across your enabled Job Sources. You can also paste a job link.",
-    action: "Choose Job Sources",
+    title: "No jobs yet",
+    /** Copy deck jobs.empty.all (PROPOSAL). */
+    text: "Every job Eve finds or you paste appears here. Paste one on Home to start.",
+    action: "Find jobs",
   },
   /** Ranked tab empty, later. */
   emptyRanked: {
-    title: "Nothing eligible right now",
-    text: "No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped by rules and Excluded families tabs.",
+    title: "No good matches yet",
+    /** Copy deck jobs.empty.good (PROPOSAL). */
+    text: "Jobs that fit your profile appear here. Paste one on Home or set up alerts.",
   },
   /** copy-b1 keys 69 to 75 (EPIC-0002 B1, F18a). */
   emptySkipped: {
-    title: "Nothing skipped by a rule",
-    text: "When Eve skips a job because of a rule, it shows here with the reason. Nothing is needed from you.",
+    title: "Nothing ruled out",
+    /** Copy deck jobs.empty.notMatch (PROPOSAL). */
+    text: "Jobs Eve rules out appear here, with the reason.",
   },
   emptyExcludedNone: {
     title: "No excluded role families",
@@ -123,13 +128,13 @@ export const jobPostingCopy = {
     title: "No postings in your excluded families",
     text: "Postings in a role family you excluded show here. Eve never applies to them.",
   },
-  /** `postings.allExcludedHint`: "Excluded families" is the link text. */
-  allExcludedHint: { before: "Postings in excluded role families aren't listed here. See ", link: "Excluded families", after: "." },
+  /** `postings.allExcludedHint`: "Not a match" is the link text. */
+  allExcludedHint: { before: "Postings in excluded role families aren't listed here. See ", link: "Not a match", after: "." },
   /** copy-b1 keys 88 to 91 (B-POST-2). */
   detailSkip: {
-    excludedFamily: (family: string) => `Skipped: ${family} is an excluded role family in your job preferences, so Eve won't apply to it.`,
-    keyword: (keyword: string) => `Skipped: the title doesn't contain "${keyword}", your saved keyword, so Eve won't apply to it.`,
-    keywordNoDetail: "Skipped: the title doesn't contain your saved keyword, so Eve won't apply to it.",
+    excludedFamily: (family: string) => `${family} is outside the role families you picked, so Eve won't apply to it.`,
+    keyword: (keyword: string) => `The title doesn't contain "${keyword}", your saved keyword, so Eve won't apply to it.`,
+    keywordNoDetail: "The title doesn't contain your saved keyword, so Eve won't apply to it.",
   },
   changePrefs: "Change job preferences",
   /** Where "Change job preferences" leads. */
@@ -152,7 +157,7 @@ export const jobPostingCopy = {
     /** C-JC-EMPTY-TITLE, C-JC-EMPTY-BODY, C-JC-EMPTY-ACTION. */
     emptyTitle: "No postings meet your job criteria.",
     /** copy-deck.r6 "B1 interim": names the renamed tab. */
-    emptyBody: "Skipped ones are on the Skipped by rules tab, each with its reason. Nothing was deleted.",
+    emptyBody: "Postings Eve ruled out are on the Not a match tab, each with its reason. Nothing was deleted.",
     change: "Change job criteria",
     /** Where "Change job criteria" leads. */
     settingsHref: "/settings#job-criteria",
@@ -204,9 +209,9 @@ export const employmentTypeLabel: Record<EmploymentType, string> = {
 export const evaluationFailureLine: Record<EvaluationFailure, string> = {
   not_approved: "Not checked: Anthropic isn't approved yet.",
   not_configured: "Not checked: the Anthropic API key isn't set on the server. Set it there, then use Check again.",
-  provider_error: "Not checked: Anthropic didn't answer. Use Check again on Job Postings to retry.",
-  invalid_output: "Not checked: the AI answer couldn't be used. Use Check again on Job Postings to retry.",
-  timed_out: "Not checked: the check took too long. Use Check again on Job Postings to retry.",
+  provider_error: "Not checked: Anthropic didn't answer. Use Check again on Jobs to retry.",
+  invalid_output: "Not checked: the AI answer couldn't be used. Use Check again on Jobs to retry.",
+  timed_out: "Not checked: the check took too long. Use Check again on Jobs to retry.",
   no_career_profile: "Not checked: the Career Profile isn't approved. Approve it, then use Check again.",
   posting_unavailable: "Not checked: the posting couldn't be read.",
 }
@@ -216,17 +221,29 @@ export const evaluationFailureLine: Record<EvaluationFailure, string> = {
  * `weak_core_match` line names the stored coverage and the decision's
  * threshold (C-JC-SKIP-WEAK); without numbers it falls back to C-SKIP-4.
  */
+export /** Copy deck home.result.reason.* (PROPOSAL): the four rules that can't be overridden keep their own line. */
+const RULE_LINES: Readonly<Record<string, string>> = {
+  location: "This job needs a location that doesn't fit your criteria.",
+  sponsorship: "This job doesn't offer the sponsorship you need.",
+  pay: "The pay is below your minimum.",
+  hours: "The hours don't fit your criteria.",
+}
+
+function violatedRuleLine(rule: string): string {
+  return RULE_LINES[rule.trim().toLowerCase()] ?? `This job doesn't fit your ${ruleInline(rule)} rule.`
+}
+
 export function skipLine(
   posting: Pick<JobPosting, "skipReason" | "skipDetail" | "applicationSystem" | "coverage"> & Partial<Pick<JobPosting, "roleFamily">>
 ): string | null {
-  const { skipReason: reason, skipDetail: detail, applicationSystem: system, coverage } = posting
+  const { skipReason: reason, skipDetail: detail, coverage } = posting
   switch (reason) {
     case "violated_rule":
       return jobPostingCopy.skip.violated(detail ?? "")
     case "uncovered_mandatory_prerequisite":
       return jobPostingCopy.skip.uncovered(detail ?? "")
     case "unsupported_application_system":
-      return jobPostingCopy.skip.unsupported(detail ?? system)
+      return jobPostingCopy.skip.unsupported()
     case "weak_core_match":
       return coverage && coverage.total > 0
         ? jobPostingCopy.skip.weakBelow(coveragePercent(coverage.covered, coverage.total), coverage.thresholdPercent)
@@ -239,16 +256,16 @@ export function skipLine(
       return NOT_SOFTWARE_LINE
     // Contract v1.25.0 (EPIC-0002 B1), copy-b1 keys 86 and 87 (`postings.list.skipExcludedFamily`, `postings.list.skipKeyword`).
     case "excluded_role_family":
-      return `Skipped: ${posting.roleFamily ? roleFamilyLabel[posting.roleFamily] : "This"} is an excluded role family.`
+      return `${posting.roleFamily ? roleFamilyLabel[posting.roleFamily] : "This role"} is outside the role families you picked.`
     case "keyword_mismatch":
-      return "Skipped: the title doesn't contain your saved keyword."
+      return "The title doesn't contain your saved keyword."
     case null:
       return null
   }
 }
 
 /** OPEN[designer] FE3-1: contract says "(none)" for this reason; a row still needs a reason line. */
-const NOT_SOFTWARE_LINE = "Skipped: not a software engineering role."
+const NOT_SOFTWARE_LINE = "This isn't a software engineering role."
 
 /** "2000.27" to "2,000.27". */
 function formatUsd(value: string): string {

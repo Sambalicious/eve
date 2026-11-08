@@ -57,7 +57,7 @@ export interface PayInput {
   readonly basis: "gross" | "net"
 }
 
-/** True when any family is set to Excluded (decides the Excluded families empty state and the All hint). */
+/** True when any family is set to Excluded (decides the Not a match excluded-family empty state and the All hint). */
 export function hasExcludedFamily(values: Pick<JobPreferencesValues, "roleFamilyTiers">): boolean {
   return Object.values(values.roleFamilyTiers).some((tier) => tier === "excluded")
 }

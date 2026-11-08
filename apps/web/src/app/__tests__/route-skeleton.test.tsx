@@ -8,7 +8,6 @@ import { approvedAnswerCopy } from "@/entities/approved-answer"
 import { careerProfileCopy } from "@/entities/career-profile"
 import { existingApplicationCopy } from "@/entities/existing-application"
 import { jobPostingCopy } from "@/entities/job-posting"
-import { jobSourceCopy } from "@/entities/job-source"
 import { renderApp } from "./test-app"
 import { server } from "@/shared/testing"
 
@@ -18,7 +17,7 @@ describe("first-load page skeletons", () => {
     ["/profile", careerProfileCopy.pageTitle],
     ["/answers", approvedAnswerCopy.pageTitle],
     ["/postings", jobPostingCopy.pageTitle],
-    ["/sources", jobSourceCopy.pageTitle],
+    ["/sources", "Find jobs"],
     ["/existing-applications", existingApplicationCopy.pageTitle],
     ["/documents", applicationCopy.documentsPageTitle],
     ["/activation", submissionCopy.gate.title],

@@ -1,9 +1,12 @@
 import { type Locator, type Page, type Request, expect, test } from "@playwright/test"
 
+import { SIDEBAR_NAV } from "../support/epic-0011-copy.ts"
+
 import { CSRF_HEADER, signIn } from "../support/db.ts"
 import { EXIST } from "../support/existing-applications-copy.ts"
 import { existingApplications, existingCompletedAt, insertExistingApplication, resetExistingApplications, setExistingCompletedAt } from "../support/existing-applications-db.ts"
 import { ExistingApplicationsPage, recordPosts } from "../support/existing-applications-page.ts"
+import { ensureProfileInUse, setAdvanced } from "../support/epic-0011-db.ts"
 import { ADA } from "../support/stack.ts"
 import { formatDay, watDay } from "../support/wat.ts"
 
@@ -53,10 +56,12 @@ async function openAs(page: Page): Promise<ExistingApplicationsPage> {
 }
 
 test.describe("Navigation and page frame (design-spec.r4.md:540, F1 6a)", () => {
-  test("EA-01 Setup > Existing applications in the sidebar opens the page: title, description, document title, current page", async ({ page }) => {
+  // EPIC-0011 AC-6.8 / OQ-8: "Existing applications" left the sidebar; Settings links to it as "Jobs you've already applied to".
+  test("EA-01 Settings > Jobs you've already applied to opens the page: title, description, document title; the sidebar has no such entry", async ({ page }) => {
     await signIn(page.context(), WHO)
-    await page.goto("/dashboard")
-    const link = page.getByRole("link", { name: EXIST.navItem, exact: true })
+    await page.goto("/settings")
+    await expect(page.locator(SIDEBAR_NAV).first().getByRole("link", { name: EXIST.navItem, exact: true })).toHaveCount(0)
+    const link = page.getByRole("link", { name: "Jobs you've already applied to", exact: true })
     await expect(link).toHaveAttribute("href", EXIST.path)
     const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === EXIST.apiPath && r.request().method() === "GET")
     await link.click()
@@ -65,7 +70,6 @@ test.describe("Navigation and page frame (design-spec.r4.md:540, F1 6a)", () => 
     await expect(page.getByRole("heading", { level: 1, name: EXIST.title, exact: true })).toBeVisible()
     await expect(page.getByText(EXIST.description, { exact: true })).toBeVisible()
     await expect(page).toHaveTitle(EXIST.docTitle)
-    await expect(page.getByRole("link", { name: EXIST.navItem, exact: true })).toHaveAttribute("aria-current", "page")
   })
 })
 
@@ -368,8 +372,12 @@ test.describe("Activation Gate row (C-GATE-6; C-GATE-7 retired; activation-gate.
   })
 })
 
-test.describe("Home setup checklist item 4 (F1 step 1, item 4)", () => {
+// EPIC-0011 AC-2.4 / AC-3.4: the "Set up Eve" checklist shows on Home only with Advanced on (the Operator's default);
+// with Advanced off the same step is the "Jobs you've already applied to" row of "Improve your results" (EA-21b).
+test.describe("Home setup checklist item 4 (F1 step 1, item 4), Advanced on", () => {
   async function item(page: Page): Promise<Locator> {
+    await setAdvanced(WHO, true)
+    await ensureProfileInUse(WHO)
     await signIn(page.context(), WHO)
     await page.goto("/dashboard")
     const li = page.getByRole("listitem").filter({ hasText: EXIST.checklistItem })
@@ -397,6 +405,35 @@ test.describe("Home setup checklist item 4 (F1 step 1, item 4)", () => {
     const li = await item(page)
     await expect(li.getByText("Done", { exact: true })).toBeVisible()
     await expect(li.getByRole("link")).toHaveCount(0)
+  })
+})
+
+test.describe("Improve your results row for existing applications (EPIC-0011 AC-2.4, AC-2.5), Advanced off", () => {
+  async function row(page: Page): Promise<Locator> {
+    await setAdvanced(WHO, false)
+    await ensureProfileInUse(WHO)
+    await signIn(page.context(), WHO)
+    await page.goto("/dashboard")
+    const li = page.getByRole("listitem").filter({ hasText: "Jobs you've already applied to" })
+    await expect(li).toHaveCount(1)
+    return li
+  }
+
+  test.afterAll(async () => {
+    await setAdvanced(WHO, true)
+  })
+
+  test("EA-21b none recorded: Not done, and Open links to /existing-applications; no 'Required for automatic submission' tag", async ({ page }) => {
+    const li = await row(page)
+    await expect(li.getByText("Not done", { exact: true })).toBeVisible()
+    await expect(li.getByRole("link", { name: /^Open/ })).toHaveAttribute("href", EXIST.path)
+    await expect(li.getByText(EXIST.checklistRequired)).toHaveCount(0)
+  })
+
+  test("EA-21c complete: Done", async ({ page }) => {
+    await setExistingCompletedAt(WHO, "2026-10-17T10:00:00Z")
+    const li = await row(page)
+    await expect(li.getByText("Done", { exact: true })).toBeVisible()
   })
 })
 

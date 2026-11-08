@@ -88,6 +88,8 @@ export const apiErrorCodeSchema = z.enum([
   "posting_still_checking",
   /** 409, on POST …/queue, …/sample and …/sample/approve for a manual-only Application */
   "manual_application_only",
+  // v1.28.0: EPIC-0011 PUT /v1/me/advanced (409)
+  "advanced_locked",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 
@@ -173,6 +175,11 @@ export const PASTE_DESCRIPTION_ERROR_MESSAGES = {
   /** C-PD-28 */
   posting_still_checking: "Eve is still checking your earlier description for this job. Try again when that finishes.",
   manual_application_only: "This Application is manual only. Eve never sends it, so it can't be queued or used as a sample. Nothing changed.",
+} as const satisfies Partial<Record<ApiErrorCode, string>>
+
+/** v1.28.0 (EPIC-0011): the exact message of `advanced_locked`. The api sends it; MSW handlers import it. */
+export const ADVANCED_ERROR_MESSAGES = {
+  advanced_locked: "Advanced stays on while automatic applying is on. Turn off automatic applying first.",
 } as const satisfies Partial<Record<ApiErrorCode, string>>
 
 /** v1.27.0: the message for each paste field problem, as the web shows it on that field. */
