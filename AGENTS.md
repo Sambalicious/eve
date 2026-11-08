@@ -301,33 +301,22 @@ routed as usual. Preview does not replace [6b] on the real candidate.
 
 ## Revision loop
 
-When any stage reports blockers, its output must include a **Blockers** section with each issue tagged to the responsible agent:
+Any stage with blockers lists each one in a **Blockers** section, tagged to its owner: `BLOCKER[backend-engineer]: description`.
 
-```
-BLOCKER[backend-engineer]: Payment webhook handler has no idempotency key — duplicate charges possible.
-BLOCKER[devops]: No rollback strategy defined for the database migration step.
-```
+To resolve a round:
 
-**To resolve a revision round:**
+1. Group blockers by owner. Send each owner its blockers, its original output (TL;DR and relevant sections), and the stage's evidence. If the owner is disabled, ask the user for a decision. Never activate the owner or waive the blocker.
+2. Re-run the affected owners. Save revised output as `<file>.rN.md`, where N is the round.
+3. Re-run every enabled downstream consumer in dependency order, with the same suffix.
+4. Re-run the affected gates: QA, Designer review (UI changes only), Security, Pentester (when enabled), fresh review, and Release Manager (when enabled, as `release-report.rN.md`).
+   - Keep each wave small. QA reruns the affected Gherkin scenarios and the regression safety net, and states its selection. A full run is required when the repair touches shared code, contracts, schemas, or configuration. Designer review reruns only when rendered UI changes. Security checks the changed candidate against its existing threat model. No selection waives a required gate on the changed candidate.
+5. Repeat until required gates pass and blockers are resolved, up to 3 rounds. Report `VERIFIED` without a release assessment. Report a release verdict only when one ran.
 
-1. Group blockers by agent. Route each to the enabled owner with the blocker description, that agent's original output (TL;DR + relevant sections), and the reporting stage's evidence. If the owner is disabled, surface the conflict for a user decision; do not activate it implicitly or waive the blocker.
-2. Re-run the affected agents. Save revised output as `<file>.r1.md` (e.g. `backend-spec.r1.md`). Increment the suffix on subsequent rounds (`.r2.md`, `.r3.md`).
-3. Re-run every enabled downstream agent that depends on the revised output, in the same dependency order as the original pipeline. Save each with the same `.rN` suffix.
-4. Re-run affected QA, Designer review (for UI changes), Security, Pentester (when enabled), and fresh independent review. If Release Manager is enabled, re-run it with the latest enabled outputs and save `release-report.rN.md`.
-   - Keep each wave small. QA reruns the scenarios in the affected Gherkin files plus the regression safety net, and states the selection; a full run is still required when the repair touches shared code, contracts, schemas, or configuration. Designer review reruns only when the repair changes rendered UI. Security reuses its threat model and checks the changed candidate against it. None of this waives a required gate on the changed candidate.
-5. Repeat until required gates pass and blockers are resolved, or the round reaches 3. Report `VERIFIED` without release assessment; report a release verdict only when that assessment ran.
+If 3 rounds end with blockers left, stop and surface them to the user.
 
-If 3 rounds are exhausted with blockers remaining, stop and surface them to the user for manual resolution.
+**Downstream reruns:** every consumed artifact is a task dependency. A changed artifact invalidates its producer and every transitive consumer, which rerun in dependency order. This includes Copywriter and SEO, and Growth, Data Analyst, and Pentester only when enabled. A candidate change invalidates candidate-specific verification, review, and release evidence. Keep unaffected artifacts explicitly: filenames never prove freshness. The controller computes this closure.
 
-**Downstream reruns:** record every consumed artifact as a task dependency. Changed
-artifacts invalidate their producer and every transitive consumer, which rerun in
-dependency order, including Copywriter and SEO. Include Growth, Data Analyst, and
-Pentester only when enabled and consuming changed artifacts. Candidate changes invalidate candidate-specific verification, review,
-and release evidence. Preserve unaffected artifacts explicitly; filenames alone
-do not establish freshness. The bounded controller computes this closure instead
-of maintaining a separate rerun map.
-
-**Re-run from step X prompt:** `.agents/reference/revision-prompt.md`.
+**Re-run prompt:** `.agents/reference/revision-prompt.md`.
 
 ## Epic ID format
 
