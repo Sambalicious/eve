@@ -17,9 +17,6 @@ import { ensureCsrfToken } from "@/entities/session"
 import { toast } from "@/shared/ui/toast"
 import { moveAction, outcomeForColumn, type MoveAction } from "./move-action"
 
-/** A board read this fresh is trusted without a refetch (contract: stale board, under 5 seconds old). */
-const FRESH_MS = 5_000
-
 type MoveStatus = { kind: "idle" } | { kind: "error"; message: string }
 
 function sameAction(a: MoveAction, b: MoveAction): boolean {
@@ -30,7 +27,7 @@ function sameAction(a: MoveAction, b: MoveAction): boolean {
 }
 
 /**
- * Runs one board move (R6). It refetches the board first, recomputes the move from the fresh card, and refuses
+ * Runs one board move (R6). It always refetches the board first (one read per move, so a card changed on another device is caught), recomputes the move from the fresh card, and refuses
  * with the conflict line when the card changed elsewhere; a 409 or 404 from the write does the same. Draft to
  * Applied is permanent (a confirm dialog sits in front of it); the others toast with Undo, which edits the
  * Outcome back, because no Outcome is deleted. `announce` feeds a polite live region.
@@ -53,7 +50,7 @@ export function useMoveApplication({ advanced, announce }: { advanced: boolean; 
     setStatus({ kind: "idle" })
     setPendingId(app.id)
     try {
-      const list = await queryClient.fetchQuery({ ...applicationsQueryOptions(), staleTime: FRESH_MS })
+      const list = await queryClient.fetchQuery({ ...applicationsQueryOptions(), staleTime: 0 })
       const fresh = list.find((a) => a.id === app.id)
       if (!fresh || !sameAction(moveAction(fresh, target, { advanced }), requested)) {
         fail(boardUiCopy.move.conflict)

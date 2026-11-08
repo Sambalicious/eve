@@ -19,7 +19,7 @@ import {
   type CareerSetupState,
   type SubmissionApiState,
 } from "@/shared/testing"
-import { createStackPostsApi } from "@/shared/testing/stack-posts-api"
+import { createHiringSearchInputsApi, createStackPostsApi } from "@/shared/testing"
 import { renderApp } from "./test-app"
 
 interface OpenOptions {
@@ -62,7 +62,8 @@ export function openEve(path: string, options: OpenOptions = {}) {
     ...documents.handlers,
     ...controls.handlers,
     ...submission.handlers,
-    ...stack.handlers
+    ...stack.handlers,
+    ...createHiringSearchInputsApi().handlers
   )
   const user = userEvent.setup({ delay: null })
   return { ...renderApp(path), user, meApi, documents, controls, submission, career, discovery, stack }
