@@ -23,7 +23,7 @@ export const LINKS_COPY = {
   linkGSr: (family: string, group: string) => `Google posts for ${family} roles, ${group} (opens in a new tab)`, // C-HP-LINK-G-SR
   alertsToggle: "Google Alerts query", // C-HP-ALERTQ-TOGGLE
   alertsHowTo: 'Create an alert with this query and set "Deliver to" to "RSS feed".', // C-HP-ALERTQ-HOWTO (before Phase 3)
-  alertsHowToFeeds: 'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring Alert feeds.', // C-HP-ALERTQ-HOWTO-FEEDS (Phase 3, must be absent)
+  alertsHowToFeeds: 'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring alert feeds.', // C-HP-ALERTQ-HOWTO-FEEDS (Phase 3, must be absent)
   alertsOpen: "Open Google Alerts", // C-SP-ALERTQ-OPEN
   queryLabel: "Hiring query", // C-HP-ALERTQ-LABEL
   copySr: (group: string) => `Copy hiring query for ${group}`, // C-HP-COPY-SR

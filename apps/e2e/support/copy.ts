@@ -16,7 +16,7 @@ export const COPY = {
   // Section titles (fixed)
   checkTitle: "Check this job", // C-HP-CHECK-TITLE
   hiringLinksTitle: "Hiring search links", // C-HP-LINKS-TITLE (Phase 1, must be absent)
-  hiringFeedsTitle: "Hiring Alert feeds", // C-HP-FEEDS-SEC-TITLE (Phase 3, must be absent)
+  hiringFeedsTitle: "Hiring alert feeds", // C-HP-FEEDS-SEC-TITLE (Phase 3, must be absent)
   hiringPostsTitle: "Hiring posts", // C-HP-POSTS-TITLE (Phase 3, must be absent)
 
   // Check this job

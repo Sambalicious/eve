@@ -117,11 +117,11 @@ test.describe("Lead line in every links state (AC-9)", () => {
     await expect(help.line("hiring")).toBeVisible()
   })
 
-  test("HH9-07 (HVH:198) with no Hiring Alert feeds and no permitted-use record, the line shows and the posts empty state is unchanged", async ({ page }) => {
+  test("HH9-07 (HVH:198) with no Hiring alert feeds and no confirmation, the line shows and the posts empty state is the Set up alerts one", async ({ page }) => {
     await resetPhase3()
     const help = await openHiring(page)
     await expect(help.line("hiring")).toBeVisible()
-    await expect(page.getByText(P3.postsEmptyUnverifiedTitle, { exact: true })).toBeVisible()
+    await expect(page.getByText(P3.postsEmptyHiring, { exact: true })).toBeVisible()
   })
 
   test("HH9-08 (HVH:208) an invited Candidate (Bola) sees the same line and exactly one (i)", async ({ page }) => {
@@ -151,7 +151,7 @@ test.describe("The (i) and its popover (AC-10)", () => {
     await expect(items.nth(1)).toContainText(EH.hiringCheck)
     await expect(items.nth(2)).toContainText(EH.hiringFeeds)
     // HVH:79: only after the record; incomplete and not vetted.
-    await expect(items.nth(2)).toContainText("only after you record permitted use")
+    await expect(items.nth(2)).toContainText("only after you confirm you may use these feeds")
     await expect(items.nth(2)).toContainText("They miss some posts, and Eve hasn't vetted them.")
     await expect(help.trigger("hiring")).toHaveAttribute("aria-expanded", "true")
   })

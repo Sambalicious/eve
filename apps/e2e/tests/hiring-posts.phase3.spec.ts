@@ -197,36 +197,37 @@ test.describe("Empty states (HP:357 to :424; AC 7.5)", () => {
     [ADA.email, true],
     [ADA.email, false],
   ] as const) {
-    test(`HP-10 ${who} with no own record (shared ${shared ? "recorded" : "not recorded"}): the not-recorded empty state`, async ({ page }) => {
+    test(`HP-10 ${who} with no own record (shared ${shared ? "recorded" : "not recorded"}): the Hiring posts empty state with its Set up alerts action`, async ({ page }) => {
       await setSharedVerification(shared)
       const hiring = await openAs(page, who)
       const posts = hiring.postsSection()
-      await expect(posts.getByText(P3.postsEmptyUnverifiedTitle, { exact: true })).toBeVisible()
-      await expect(posts.getByText(P3.postsEmptyUnverifiedBody, { exact: true })).toBeVisible()
-      await expect(posts.getByRole("link", { name: P3.postsEmptyUnverifiedAction, exact: true })).toBeVisible()
+      // EPIC-0011 repair wave 1: not confirmed and no feeds read the same (find.hiring.empty).
+      await expect(posts.getByText(P3.postsEmptyHiring, { exact: true })).toBeVisible()
+      await expect(posts.getByRole("link", { name: P3.setUpAlertsAction, exact: true })).toBeVisible()
     })
   }
 
-  test("HP-11 \"Go to Hiring Alert feeds\" moves focus to the Hiring Alert feeds heading, whose section holds \"Record permitted use\"", async ({ page }) => {
+  test("HP-11 \"Set up alerts\" in the empty state moves focus to the Set up alerts heading, whose section holds the confirm step", async ({ page }) => {
     const hiring = await openAs(page, BOLA.email)
-    await hiring.postsSection().getByRole("link", { name: P3.postsEmptyUnverifiedAction, exact: true }).click()
-    const heading = hiring.heading(P3.feedsTitle)
+    await hiring.postsSection().getByRole("link", { name: P3.setUpAlertsAction, exact: true }).click()
+    const heading = page.getByRole("heading", { level: 2, name: P3.setUpAlertsAction, exact: true })
     await expect(heading).toBeFocused()
     await expect(heading).toBeInViewport()
-    await expect(hiring.verifyMissingButton()).toBeVisible()
+    await expect(hiring.confirmButton()).toBeVisible()
   })
 
-  test("HP-12 after her first save the empty state moves to no feeds without a reload", async ({ page }) => {
+  test("HP-12 after her first confirmation the empty state stays (no feeds yet) and nothing reloads", async ({ page }) => {
     const hiring = await openAs(page, BOLA.email)
-    await expect(hiring.postsSection().getByText(P3.postsEmptyUnverifiedTitle, { exact: true })).toBeVisible()
+    await expect(hiring.postsSection().getByText(P3.postsEmptyHiring, { exact: true })).toBeVisible()
     let navigations = 0
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) navigations += 1
     })
     await hiring.verifyMissingButton().click()
     await hiring.saveVerification("2026-10-21", "Read terms.")
-    await expect(hiring.postsSection().getByText(P3.postsEmptyNoFeedsTitle, { exact: true })).toBeVisible()
-    await expect(hiring.postsSection().getByText(P3.postsEmptyUnverifiedTitle, { exact: true })).toHaveCount(0)
+    await expect(hiring.feedsSection().getByText(P3.verifyDone("21 Oct 2026"), { exact: true })).toBeVisible()
+    await expect(hiring.postsSection().getByText(P3.postsEmptyHiring, { exact: true })).toBeVisible()
+    await expect(hiring.postsSection().getByText(P3.postsEmptyWaitingTitle, { exact: true })).toHaveCount(0)
     expect(navigations).toBe(0)
   })
 
@@ -234,26 +235,35 @@ test.describe("Empty states (HP:357 to :424; AC 7.5)", () => {
     await setHiringVerification(ADA.email)
     await insertHiringFeed(ADA.email, HFEED_A)
     const hiring = await openAs(page, BOLA.email)
-    await expect(hiring.postsSection().getByText(P3.postsEmptyUnverifiedTitle, { exact: true })).toBeVisible()
+    await expect(hiring.postsSection().getByText(P3.postsEmptyHiring, { exact: true })).toBeVisible()
+    await expect(hiring.postsSection().getByText(P3.postsEmptyWaitingTitle, { exact: true })).toHaveCount(0)
   })
 
-  test("HP-14 own record, no feeds: no-feeds empty state whose link moves to Hiring search links", async ({ page }) => {
+  test("HP-14 own record, no feeds: the same empty state, whose action opens Set up alerts", async ({ page }) => {
     await setHiringVerification(ADA.email)
     await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: ["React"] })
     const hiring = await openAs(page, ADA.email)
     const posts = hiring.postsSection()
-    await expect(posts.getByText(P3.postsEmptyNoFeedsTitle, { exact: true })).toBeVisible()
-    await expect(posts.getByText(P3.postsEmptyNoFeedsBody, { exact: true })).toBeVisible()
-    await posts.getByRole("link", { name: P3.postsEmptyNoFeedsAction, exact: true }).click()
-    await expect(hiring.heading(LINKS_COPY.title)).toBeFocused()
+    await expect(posts.getByText(P3.postsEmptyHiring, { exact: true })).toBeVisible()
+    await posts.getByRole("link", { name: P3.setUpAlertsAction, exact: true }).click()
+    await expect(page.getByRole("heading", { level: 2, name: P3.setUpAlertsAction, exact: true })).toBeFocused()
   })
 
-  test("HP-15 only Other targeted: the no-feeds link lands on the links section's own \"No role family to search for\"", async ({ page }) => {
+  // superseded by one-step confirm: the no-feeds empty state no longer has a "Go to hiring queries" link (find.hiring.empty has one
+  // action, "Set up alerts"). See superseded-scenarios.md (S-03).
+  test.skip("HP-15 only Other targeted: the no-feeds link lands on the links section's own \"No role family to search for\"", async ({ page }) => {
     await setHiringVerification(ADA.email)
     await setHiringInputs(ADA.email, { families: ["other"] })
     const hiring = await openAs(page, ADA.email)
     await hiring.postsSection().getByRole("link", { name: P3.postsEmptyNoFeedsAction, exact: true }).click()
     await expect(hiring.heading(LINKS_COPY.title)).toBeFocused()
+  })
+
+  // Replacement for HP-15 (S-03): with only Other targeted, the links section itself shows "No role family to search for".
+  test("HP-15r only Other targeted: the Hiring search links section shows its own \"No role family to search for\" and its action", async ({ page }) => {
+    await setHiringVerification(ADA.email)
+    await setHiringInputs(ADA.email, { families: ["other"] })
+    await openAs(page, ADA.email)
     const links = page.getByRole("region", { name: LINKS_COPY.title, exact: true })
     await expect(links.getByText(LINKS_COPY.noFamilyTitle, { exact: true })).toBeVisible()
     await expect(links.getByRole("link", { name: LINKS_COPY.noFamilyAction, exact: true })).toBeVisible()
@@ -272,17 +282,16 @@ test.describe("Empty states (HP:357 to :424; AC 7.5)", () => {
     await insertHiringPosts(ADA.email, [{ title: "Kept one" }, { title: "Kept two" }])
     const hiring = await openAs(page, ADA.email)
     await expect(hiring.postRows()).toHaveCount(2)
-    for (const text of [P3.postsEmptyUnverifiedTitle, P3.postsEmptyNoFeedsTitle, P3.postsEmptyWaitingTitle]) {
+    for (const text of [P3.postsEmptyHiring, P3.postsEmptyWaitingTitle]) {
       await expect(hiring.postsSection().getByText(text, { exact: true })).toHaveCount(0)
     }
     for (const row of await hiring.postRows().all()) await expect(row).toContainText(P3.sourceRemoved)
   })
 
-  test("HP-18 exactly one empty state at a time: no record + a fixture feed + no posts shows only not-recorded", async ({ page }) => {
+  test("HP-18 exactly one empty state at a time: no confirmation + a fixture feed + no posts shows only the Set up alerts empty state", async ({ page }) => {
     await insertHiringFeed(BOLA.email, HFEED_A)
     const hiring = await openAs(page, BOLA.email)
-    await expect(hiring.postsSection().getByText(P3.postsEmptyUnverifiedTitle, { exact: true })).toBeVisible()
-    await expect(hiring.postsSection().getByText(P3.postsEmptyNoFeedsTitle, { exact: true })).toHaveCount(0)
+    await expect(hiring.postsSection().getByText(P3.postsEmptyHiring, { exact: true })).toBeVisible()
     await expect(hiring.postsSection().getByText(P3.postsEmptyWaitingTitle, { exact: true })).toHaveCount(0)
   })
 })

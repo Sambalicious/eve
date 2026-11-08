@@ -196,3 +196,26 @@ export async function approveAiProvider(): Promise<void> {
 export async function clearAiApproval(): Promise<void> {
   await withClient((client) => client.query("delete from ai_provider_approval where training_line = 'E11 training'"))
 }
+
+/** Gives `email` a contact name and a saved-once Job criteria version (two of the five "Improve your results" Done states). */
+export async function markContactAndCriteriaDone(email: string): Promise<void> {
+  await withClient(async (client) => {
+    const id = await candidateId(client, email)
+    await client.query(
+      "insert into candidate_contact (candidate_id, full_name, lines) values ($1, 'Bisi Adeyemi', $2::jsonb) on conflict (candidate_id) do update set full_name = excluded.full_name, lines = excluded.lines",
+      [id, JSON.stringify(["Lagos, Nigeria", "bisi@example.test"])]
+    )
+    await client.query("update job_criteria set version = greatest(version, 2) where candidate_id = $1", [id])
+  })
+}
+
+/**
+ * Replaces the rule results of a seeded posting for `email`, e.g. one `unverified` rule (ST:65). `rules` use the stored shape
+ * `{ rule, result, quote }`.
+ */
+export async function setRuleResults(email: string, postingId: string, rules: readonly { rule: string; result: string; quote: string }[]): Promise<void> {
+  await withClient(async (client) => {
+    const id = await candidateId(client, email)
+    await client.query("update eligibility_result set rules = $3::jsonb, eligible = $4 where candidate_id = $1 and job_posting_id = $2", [id, postingId, JSON.stringify(rules), !rules.some((r) => r.result === "violated")])
+  })
+}

@@ -156,7 +156,7 @@ test.describe("Needs you safety rule (AC-3.7)", () => {
     for (const route of ["/blocked", "/uncertain", "/activation"]) expect(hrefs).toContain(route)
   })
 
-  test("NAV:129 a Needs-you item that does not show for a non-Operator's ordinary Draft: a plain Draft never raises it", async ({ page, context }) => {
+  test("NAV:129x a Needs-you item that does not show for a non-Operator's ordinary Draft: a plain Draft never raises it", async ({ page, context }) => {
     await seedApplication(BOLA.email, { company: "Plain" })
     await signIn(context, BOLA.email)
     await openHome(page)
@@ -307,13 +307,27 @@ test.describe("hidden routes (AC-3.6)", () => {
     })
   }
 
-  test("ADV:141 Turn on Advanced from /blocked reveals the page content and turns the flag on", async ({ page, context }) => {
+  test("ADV:141 (Operator) Turn on Advanced from /blocked reveals the page content and turns the flag on", async ({ page, context }) => {
+    await setAdvanced(ADA.email, false)
+    await seedApplication(ADA.email, { company: "Hidden Blocked", submissionState: "blocked", blockedReason: "captcha" })
+    await signIn(context, ADA.email)
+    await page.goto("/blocked")
+    await page.getByRole("button", { name: E11.hiddenTurnOn }).click()
+    await expect(page.getByText(E11.hiddenNote)).toHaveCount(0)
+    await expect(page.getByText("E11 Hidden Blocked").first()).toBeVisible()
+    expect((await readAdvanced(ADA.email))?.advanced).toBe(true)
+  })
+
+  // F-02 decision (FE wave 3): a non-Operator cannot use automation pages yet, so after Turn on Advanced they see one plain
+  // "isn't available on your account yet" note instead of the page content and no load error.
+  test("ADV:141 (non-Operator) Turn on Advanced from /blocked turns the flag on and shows the single not-available note, no load error", async ({ page, context }) => {
     await seedApplication(BOLA.email, { company: "Hidden Blocked", submissionState: "blocked", blockedReason: "captcha" })
     await signIn(context, BOLA.email)
     await page.goto("/blocked")
     await page.getByRole("button", { name: E11.hiddenTurnOn }).click()
     await expect(page.getByText(E11.hiddenNote)).toHaveCount(0)
-    await expect(page.getByText("E11 Hidden Blocked").first()).toBeVisible()
+    await expect(page.getByText(E11.notAvailable)).toBeVisible()
+    await expect(page.getByText(/couldn't load/i)).toHaveCount(0)
     expect((await readAdvanced(BOLA.email))?.advanced).toBe(true)
   })
 

@@ -6,37 +6,39 @@
  */
 export const P3 = {
   // Hiring Alert feeds section
-  feedsTitle: "Hiring Alert feeds", // C-HP-FEEDS-SEC-TITLE
-  verifyMissingTitle: "You haven't recorded permitted use", // C-HP-VERIFY-MISSING-TITLE
-  verifyMissingBody:
-    "Eve reads your Hiring Alert feeds only after you record that reading them is permitted. Hiring search links and Check this job still work.", // C-HP-VERIFY-MISSING-BODY
-  verifyMissingAction: "Record permitted use", // C-HP-VERIFY-MISSING-ACTION
-  verifyDone: (date: string) => `Permitted use recorded ${date}`, // C-HP-VERIFY-DONE
+  feedsTitle: "Hiring alert feeds", // C-HP-FEEDS-SEC-TITLE (lower-case "alert" since EPIC-0011 repair wave 1)
+  // EPIC-0011 repair wave 1 (TD-RW1): the per-section "You haven't recorded permitted use" panel and its "Record
+  // permitted use" button are gone. One step at the top of Set up alerts ("Confirm you may use these feeds",
+  // button "I confirm") opens the date-and-basis dialog and records every list that is still unconfirmed.
+  confirmTitle: "Confirm you may use these feeds", // find.alerts.confirm.title (EXACT)
+  confirmButton: "I confirm", // find.alerts.confirm.button
+  unconfirmedHint: "Confirm above to add feeds.", // find.alerts.unconfirmedHint
+  hiringFeedsEmpty: "No hiring alert feeds yet. Add one to see hiring posts.", // find.alerts.hiringFeedsEmpty
+  verifyDone: (date: string) => `Confirmed on ${date}`, // C-HP-VERIFY-DONE
   verifyUpdate: "Update", // C-HP-VERIFY-UPDATE
-  verifyUpdateSr: "Update permitted use for Hiring Alert feeds", // C-HP-VERIFY-UPDATE-SR
-  dialogTitle: "Permitted use for Hiring Alert feeds", // C-HP-VERIFY-DIALOG-TITLE
-  dialogHelp:
-    "This record is yours and covers only your Hiring Alert feeds. Eve reads them only after it's saved. Only you see the basis.", // C-HP-VERIFY-DIALOG-HELP
-  verifySubmit: "Save permitted use", // C-HP-VERIFY-SUBMIT
-  verifySaved: "Permitted use saved.", // C-HP-VERIFY-SAVED
-  verifyErrNet: "Couldn't save permitted use. Nothing changed. Try again.", // C-HP-VERIFY-ERR-NET
+  verifyUpdateSr: "Update your confirmation for hiring alert feeds", // C-HP-VERIFY-UPDATE-SR
+  dialogTitle: "Confirm you may use these feeds", // C-HP-VERIFY-DIALOG-TITLE
+  dialogHelp: "Eve reads these feeds for you. Confirm that you are allowed to use them. Only you see the basis.", // C-HP-VERIFY-DIALOG-HELP
+  verifySubmit: "I confirm", // C-HP-VERIFY-SUBMIT
+  verifySaved: "Confirmation saved.", // C-HP-VERIFY-SAVED
+  verifyErrNet: "Couldn't save your confirmation. Nothing changed. Try again.", // C-HP-VERIFY-ERR-NET
   feedsListTitle: "Your feeds", // C-HP-FEEDS-TITLE
   feedsCount: (n: number) => `${n} of 10`, // C-HP-FEEDS-COUNT
   feedsNone: "None yet. Create an alert from a query in Hiring search links.", // C-HP-FEEDS-NONE
   feedAdd: "Add feed", // C-HP-FEED-ADD
-  feedErrLimit: "The limit is 10 Hiring Alert feeds. Remove one to add another.", // C-HP-FEED-ERR-LIMIT
-  feedErrOtherList: "This feed is already an Alert feed under Stack posts. Remove it there to add it here.", // C-HP-FEED-ERR-OTHER-LIST
-  feedFallbackName: "Hiring Alert feed", // C-HP-FEED-FALLBACK-NAME
-  feedAdded: "Hiring Alert feed added.", // C-HP-FEED-ADDED
-  removeTitle: "Remove this Hiring Alert feed?", // C-HP-REMOVE-TITLE
-  removeDone: "Hiring Alert feed removed.", // C-HP-REMOVE-DONE
+  feedErrLimit: "The limit is 10 Hiring alert feeds. Remove one to add another.", // C-HP-FEED-ERR-LIMIT
+  feedErrOtherList: "This feed is already one of your other alert feeds. Remove it there to add it here.", // C-HP-FEED-ERR-OTHER-LIST
+  feedFallbackName: "Hiring alert feed", // C-HP-FEED-FALLBACK-NAME
+  feedAdded: "Hiring alert feed added.", // C-HP-FEED-ADDED
+  removeTitle: "Remove this Hiring alert feed?", // C-HP-REMOVE-TITLE
+  removeDone: "Hiring alert feed removed.", // C-HP-REMOVE-DONE
 
   // Reused EPIC-0005 strings
   verifyDateLabel: "Verification date", // C-SP-VERIFY-DATE-LABEL
-  verifyBasisLabel: "Basis for permitted use", // C-SP-VERIFY-BASIS-LABEL
+  verifyBasisLabel: "Basis for your confirmation", // C-SP-VERIFY-BASIS-LABEL
   verifyDateErr: "Enter the verification date.", // C-SP-VERIFY-DATE-ERR
   verifyDateFuture: "Enter today or an earlier date.", // C-SP-VERIFY-DATE-FUTURE
-  verifyBasisErr: "Enter the basis for permitted use.", // C-SP-VERIFY-BASIS-ERR
+  verifyBasisErr: "Enter the basis for your confirmation.", // C-SP-VERIFY-BASIS-ERR
   verifyBasisLong: "Use 500 characters or fewer.", // C-SP-VERIFY-BASIS-LONG
   cancel: "Cancel", // C-SP-CANCEL
   feedUrlLabel: "Feed URL", // C-SP-FEED-URL-LABEL
@@ -47,7 +49,7 @@ export const P3 = {
   removeConfirm: "Remove feed", // C-SP-REMOVE-CONFIRM
   feedRemoveSr: (name: string, digits: string) => `Remove ${name}, feed ending ${digits.split("").join(" ")}`, // C-SP-FEED-REMOVE-SR
   feedRowName: (name: string, digits: string) => `${name}, feed ending ${digits.split("").join(" ")}`, // FeedRow aria-label
-  stackFeedErrOtherList: "This feed is already a Hiring Alert feed. Remove it from the Hiring view to add it here.", // C-SP-FEED-ERR-OTHER-LIST
+  stackFeedErrOtherList: "This feed is already a hiring alert feed. Remove it there to add it here.", // C-SP-FEED-ERR-OTHER-LIST
   stackFeedAdd: "Add feed", // C-SP-FEED-ADD
   stackFeedsTitle: "Alert feeds", // C-SP-FEEDS-SEC-TITLE
 
@@ -66,15 +68,19 @@ export const P3 = {
   pagePrev: "Previous", // C-SP-PAGE-PREV
   sourceRemoved: "Removed feed", // C-SP-SOURCE-REMOVED
   source: (name: string) => `from ${name}`, // C-SP-SOURCE
+  // EPIC-0011 repair wave 1 (find.hiring.empty): "not confirmed" and "no feeds" read the same, with one action that opens Set up alerts.
+  postsEmptyHiring: "Hiring posts appear here once you set up job alerts. You can also use the search links above.", // find.hiring.empty
+  setUpAlertsAction: "Set up alerts", // find.alerts.action
+  stackPostsEmpty: "Posts from your field appear here once you set up job alerts.", // find.stack.empty
   postsEmptyUnverifiedTitle: "Hiring posts start after you record permitted use", // C-HP-POSTS-EMPTY-UNVERIFIED-TITLE
-  postsEmptyUnverifiedBody: "Until then, you can't add Hiring Alert feeds. Hiring search links still work.", // C-HP-POSTS-EMPTY-UNVERIFIED-BODY
-  postsEmptyUnverifiedAction: "Go to Hiring Alert feeds", // C-HP-POSTS-EMPTY-UNVERIFIED-ACTION
-  postsEmptyNoFeedsTitle: "No Hiring Alert feeds yet", // C-HP-POSTS-EMPTY-NOFEEDS-TITLE
-  postsEmptyNoFeedsBody: "Create an alert from a hiring query, then add its feed URL under Hiring Alert feeds.", // C-HP-POSTS-EMPTY-NOFEEDS-BODY
+  postsEmptyUnverifiedBody: "Until then, you can't add Hiring alert feeds. Hiring search links still work.", // C-HP-POSTS-EMPTY-UNVERIFIED-BODY
+  postsEmptyUnverifiedAction: "Go to Hiring alert feeds", // C-HP-POSTS-EMPTY-UNVERIFIED-ACTION
+  postsEmptyNoFeedsTitle: "No Hiring alert feeds yet", // C-HP-POSTS-EMPTY-NOFEEDS-TITLE
+  postsEmptyNoFeedsBody: "Create an alert from a hiring query, then add its feed URL under Hiring alert feeds.", // C-HP-POSTS-EMPTY-NOFEEDS-BODY
   postsEmptyNoFeedsAction: "Go to hiring queries", // C-HP-POSTS-EMPTY-NOFEEDS-ACTION
   postsEmptyWaitingTitle: "No Hiring posts yet", // C-HP-POSTS-EMPTY-WAITING-TITLE
   postsEmptyWaitingBody:
-    "Eve reads your Hiring Alert feeds at 02:00, 08:00, 14:00 and 20:00 WAT and keeps only LinkedIn posts and articles.", // C-HP-POSTS-EMPTY-WAITING-BODY
+    "Eve reads your Hiring alert feeds at 02:00, 08:00, 14:00 and 20:00 WAT and keeps only LinkedIn posts and articles.", // C-HP-POSTS-EMPTY-WAITING-BODY
 
   // API
   notVerifiedMessage: "Record the permitted-use verification for Google Alerts feeds before registering a feed.", // 409 alert_feeds_not_verified
