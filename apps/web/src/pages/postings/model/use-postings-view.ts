@@ -16,7 +16,7 @@ import {
 } from "@/entities/job-posting"
 import { API_TABS, NO_FILTER, usePostingsUrl } from "@/features/filter-postings"
 import { ApiError } from "@/shared/api"
-import { useAnnouncer } from "./use-announcer"
+import { useAnnouncer } from "@/shared/lib/use-announcer"
 
 /**
  * View model of the Job Postings page (design addendum F4-8a to F4-8f): the

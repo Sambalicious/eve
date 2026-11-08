@@ -15,6 +15,7 @@ import { EligibilityPanel, MatchPanel } from "@/components/posting-evidence"
 import {
   applicationCopy,
   applicationName,
+  boardUiCopy,
   applicationQueryOptions,
   ApplicationStatusBadge,
   dropLine,
@@ -281,6 +282,17 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         <p className="text-sm text-muted-foreground">
           {applicationCopy.noDocumentsYet}
         </p>
+      )}
+      {app.state === "documents_ready" && app.documents.length > 0 && (
+        <nav aria-label={boardUiCopy.documents.heading} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span className="font-medium">{boardUiCopy.documents.heading}</span>
+          <a href="#resume" className="underline underline-offset-4">
+            {boardUiCopy.documents.resume}
+          </a>
+          <a href="#cover-letter" className="underline underline-offset-4">
+            {boardUiCopy.documents.coverLetter}
+          </a>
+        </nav>
       )}
       <div className="grid gap-x-12 gap-y-7 xl:grid-cols-12">
         <div className="flex min-w-0 flex-col gap-7 xl:col-span-7">
