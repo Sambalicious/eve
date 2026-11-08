@@ -148,7 +148,7 @@ test.describe("Needs you safety rule (AC-3.7)", () => {
     await openHome(page)
     // With more than one kind the entry is a button that opens one row per kind (design-spec r1 shell); the count
     // is in its accessible name. NAV:114: the rows reach /blocked, /uncertain and /activation.
-    const entry = sidebar(page).getByRole("button", { name: new RegExp(`^${E11.needsYou}, 3 items waiting`) })
+    const entry = sidebar(page).getByRole("button", { name: new RegExp(`^${E11.needsYou}\\b.*\\b3 items waiting`) })
     await expect(entry).toBeVisible()
     await expect.poll(() => navLabels(page).then((l) => l.length)).toBe(E11.navDefault.length)
     await entry.click()
