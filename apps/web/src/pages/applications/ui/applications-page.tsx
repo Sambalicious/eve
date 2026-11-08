@@ -58,9 +58,9 @@ export function ApplicationsPage() {
   const [params, setParams] = useSearchParams()
   const filter = parseRetentionFilter(params)
   const advanced = isAdvancedOn(useViewer())
-  // `?view=list` wins; a retention filter (the E5.7 email links) is a list job, so it opens the List.
+  // `?view=list` wins; any retention parameter (the E5.7 email links) is a list job, so it opens the List.
   const urlView = params.get("view")
-  const view: View = urlView === "list" || urlView === "board" ? urlView : filter ? "list" : rememberedView()
+  const view: View = urlView === "list" || urlView === "board" ? urlView : params.has("retention") ? "list" : rememberedView()
   useEffect(() => {
     if (urlView === "list" || urlView === "board") remember(urlView)
   }, [urlView])
@@ -87,7 +87,7 @@ export function ApplicationsPage() {
           <p className="text-sm text-pretty">
             {NOTICE[filter]}{" "}
             <Link
-              to="/applications"
+              to="/applications?view=list"
               className="inline-flex font-medium underline underline-offset-4 decoration-foreground/30 hover:decoration-foreground pointer-coarse:min-h-11 pointer-coarse:items-center"
             >
               {c["applications.retentionFilter.showAll"]}

@@ -46,11 +46,11 @@ const skippedPasted = (o: Partial<JobPostingDetail> = {}) =>
 const heading = () => screen.findByRole("heading", { level: 1, name: /Senior Frontend Engineer/ })
 
 describe("PD-2.5 lists: never hidden, under its decision, with the Pasted mark (EV:149, EV:162)", () => {
-  it("a ranked pasted posting is on the Ranked tab with Manual Application and Pasted", async () => {
+  it("a ranked pasted posting is on the Good matches tab with Pasted and no Manual Application badge", async () => {
     openDiscovery("/postings?tab=good", { postings: [pastedPosting({ title: "Pasted Lead" })] })
     const row = (await screen.findAllByRole("link", { name: /^Pasted Lead at/ }))[0].closest("tr, li") as HTMLElement
     expect(within(row).getByText("Pasted")).toBeVisible()
-    expect(within(row).getByText("Manual Application")).toBeVisible()
+    expect(within(row).queryByText("Manual Application")).not.toBeInTheDocument()
   })
 
   it("DR-04 (design r2 B4) the Application system cell is empty without a link, never the synthetic 'none'", async () => {
@@ -86,7 +86,7 @@ describe("PD-2.1, PD-1.7 posting detail of a pasted-description posting (EV:39, 
     openDiscovery(`/postings/${p.id}`, { postings: [p] })
     await heading()
     expect(screen.getByText("Pasted")).toBeVisible()
-    expect(screen.getByText("Manual Application")).toBeVisible()
+    expect(screen.queryByText("Manual Application")).not.toBeInTheDocument()
     expect(screen.getByText(C_PD_41)).toBeVisible()
     expect(screen.queryByText("Requisition ID")).not.toBeInTheDocument()
     expect(screen.queryByText(p.requisitionId)).not.toBeInTheDocument()
@@ -266,7 +266,7 @@ describe("PD-4.4 Applications and Documents lists (MO:170, MO:182)", () => {
   it("MO:170 a pasted Application shows C-PD-51 and no synthetic requisition; MO:182 a normal one shows neither mark", async () => {
     const pasted = readyApplication({ roleTitle: "Pasted Role", requisitionId: "pasted:abc", applicationUrl: null, pastedDescription: true, manualOnly: true })
     const normal = readyApplication({ roleTitle: "Normal Role" })
-    openDocuments("/applications", { applications: [pasted, normal] })
+    openDocuments("/applications?view=list", { applications: [pasted, normal] })
     await screen.findAllByText(/Pasted Role/)
     expect(screen.getAllByText(C_PD_51).length).toBeGreaterThan(0)
     expect(screen.queryByText("pasted:abc")).not.toBeInTheDocument()

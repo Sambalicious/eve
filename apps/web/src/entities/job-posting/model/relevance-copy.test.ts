@@ -39,8 +39,10 @@ describe("relevance copy follows copy-deck.r1", () => {
     expect(rows.length).toBeGreaterThan(50)
   })
 
+  // EPIC-0011 names the screen "Jobs" (copy-deck.md status.reason.notCheckedYet), so these four lines say "on Jobs".
+  const jobsNamed = (copy: string) => copy.replace("Check again on Job Postings", "Check again on Jobs")
   it.each(rows)("%s is the deck's copy", (key, copy) => {
-    expect(built(key)).toBe(copy)
+    expect(built(key)).toBe(key === "posting.notCheckedYet.line" || key.startsWith("posting.failure.") ? jobsNamed(copy) : copy)
   })
 
   it("has a label for every one of the 13 families, in catalog order", () => {
