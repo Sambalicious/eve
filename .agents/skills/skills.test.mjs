@@ -244,7 +244,7 @@ test('designer owns layout and copy slots, copywriter owns words, and review mod
   assert.match(frontend, /raise `BLOCKER\[designer\]`/);
   assert.match(frontend, /raise `BLOCKER\[copywriter\]`/);
   const orchestrator = await read('AGENTS.md');
-  assert.match(orchestrator, /\[6b\] Designer review/);
+  assert.match(await read('.agents/reference/pipeline.md'), /\[6b\] Designer review/);
   assert.match(orchestrator, /design-review\.md/);
   const rule = await read('.agents/rules/02-no-pipeline-jump.md');
   assert.match(rule, /\| Designer \(review mode\) \|/);

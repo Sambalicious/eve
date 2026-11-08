@@ -210,66 +210,9 @@ the new-PRD requirement below only for bounded implementation runs. Code review
 uses `.agents/skills/code-review/SKILL.md` in a fresh reviewer context. No verdict
 authorizes merge, deployment, or changes to the factory's own rules.
 
-The diagram below describes the default feature pipeline. Opt-in branches
+The default feature pipeline diagram is in `.agents/reference/pipeline.md`. Opt-in branches
 (Growth, Data Analyst, Pentester, Release Manager) follow the same dependency and
 repair rules; Instructions steps 4, 7, and 8 place them.
-
-```
-Your idea
-   │
-   ▼
-[1] Product Manager ─ PRD
-   │
-   ├──────────────────────┬──────────────────────┐
-   ▼                      ▼                      ▼
-[2] Gherkin            [3a] Architect         [3b] Product Designer
-    (PRD)                   (PRD)                  (PRD)
-   │                      │                      │
-   │                      ├──────────┬───────────┤
-   │                      │          ▼           ▼
-   │                      │   [3d] SEO crawl   [3c] Copywriter*
-   │                      │        pass*            (PRD + Gherkin + design spec)
-   │                      │   (architecture +       │
-   │                      │    design spec)         ▼
-   │                      │          │       [3e] SEO metadata pass*
-   │                      │          │            (crawl pass + copy deck)
-   └──────────┬───────────┘          │            │
-              ▼                      │            │
-[4] API Contract (Backend Engineer, contract task)│
-    (PRD + Gherkin + architecture + design spec)  │
-              │                      │            │
-   ┌──────────┼───────────┬──────────┼──────┬─────┴──────┐
-   ▼          ▼           ▼          ▼      ▼            ▼
-[5a]       [5b]         [5c]       [5d]   [5e]         (Frontend also
-Backend    Frontend     DevOps     Sec.   QA test       takes copy deck
-(contract) (contract,   (contract, threat authoring     + SEO metadata)
-           MSW mocks;   SEO crawl  model  (Gherkin +
-           Designer     pass)             contract)
-           preview
-           mid-task)
-   │          │           │          │      │
-   └──────────┴───────────┴────┬─────┴──────┘
-                               ▼
-                  Integrated candidate published
-                               │
-                ┌──────────────┴──────────────┐
-                ▼                             ▼
-         [6a] QA gate                  [6b] Designer review
-         (runs [5e] tests on the       (screens changed since
-          candidate; separate session)  the preview)
-                │                             │
-                └──────────────┬──────────────┘
-                ┌──────────────┴──────────────┐
-                ▼                             ▼
-         [7] Security candidate review  [8] Fresh Independent Code Reviewer
-                │                             │
-                └──────────────┬──────────────┘
-                     ┌─────────┴──────────┐
-                     ▼                    ▼
-                  VERIFIED         Blockers → Revision loop
-
-* Fast lane: runs only when its trigger applies (see Role activation policy).
-```
 
 ## Instructions
 
@@ -283,7 +226,7 @@ Backend    Frontend     DevOps     Sec.   QA test       takes copy deck
    - [5d] Security writes the design-time threat model from the architecture and contract.
    - [5e] A QA session writes the independent tests from the Gherkin files and contract: Playwright journeys, API integration tests, and fixtures. It writes test files only, never product code. This QA session cannot run the [6a] gate; a different QA session does.
    Only when explicitly requested, Data Analyst and Growth also start here. Data Analyst needs the PRD and contract. Growth needs the PRD, architecture, design spec, and contract.
-5. Each implementer runs its fast checks (format, lint, type check, affected unit tests) before handing off. A failing fast check is fixed by its author before handoff, not routed as a repair wave.
+5. Each implementer runs its fast checks (format, lint, type check, affected unit tests) and the authored [5e] specs that cover its changes against the real app before handing off. The QA gate then adds only the gaps. A failing fast check or spec is fixed by its author before handoff, not routed as a repair wave.
 6. After [5a]–[5e] settle, one integration owner publishes the combined candidate. A Frontend/Backend mismatch with the contract is a `contract` or `code` finding against its owner. Then run [6a] (QA gate) and, for UI-changing work, [6b] (Designer review) in parallel. The QA gate runs the [5e] tests and the existing suites on the candidate and adds tests only for gaps. Designer review is mandatory for UI changes and covers screens and states that changed since the preview, plus any the preview did not see: it views the rendered screens with Playwright MCP at 375px and 1280px and saves `design-review.md`. Its `BLOCKER[frontend-engineer]`, `BLOCKER[copywriter]`, and `BLOCKER[designer]` findings route through the Revision loop like any other blocker.
 7. After QA, run [7] (Security candidate review) and [8] in parallel: dispatch a fresh independent reviewer for [8]. Security checks the actual candidate, DevOps config, and QA evidence against its threat model. The reviewer uses `.agents/skills/code-review/SKILL.md` with the actual candidate, approved requirements, complete contracts/Gherkin, repository rules, and current QA evidence. Both are required gates; the implementer cannot act as either. Security and code review use different sessions, and the Security session that wrote the threat model cannot give the candidate verdict. Only when explicitly requested, Pentester runs after Security against an authorized, isolated test deployment of the candidate. Pass it the written authorization, target, security review, API contract handoff, Gherkin, frontend spec, and synthetic accounts. Missing authorization or a production target blocks Pentester, not the rest of the run. When Pentester is enabled, the code reviewer also waits for the pentest report.
 8. Finish with verification and review results and any unresolved blockers. Only when explicitly requested, invoke Release Manager after all enabled outputs and required gates, including independent code review, are ready. Pass those outputs and the role selection. Unrequested Growth, Data, and Pentest assessments are not required inputs unless an approved check requires them. Route blockers from any stage through the Revision loop, capped at 3 global revision rounds.
@@ -357,27 +300,7 @@ and release evidence. Preserve unaffected artifacts explicitly; filenames alone
 do not establish freshness. The bounded controller computes this closure instead
 of maintaining a separate rerun map.
 
-**Re-run from step X prompt:**
-
-```
-Continue EPIC-XXXX. A pipeline stage flagged blockers. Resolve each and re-run from the earliest affected step, preserving this run's enabled roles and required gates.
-
-Blockers:
-- BLOCKER[agent-name]: [description]
-
-Revision round: [N of 3]
-
-Steps:
-1. Route each blocker to its enabled owner with its description and original output.
-   If its owner is disabled, report the conflict for a user decision.
-   Save revised output as [file].rN.md.
-2. Re-run affected enabled consumers in dependency order, including mandatory QA,
-   Security, and fresh independent review for changed candidates.
-   Save each as [file].rN.md.
-3. Only if enabled, re-run Release Manager with the latest enabled outputs.
-   Save as release-report.rN.md only when it runs.
-4. Report verification and blockers, or the release verdict when assessed.
-```
+**Re-run from step X prompt:** `.agents/reference/revision-prompt.md`.
 
 ## Epic ID format
 
@@ -432,49 +355,8 @@ https://staging.example.com, authorized techniques: [...], window: [...]."
 
 ## Output files
 
-Each idea gets its own numbered folder under `epics/active/`. When deployed to production, the folder moves to `epics/completed/` via the `/complete-epic` skill.
+The output folder layout is in `.agents/reference/output-files.md`.
 
-```
-epics/
-├── active/
-│   ├── EPIC-0002-ai-git-diff-cli/
-│   │   ├── prd.md
-│   │   └── ...
-│   └── EPIC-0003-habit-streak-app/
-│       ├── prd.md
-│       ├── gherkin/
-│       │   ├── user-registration.feature
-│       │   └── water-logging.feature
-│       ├── architecture.md
-│       ├── design-spec.md
-│       ├── backend-spec.md
-│       ├── api-contract.md            # step [4], written before implementation
-│       ├── frontend-spec.md
-│       ├── test-plan.md               # QA gate; tests authored in step [5e]
-│       ├── devops-config.md
-│       ├── threat-model.md            # step [5d]
-│       ├── security-review.md         # step [7]
-│       ├── design-preview.md          # step [5b] mid-task
-│       ├── design-review.md
-│       ├── code-review.md
-│       ├── copy-deck.md
-│       ├── seo-plan.md                # crawl pass, then metadata pass
-│       ├── growth-plan.md             # only with Growth opt-in
-│       ├── data-plan.md               # only with Data Analyst opt-in
-│       ├── pentest-report.md          # only with Pentester opt-in
-│       ├── release-report.md          # only with Release Manager opt-in
-│       ├── backend-spec.r1.md         ← revised after blocker
-│       ├── frontend-spec.r1.md
-│       ├── test-plan.r1.md
-│       ├── devops-config.r1.md
-│       ├── security-review.r1.md
-│       ├── code-review.r1.md
-│       └── release-report.r1.md       # only with Release Manager opt-in
-│
-└── completed/
-    └── EPIC-0001-water-intake-tracker/
-        └── ...                        ← deployed to production
-```
 
 Create only enabled outputs and needed revisions. QA, Security, and independent
 code-review reports supply the default verification evidence. `release-report.md`
