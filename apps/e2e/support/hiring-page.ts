@@ -3,7 +3,11 @@ import { type Locator, type Page, type Request, expect } from "@playwright/test"
 import { COPY } from "./copy.ts"
 import { JOB_POSTING_LINKS_PATH } from "./db.ts"
 
-/** Locators for the Stack posts page and its Hiring view, by role and deck text only. */
+/**
+ * Locators for Find jobs (`/find-jobs`, EPIC-0011 R5), by role and deck text only. It replaces the
+ * Stack posts page and its Hiring view: there is no tablist any more, every list is a section of one
+ * page, and both Alert feeds lists sit inside the collapsed "Set up alerts" section.
+ */
 export class HiringPage {
   readonly page: Page
 
@@ -11,16 +15,27 @@ export class HiringPage {
     this.page = page
   }
 
-  async open(view: string | null = "hiring"): Promise<void> {
-    await this.page.goto(view === null ? "/stack-posts" : `/stack-posts?view=${encodeURIComponent(view)}`)
+  /**
+   * Opens Find jobs. The `view` argument is kept so older call sites read the same: since EPIC-0011 both
+   * values open the same page, and it is ignored (the legacy `/stack-posts?view=` redirect is tested in
+   * hiring-view.phase2.spec.ts).
+   */
+  async open(_view: string | null = "hiring"): Promise<void> {
+    await this.page.goto(COPY.findPath)
+    await expect(this.page.getByRole("heading", { level: 1, name: COPY.findTitle })).toBeVisible()
   }
 
-  tablist(): Locator {
-    return this.page.getByRole("tablist", { name: COPY.viewsTablist })
+  /** The "Set up alerts" disclosure button (aria-expanded), whose name starts with the heading. */
+  alertsToggle(): Locator {
+    return this.page.getByRole("button", { name: new RegExp(`^${COPY.setUpAlerts}`) })
   }
 
-  tab(name: string): Locator {
-    return this.tablist().getByRole("tab", { name, exact: true })
+  /** Opens Set up alerts if it is closed, so the Alert feeds and Hiring Alert feeds sections are mounted. */
+  async openAlerts(): Promise<void> {
+    const toggle = this.alertsToggle()
+    await expect(toggle).toBeVisible()
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
+    await expect(toggle).toHaveAttribute("aria-expanded", "true")
   }
 
   /** The "Check this job" section: a region named by its h2. */

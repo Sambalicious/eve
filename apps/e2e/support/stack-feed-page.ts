@@ -14,11 +14,13 @@ export class StackFeedPage {
     this.page = page
   }
 
-  /** Opens /stack-posts and waits for the Alert feeds section to leave its loading state. */
+  /** Opens Find jobs, opens Set up alerts, and waits for the Alert feeds section to leave its loading state. */
   async openAndWait(): Promise<void> {
     const loaded = this.page.waitForResponse((r) => new URL(r.url()).pathname === ALERT_FEEDS_PATH && r.request().method() === "GET")
-    await this.page.goto("/stack-posts")
+    await this.page.goto("/find-jobs")
     await loaded
+    const toggle = this.page.getByRole("button", { name: /^Set up alerts/ })
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
     await expect(this.recordButton().or(this.updateButton())).toBeVisible()
   }
 

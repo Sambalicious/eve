@@ -1,5 +1,6 @@
 import { type Locator, type Response, expect } from "@playwright/test"
 
+import { COPY } from "./copy.ts"
 import { HiringPage } from "./hiring-page.ts"
 import { P3 } from "./phase3-copy.ts"
 
@@ -14,11 +15,16 @@ export const ALERT_FEEDS_PATH = "/v1/stack-posts/alert-feeds"
  * role, accessible name and copy-deck text only.
  */
 export class HiringPhase3Page extends HiringPage {
-  /** Opens the Hiring view and waits for the Hiring Alert feeds section to leave its loading state. */
+  /**
+   * Opens Find jobs with Set up alerts open and waits for the Hiring Alert feeds section to leave its
+   * loading state. `query` is a raw query string such as "&page=2" or "?page=2".
+   */
   async openAndWait(query = ""): Promise<void> {
     const feedsLoaded = this.page.waitForResponse((r) => new URL(r.url()).pathname === HIRING_FEEDS_PATH && r.request().method() === "GET")
-    await this.page.goto(`/stack-posts?view=hiring${query}`)
+    const search = query === "" ? "" : `?${query.replace(/^[?&]/, "")}`
+    await this.page.goto(`${COPY.findPath}${search}`)
     await feedsLoaded
+    await this.openAlerts()
     await expect(this.verifyMissingButton().or(this.updateButton())).toBeVisible()
   }
 
