@@ -388,8 +388,14 @@ export function createSubmissionApi(documents: DocumentsApi, initial: Partial<Su
       }
       Object.assign(s, { state: fresh ? "queued" : "not_submitted", markedNotSubmittedAt: NOW })
     }),
-    action("/v1/applications/:id/manual-complete", (s) => {
+    // v1.28.0 C3: no submission state is the Draft path (any Candidate); blocked is the Operator path; the rest conflict.
+    action("/v1/applications/:id/manual-complete", (s, id) => {
       if (s.state === "manual") return
+      if (s.state === null) {
+        if (s.sample !== null || app(id)?.detailsDeletedAt) return apiErrorResponse("application_state_conflict")
+        Object.assign(s, { state: "manual", manualCompletedAt: NOW })
+        return
+      }
       if (s.state !== "blocked") return apiErrorResponse("application_state_conflict")
       Object.assign(s, { state: "manual", manualCompletedAt: NOW })
     }),

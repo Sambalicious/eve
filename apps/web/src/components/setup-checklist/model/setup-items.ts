@@ -62,7 +62,7 @@ export function deriveSetupItems({ aiProvider, careerProfile, answers, salary, e
     {
       id: "job-sources",
       label: "Choose and verify Job Sources, and approve the employer list",
-      href: "/sources",
+      href: "/find-jobs#job-sources",
       requiredForAutomaticSubmission: false,
       state: jobSourcesState(jobSources),
     },

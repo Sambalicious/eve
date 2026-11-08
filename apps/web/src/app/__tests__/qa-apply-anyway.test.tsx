@@ -118,8 +118,8 @@ describe("QA: the button follows applyAnyway, never status (AA-1.4)", () => {
 
 describe("QA: the override dialog (AA-4.1, AA-4.2)", () => {
   it.each([
-    ["uncovered prerequisite", KOTLIN, 'Skipped: uncovered mandatory prerequisite "Active security clearance".'],
-    ["Industry-only exclusion", INDUSTRY, "Excluded: violated industry rule."],
+    ["uncovered prerequisite", KOTLIN, "Your profile doesn't back a must-have for this job: \"Active security clearance\"."],
+    ["Industry-only exclusion", INDUSTRY, "This job breaks your industry rule."],
   ] as const)("apply-anyway:652 + :670 %s: the dialog quotes the reason; Cancel closes it and sends nothing", async (_label, decision, reasonLine) => {
     const posting = decidedPosting(decision)
     const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })

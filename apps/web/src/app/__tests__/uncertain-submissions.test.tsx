@@ -86,7 +86,7 @@ describe("Uncertain Submissions (/uncertain)", () => {
 
     const c = await card("Sample role at Initech")
     expect(within(c).getByText("Sample")).toBeVisible()
-    await screen.findByRole("link", { name: "Uncertain Submissions, 1" })
+    await screen.findByRole("link", { name: "Unsure sends, 1" })
     const dialog = await openDialog(user, "Sample role at Initech", "Mark not submitted")
     expect(dialog).toHaveAccessibleName("Mark this sample as not submitted?")
     expect(dialog).toHaveTextContent(
@@ -101,7 +101,7 @@ describe("Uncertain Submissions (/uncertain)", () => {
     const app = entry(uncertain({ kind: "sample", sample: { state: "approved", rejectReason: null, counts: true } }), { company: "Initech", roleTitle: "Sample role" })
     const { user } = openSubmission("/uncertain", [app], { status: submissionStatus({ countingSamples: 5, gatePassedAt: "2026-10-21T13:30:00.000Z" }) })
 
-    await screen.findByRole("link", { name: "Uncertain Submissions, 1" })
+    await screen.findByRole("link", { name: "Unsure sends, 1" })
     await waitFor(() => expect(screen.getByRole("link", { name: "Sample role at Initech" })).toBeVisible())
     const dialog = await openDialog(user, "Sample role at Initech", "Mark not submitted")
     expect(dialog).toHaveTextContent("Do this only if you're sure Initech didn't receive it. It stops counting as a sample. The Activation Gate stays passed.")

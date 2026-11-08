@@ -1,8 +1,12 @@
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { CalendarClock, CircleAlert } from "lucide-react"
-import { Link } from "react-router-dom"
+import { CalendarClock } from "lucide-react"
+import { Link, Navigate } from "react-router-dom"
 
 import { AppShell } from "@/components/app-shell"
+import { ImproveResults } from "@/components/improve-results"
+import { PasteResultCard } from "@/components/paste-result-card"
+import { RecentApplications } from "@/components/recent-applications"
 import { SetupChecklist, useSetupItems } from "@/components/setup-checklist"
 import { SpendCard } from "@/components/spend-breakdown"
 import {
@@ -14,36 +18,40 @@ import {
   submissionStatusQueryOptions,
   submissionSummaryQueryOptions,
 } from "@/entities/application"
-import { aiProviderCopy, aiProviderQueryOptions } from "@/entities/ai-provider"
+import { aiProviderQueryOptions } from "@/entities/ai-provider"
+import { careerProfileQueryOptions } from "@/entities/career-profile"
+import { homeCopy, type WaitingReason } from "@/entities/job-posting"
+import { isAdvancedOn, useViewer } from "@/entities/viewer"
 import { automationCopy, automationStateQueryOptions } from "@/entities/automation-state"
 import { jobSourceCopy, jobSourcesQueryOptions } from "@/entities/job-source"
 import { AccessRequestAlert, notificationStatusQueryOptions, NotifyFailureAlert } from "@/entities/notification"
-import { AddJobLink } from "@/features/paste-job-link"
-import { Alert, AlertTitle } from "@/shared/ui/alert"
+import { HomePasteBox } from "@/features/paste-job-link"
 import { ButtonLink } from "@/shared/ui/button-link"
+import { HomeNeedsYou } from "./home-needs-you"
+import { HomePauseBanner } from "./pause-banner"
+import { SimplerNote } from "./simpler-note"
 import { formatWatDate } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { SectionNote, SectionStack } from "@/shared/ui/section"
+import { Section, SectionNote, SectionStack } from "@/shared/ui/section"
 import { SetupChecklistSkeleton, StatusCardsSkeleton } from "@/components/page-skeletons"
 
-/** C-HOME-1 and C-HOME-2. */
-const HOME_TITLE = "Home"
-const HOME_DESCRIPTION = "What needs you, and what was sent today."
 const SETUP_DONE = "Setup is done. Nothing needs you right now."
 
 /**
- * Home (`/dashboard`). This build has the C-AI-1 alert, the setup checklist,
- * the Automation status card (with the discovery line, C-SRC-8 or "Next
- * discovery: 08:00 WAT") and the C-NOTIFY-1 send-failure alert under it,
- * Today's cap card, the Spend card (slice 7), the Needs you list and Add a
- * job link. The status card reads "Paused for cost" with C-COST-4 during the
- * cost pause.
+ * Home (`/dashboard`, R1): the paste box leads, the pasted job's result shows in place, then Recent applications
+ * and Improve your results. The automation cards and the setup checklist show only with Advanced on; the pause
+ * banner and Needs you show whatever the switch says. A Candidate with no resume at all goes to Upload.
  */
 export function DashboardPage() {
-  useDocumentTitle(HOME_TITLE)
+  useDocumentTitle(homeCopy.title)
+  const viewer = useViewer()
+  const advanced = isAdvancedOn(viewer)
+  const profile = useQuery(careerProfileQueryOptions())
+  const provider = useQuery(aiProviderQueryOptions())
+  const [pasted, setPasted] = useState<{ postingId: string; waitingReason: WaitingReason | null } | null>(null)
+  const canPaste = profile.data?.inUse != null && provider.data?.approval != null
   const setup = useSetupItems()
-  const aiProvider = useQuery(aiProviderQueryOptions())
   const sources = useQuery(jobSourcesQueryOptions())
   const status = useQuery(submissionStatusQueryOptions())
   const summary = useQuery(submissionSummaryQueryOptions())
@@ -66,68 +74,71 @@ export function DashboardPage() {
   // Unknown counts are not zero.
   const nothingNeedsYou =
     summary.data !== undefined && blocked + uncertain + awaitingSamples === 0 && notifyFailure === null
+  // AC-2.1: nothing uploaded yet means the Upload screen (a user with Advanced on is an existing user and stays). A draft or a drafting resume keeps Home, with the link back.
+  if (!advanced && profile.data && !profile.data.inUse && !profile.data.draft && !profile.data.drafting) return <Navigate to="/welcome" replace />
   return (
-    <AppShell title={HOME_TITLE} description={HOME_DESCRIPTION}>
+    <AppShell title={homeCopy.title} description={homeCopy.description}>
       <div className="flex max-w-[760px] flex-col gap-7 px-4 lg:px-6">
-        {aiProvider.data && aiProvider.data.approval === null && (
-          <Alert role="note">
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle className="font-normal">
-              {aiProviderCopy.homeAlert}
-            </AlertTitle>
-            {/* In the flow below the text, not AlertAction's absolute corner, which squeezed the text at 360px. */}
-            <div className="col-start-2 mt-2">
-              <ButtonLink size="sm" variant="outline" to="/privacy#ai-provider">
-                {aiProviderCopy.reviewAndApprove}
-              </ButtonLink>
-            </div>
-          </Alert>
-        )}
+        <HomePauseBanner />
+        {viewer.simplerNoteDue && !advanced && <SimplerNote />}
+        {/* With Advanced on these sit under the Automation status card, as they always did. */}
+        {!advanced && notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+        {!advanced && accessRequests && <AccessRequestAlert counts={accessRequests} />}
+        {!advanced && <HomeNeedsYou />}
         <SectionStack>
-          {setup.isError ? (
-            <LoadErrorAlert onRetry={setup.retry} />
-          ) : isSetupDone ? (
-            nothingNeedsYou && (
-              <SectionNote className="text-muted-foreground">
-                {SETUP_DONE}
-              </SectionNote>
-            )
-          ) : setup.items ? (
-            <SetupChecklist items={setup.items} />
-          ) : (
-            <SetupChecklistSkeleton />
-          )}
-          {status.data ? (
-            // CRI-01: stacked. Three columns of about 240px in the 760px column were cramped, and C-NOTIFY-1 sits
-            // directly under the Automation status card.
-            <div className="flex flex-col gap-4">
-              <AutomationStatusCard status={status.data} costPause={costPause}>
-                {sources.data && (
-                  <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
-                )}
-              </AutomationStatusCard>
-              {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
-              {accessRequests && <AccessRequestAlert counts={accessRequests} />}
-              <TodaysCapCard status={status.data} />
-              {automation && <SpendCard spend={automation.spend} />}
-              <NeedsYouList
-                samples={status.data.gatePassedAt ? null : awaitingSamples}
-                blocked={blocked}
-                uncertain={uncertain}
-              />
-            </div>
-          ) : status.isPending ? (
-            <StatusCardsSkeleton />
-          ) : (
+          <Section title={homeCopy.paste.heading}>
+            {profile.isPending || provider.isPending ? (
+              <div className="h-10" aria-hidden="true" />
+            ) : canPaste ? (
+              <div className="flex flex-col gap-5">
+                <HomePasteBox filled={pasted === null} onPasted={(job) => setPasted({ postingId: job.postingId, waitingReason: job.waitingReason })} />
+                {pasted && <PasteResultCard key={pasted.postingId} postingId={pasted.postingId} waitingReason={pasted.waitingReason} />}
+              </div>
+            ) : (
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                <span>{homeCopy.paste.noProfile}</span>
+                <ButtonLink size="sm" variant="outline" to="/welcome">
+                  {homeCopy.paste.noProfileLink}
+                </ButtonLink>
+              </p>
+            )}
+          </Section>
+          <RecentApplications />
+          {!viewer.improveListDismissed && <ImproveResults />}
+          {advanced && (
             <>
-              {sources.data && (
-                <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
+              {setup.isError ? (
+                <LoadErrorAlert onRetry={setup.retry} />
+              ) : isSetupDone ? (
+                nothingNeedsYou && <SectionNote className="text-muted-foreground">{SETUP_DONE}</SectionNote>
+              ) : setup.items ? (
+                <SetupChecklist items={setup.items} />
+              ) : (
+                <SetupChecklistSkeleton />
               )}
-              {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
-              {accessRequests && <AccessRequestAlert counts={accessRequests} />}
+              {status.data ? (
+                <div className="flex flex-col gap-4">
+                  <AutomationStatusCard status={status.data} costPause={costPause}>
+                    {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
+                  </AutomationStatusCard>
+                  {viewer.advancedLocked && <p className="text-[0.8125rem] text-muted-foreground">{homeCopy.automationLocked}</p>}
+                  {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+                  {accessRequests && <AccessRequestAlert counts={accessRequests} />}
+                  <TodaysCapCard status={status.data} />
+                  {automation && <SpendCard spend={automation.spend} />}
+                  <NeedsYouList samples={status.data.gatePassedAt ? null : awaitingSamples} blocked={blocked} uncertain={uncertain} />
+                </div>
+              ) : status.isPending ? (
+                <StatusCardsSkeleton />
+              ) : (
+                <>
+                  {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
+                  {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+                  {accessRequests && <AccessRequestAlert counts={accessRequests} />}
+                </>
+              )}
             </>
           )}
-          <AddJobLink />
         </SectionStack>
       </div>
     </AppShell>
@@ -145,7 +156,7 @@ function DiscoveryLine({ isOn }: { isOn: boolean }) {
         <span>
           {jobSourceCopy.discoveryOff}{" "}
           <Link
-            to="/sources#employer-list"
+            to="/find-jobs#employer-list"
             className="text-foreground underline underline-offset-4"
           >
             {jobSourceCopy.reviewTheList}

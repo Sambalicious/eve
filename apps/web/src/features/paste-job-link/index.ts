@@ -4,3 +4,4 @@ export {
   CheckThisJobSection,
 } from "./ui/check-this-job-section"
 export { PasteJobLinkForm } from "./ui/paste-job-link-form"
+export { HomePasteBox, type PastedJob } from "./ui/home-paste-box"

@@ -564,6 +564,15 @@ export interface ActivationStateTable {
   automatic_enabled: Generated<boolean>
 }
 
+/** EPIC-0011 (migration 0033): one row per Candidate. A missing row reads as the defaults (off, no note). */
+export interface CandidateViewSettingTable {
+  candidate_id: string
+  advanced_enabled: Generated<boolean>
+  simpler_note_due: Generated<boolean>
+  improve_list_dismissed_at: Date | null
+  updated_at: Date
+}
+
 export interface SubmissionEventTable {
   /** EPIC-0002 A1: the owning Candidate (0016), named on every write; RLS keys on it (0017). */
   candidate_id: string
@@ -665,7 +674,7 @@ export interface SpendEntryTable {
   settled_at: Date | null
 }
 
-export type OutcomeType = "confirmation" | "rejection" | "interview_invitation" | "request_for_action"
+export type OutcomeType = "confirmation" | "rejection" | "interview_invitation" | "request_for_action" | "offer"
 
 export interface OutcomeTable {
   /** EPIC-0002 A1: the owning Candidate (0016), named on every write; RLS keys on it (0017). */
@@ -786,6 +795,7 @@ export interface Database {
   submission_day: SubmissionDayTable
   existing_application: ExistingApplicationTable
   activation_state: ActivationStateTable
+  candidate_view_setting: CandidateViewSettingTable
   submission_event: SubmissionEventTable
   notification_outbox: NotificationOutboxTable
   notification_sender_state: NotificationSenderStateTable

@@ -4,7 +4,7 @@ import { Injectable } from "@nestjs/common"
 import { sql } from "../db/sql.js"
 
 import { CandidateScope } from "../db/candidate-scope.js"
-import { type OverrideDecision, isOverridableDecision, overrideDecisionsEqual } from "@eve/contracts"
+import { type BoardOutcomeType, type OverrideDecision, isOverridableDecision, overrideDecisionsEqual } from "@eve/contracts"
 
 import { type VisibilityContext, visibilityContext, visibleSql } from "../discovery/visibility.js"
 import type { ApplicationState, JobPostingStatus } from "../db/schema.js"
@@ -298,6 +298,24 @@ export class DocumentsRepository {
     return this.tenant.run((tx, candidateId) =>
       tx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).orderBy("created_at", "desc").orderBy("id").limit(500).execute()
     )
+  }
+
+  /**
+   * EPIC-0011 C4: per Application, the newest Outcome that is not `request_for_action`, and whether the
+   * newest Outcome overall is one. Order `(created_at desc, id desc)`. Two bounded queries for all ids (no N+1).
+   */
+  latestOutcomes(applicationIds: readonly string[]): Promise<Map<string, { latest: { id: string; type: BoardOutcomeType; createdAt: Date } | null; requestForAction: boolean }>> {
+    if (applicationIds.length === 0) return Promise.resolve(new Map())
+    return this.tenant.run(async (tx, candidateId) => {
+      const base = () => tx.selectFrom("outcome").where("candidate_id", "=", candidateId).where("application_id", "in", applicationIds).distinctOn("application_id").orderBy("application_id").orderBy("created_at", "desc").orderBy("id", "desc")
+      const newest = await base().select(["application_id", "type"]).execute()
+      const placing = await base().select(["application_id", "id", "type", "created_at"]).where("type", "!=", "request_for_action").execute()
+      const result = new Map<string, { latest: { id: string; type: BoardOutcomeType; createdAt: Date } | null; requestForAction: boolean }>()
+      for (const id of applicationIds) result.set(id, { latest: null, requestForAction: false })
+      for (const row of newest) result.get(row.application_id)!.requestForAction = row.type === "request_for_action"
+      for (const row of placing) result.get(row.application_id)!.latest = { id: row.id, type: row.type as BoardOutcomeType, createdAt: row.created_at }
+      return result
+    })
   }
 
   /** E5.7: every Application whose details exist (application_live_created_idx); the retention filter narrows it in code with the job's date rule. */

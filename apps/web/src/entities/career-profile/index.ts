@@ -26,6 +26,7 @@ export {
   uploadResume,
 } from "./api/career-profile-repository"
 export { careerProfileCopy } from "./model/copy"
+export { uploadCopy } from "./model/upload-copy"
 export {
   draftingFailureProblem,
   dropZoneDraftingFailure,

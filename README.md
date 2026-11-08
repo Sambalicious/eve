@@ -30,11 +30,15 @@ pnpm turbo run typecheck lint test build
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. It needs no secrets and no repository settings. It has three jobs, and you can run them locally with Node 24 (`.nvmrc`) and Docker running:
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. It needs no secrets and no repository settings. It has four jobs, and you can run them locally with Node 24 (`.nvmrc`) and Docker running:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm turbo run typecheck lint test      # job "typecheck, lint, test"
+pnpm turbo run typecheck lint           # job "typecheck, lint, test"
+pnpm turbo run test --filter='!@eve/api'
+pnpm --filter @eve/api test:unit
+pnpm turbo run build --filter=@eve/contracts
+pnpm --filter @eve/api test:int         # job "api integration tests"
 pnpm --filter @eve/e2e exec playwright install chromium
 pnpm turbo run e2e                      # job "e2e (Playwright)"
 scripts/ci/api-image-smoke.sh           # job "api image smoke (node:22)"

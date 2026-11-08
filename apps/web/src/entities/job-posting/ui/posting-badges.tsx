@@ -1,15 +1,15 @@
 import {
   CalendarClock,
   CircleCheck,
-  CircleDotDashed,
   CircleDashed,
   CircleQuestionMark,
+  CircleSlash,
   CircleX,
+  EyeOff,
   Clock,
   ExternalLink,
   LoaderCircle,
   Minus,
-  SkipForward,
   TriangleAlert,
   UserRound,
 } from "lucide-react"
@@ -19,7 +19,8 @@ import { cn } from "cn"
 
 import { jobPostingCopy } from "../model/copy"
 import type { Attribution, JobPosting, PostedDate, RuleName, RuleResult } from "../model/job-posting"
-import { ageLabel, relevanceCopy } from "../model/relevance-copy"
+import { ageLabel } from "../model/relevance-copy"
+import { postingWord, postingWordCopy } from "../model/plain-status"
 
 const resultIcon = {
   met: CircleCheck,
@@ -64,56 +65,52 @@ export function UnverifiedLabels({ labels }: { labels: readonly RuleName[] }) {
 }
 
 /**
- * The posting's status badge. Ranked rows show no status badge (their rank says
- * it); evaluation failures show a warning badge.
+ * The posting's one status word as an icon plus text (R4, status map): Checking, Good match,
+ * Not a match, Couldn't check, Hidden. The icon is decorative; the word carries the meaning.
  */
-export function PostingStatusBadge({ posting }: { posting: Pick<JobPosting, "status"> }) {
-  switch (posting.status) {
+export function PostingStatusBadge({ posting }: { posting: Pick<JobPosting, "status"> & { hiddenReason?: JobPosting["hiddenReason"] } }) {
+  const word = postingWord({ status: posting.status, hiddenReason: posting.hiddenReason ?? null })
+  const label = postingWordCopy[word]
+  switch (word) {
     case "checking":
       return (
-        <Badge variant="info">
-          <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-          {jobPostingCopy.status.checking}
+        <Badge variant="outline">
+          {posting.status === "waiting_to_be_checked" ? (
+            <Clock aria-hidden="true" />
+          ) : (
+            <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+          )}
+          {label}
         </Badge>
       )
-    case "waiting_to_be_checked":
+    case "goodMatch":
+      return (
+        <Badge variant="success">
+          <CircleCheck aria-hidden="true" />
+          {label}
+        </Badge>
+      )
+    case "notMatch":
       return (
         <Badge variant="outline">
-          <Clock aria-hidden="true" />
-          {jobPostingCopy.status.waiting}
+          <CircleSlash aria-hidden="true" />
+          {label}
         </Badge>
       )
-    case "skipped":
-      return (
-        <Badge variant="outline">
-          <SkipForward aria-hidden="true" />
-          {jobPostingCopy.status.skipped}
-        </Badge>
-      )
-    case "excluded":
+    case "couldntCheck":
       return (
         <Badge variant="destructive">
-          <CircleX aria-hidden="true" />
-          {jobPostingCopy.status.excluded}
+          <TriangleAlert aria-hidden="true" />
+          {label}
         </Badge>
       )
-    case "not_checked":
-      // posting.status.notCheckedYet: neutral, distinct from the failed warning badge and from Unverified's CircleDashed.
+    case "hidden":
       return (
         <Badge variant="outline">
-          <CircleDotDashed aria-hidden="true" />
-          {relevanceCopy.posting.status.notCheckedYet}
+          <EyeOff aria-hidden="true" />
+          {label}
         </Badge>
       )
-    case "evaluation_failed":
-      return (
-        <Badge variant="warning">
-          <TriangleAlert aria-hidden="true" />
-          {relevanceCopy.posting.status.failed}
-        </Badge>
-      )
-    case "ranked":
-      return null
   }
 }
 

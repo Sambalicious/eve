@@ -1,24 +1,21 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { submissionStatusQueryOptions, submissionSummaryQueryOptions } from "@/entities/application"
+import type { NeedsCounts } from "./nav-groups"
 
 /**
- * Sidebar counts for the Needs you group (design-spec Navigation), from one
- * summary request: Blocked Applications (same-company holds included),
- * Uncertain Submissions, and samples awaiting review until the gate passes.
- * A zero count shows no badge.
+ * Counts behind the Needs you strip and the group badges, from one summary request:
+ * Blocked, same-company holds, Uncertain, and samples awaiting review until the gate passes.
+ * A 409 `feature_not_yet_available` leaves the query without data, which reads as zero.
  */
-export function useNeedsYouBadges(): { samples: string | null; blocked: string | null; uncertain: string | null } {
+export function useNeedsYouCounts(): NeedsCounts {
   const { data } = useQuery(submissionSummaryQueryOptions())
   const status = useQuery(submissionStatusQueryOptions())
   const gatePending = status.data !== undefined && status.data.gatePassedAt === null
   return {
-    samples: gatePending ? badge(data?.samples.awaitingReview) : null,
-    blocked: badge(data && data.blocked + data.held),
-    uncertain: badge(data?.uncertain),
+    blocked: data?.blocked,
+    sameCompany: data?.held,
+    uncertain: data?.uncertain,
+    sample: gatePending ? data?.samples.awaitingReview : undefined,
   }
-}
-
-function badge(n: number | undefined): string | null {
-  return n ? String(n) : null
 }

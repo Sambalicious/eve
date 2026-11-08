@@ -11,9 +11,10 @@ import { OWNER_PREFERENCE_TABLES } from "../src/db/migrations/0018-owner-prefere
 import { CANDIDATE_POSTING_TABLES } from "../src/db/migrations/0019-candidate-posting.js"
 import { HIRING_TABLES } from "../src/db/migrations/0021-hiring-posts.js"
 import { STACK_FEED_VERIFICATION_TABLES } from "../src/db/migrations/0024-alert-feed-candidate-verification.js"
+import { SIMPLIFY_EVE_TABLES } from "../src/db/migrations/0033-simplify-eve.js"
 
 /** Every table with RLS: 0017's, plus the Candidate tables 0018, 0019, 0021 and 0022 create with their policy. */
-const RLS_TABLES: readonly string[] = [...RLS_TABLES_0017, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES]
+const RLS_TABLES: readonly string[] = [...RLS_TABLES_0017, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES, ...SIMPLIFY_EVE_TABLES]
 import type { Database } from "../src/db/schema.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { Browser } from "./support/browser.js"
@@ -210,7 +211,7 @@ describe("RLS catalog (architecture r2, catalog test)", () => {
 
   it("every application table is classified, so a new table cannot skip the decision", async () => {
     const { rows } = await sql<{ name: string }>`select tablename as name from pg_tables where schemaname = 'public' order by tablename`.execute(database.db)
-    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES, ...MIXED_TABLES, ...OWNER_SCOPED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
+    const classified = [...CANDIDATE_TABLES, ...OWNER_PREFERENCE_TABLES, ...CANDIDATE_POSTING_TABLES, ...HIRING_TABLES, ...STACK_FEED_VERIFICATION_TABLES, ...SIMPLIFY_EVE_TABLES, ...MIXED_TABLES, ...OWNER_SCOPED_TABLES, ...SHARED_TABLES, ...IDENTITY_TABLES, ...INSTALLATION_TABLES, ...BOOKKEEPING_TABLES].sort()
     expect(rows.map((row) => row.name)).toEqual(classified)
   })
 

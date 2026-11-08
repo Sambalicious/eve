@@ -46,15 +46,15 @@ const skippedPasted = (o: Partial<JobPostingDetail> = {}) =>
 const heading = () => screen.findByRole("heading", { level: 1, name: /Senior Frontend Engineer/ })
 
 describe("PD-2.5 lists: never hidden, under its decision, with the Pasted mark (EV:149, EV:162)", () => {
-  it("a ranked pasted posting is on the Ranked tab with Manual Application and Pasted", async () => {
-    openDiscovery("/postings?tab=ranked", { postings: [pastedPosting({ title: "Pasted Lead" })] })
+  it("a ranked pasted posting is on the Good matches tab with Pasted and no Manual Application badge", async () => {
+    openDiscovery("/postings?tab=good", { postings: [pastedPosting({ title: "Pasted Lead" })] })
     const row = (await screen.findAllByRole("link", { name: /^Pasted Lead at/ }))[0].closest("tr, li") as HTMLElement
     expect(within(row).getByText("Pasted")).toBeVisible()
-    expect(within(row).getByText("Manual Application")).toBeVisible()
+    expect(within(row).queryByText("Manual Application")).not.toBeInTheDocument()
   })
 
   it("DR-04 (design r2 B4) the Application system cell is empty without a link, never the synthetic 'none'", async () => {
-    openDiscovery("/postings?tab=ranked", {
+    openDiscovery("/postings?tab=good", {
       postings: [pastedPosting({ title: "Pasted Lead", rank: 1 }), rankedPosting({ title: "Linked Lead", rank: 2 })],
     })
     const table = await screen.findByRole("table")
@@ -68,13 +68,13 @@ describe("PD-2.5 lists: never hidden, under its decision, with the Pasted mark (
   })
 
   it("a skipped pasted posting is listed on Skipped by rules with the mark", async () => {
-    openDiscovery("/postings?tab=skipped", { postings: [skippedPasted({ title: "Pasted Skip" })] })
+    openDiscovery("/postings?tab=not_a_match", { postings: [skippedPasted({ title: "Pasted Skip" })] })
     const row = (await screen.findAllByRole("link", { name: /^Pasted Skip at/ }))[0].closest("tr, li") as HTMLElement
     expect(within(row).getByText("Pasted")).toBeVisible()
   })
 
   it("a pasted_link posting carries no Pasted mark", async () => {
-    openDiscovery("/postings?tab=ranked", { postings: [rankedPosting({ title: "Linked Role", origin: "pasted_link" })] })
+    openDiscovery("/postings?tab=good", { postings: [rankedPosting({ title: "Linked Role", origin: "pasted_link" })] })
     const row = (await screen.findAllByRole("link", { name: /^Linked Role at/ }))[0].closest("tr, li") as HTMLElement
     expect(within(row).queryByText("Pasted")).not.toBeInTheDocument()
   })
@@ -86,7 +86,7 @@ describe("PD-2.1, PD-1.7 posting detail of a pasted-description posting (EV:39, 
     openDiscovery(`/postings/${p.id}`, { postings: [p] })
     await heading()
     expect(screen.getByText("Pasted")).toBeVisible()
-    expect(screen.getByText("Manual Application")).toBeVisible()
+    expect(screen.queryByText("Manual Application")).not.toBeInTheDocument()
     expect(screen.getByText(C_PD_41)).toBeVisible()
     expect(screen.queryByText("Requisition ID")).not.toBeInTheDocument()
     expect(screen.queryByText(p.requisitionId)).not.toBeInTheDocument()
@@ -154,11 +154,11 @@ describe("PD-3.1, PD-4.3 Prepare documents and the warning on a pasted posting (
     const title = screen.getByText(C_PD_42)
     const panel = title.closest("[data-slot=alert]") as HTMLElement
     expect(panel).not.toHaveAttribute("role")
-    expect(panel).toHaveTextContent("Skipped: core Match 60% is below your 70%.")
+    expect(panel).toHaveTextContent("Your profile backs only 60% of the core responsibilities. Your minimum is 70%.")
     expect(panel).toHaveTextContent(C_PD_43)
     expect(screen.getByRole("button", { name: /Prepare documents/ })).toHaveAccessibleDescription(C_PD_42)
     // One panel, not two: the reason alert is replaced.
-    expect(screen.getAllByText("Skipped: core Match 60% is below your 70%.")).toHaveLength(1)
+    expect(screen.getAllByText("Your profile backs only 60% of the core responsibilities. Your minimum is 70%.")).toHaveLength(1)
   })
 
   it("MO:123 / MO:153 an excluded pasted posting names each violated rule and never an unverified one", async () => {
@@ -266,7 +266,7 @@ describe("PD-4.4 Applications and Documents lists (MO:170, MO:182)", () => {
   it("MO:170 a pasted Application shows C-PD-51 and no synthetic requisition; MO:182 a normal one shows neither mark", async () => {
     const pasted = readyApplication({ roleTitle: "Pasted Role", requisitionId: "pasted:abc", applicationUrl: null, pastedDescription: true, manualOnly: true })
     const normal = readyApplication({ roleTitle: "Normal Role" })
-    openDocuments("/applications", { applications: [pasted, normal] })
+    openDocuments("/applications?view=list", { applications: [pasted, normal] })
     await screen.findAllByText(/Pasted Role/)
     expect(screen.getAllByText(C_PD_51).length).toBeGreaterThan(0)
     expect(screen.queryByText("pasted:abc")).not.toBeInTheDocument()

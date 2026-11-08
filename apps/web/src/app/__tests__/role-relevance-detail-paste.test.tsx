@@ -60,7 +60,7 @@ describe("Hidden posting detail page (AC-3.8)", () => {
     })
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
     expect(await screen.findByText(NOTICE.older_than_60_days)).toBeVisible()
-    expect(screen.getByText("Not checked")).toBeVisible()
+    expect(screen.getByText("Hidden")).toBeVisible()
     expect(screen.queryByText(/^Not checked:/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Check again/)).not.toBeInTheDocument()
   })
@@ -68,15 +68,15 @@ describe("Hidden posting detail page (AC-3.8)", () => {
   it("DP-4 a visible failed posting still shows its failure line", async () => {
     const posting = rankedPosting({ status: "evaluation_failed", rank: null, evaluationFailure: "timed_out", eligibility: null, match: null })
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
-    expect(await screen.findByText("Not checked: the check took too long. Use Check again on Job Postings to retry.")).toBeVisible()
+    expect(await screen.findByText("Not checked: the check took too long. Use Check again on Jobs to retry.")).toBeVisible()
   })
 
   it("a hidden not_checked posting shows the notice, not the Not checked yet line", async () => {
     const posting = rankedPosting({ status: "not_checked", rank: null, hiddenReason: "off_target", eligibility: null, match: null })
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
     expect(await screen.findByText(NOTICE.off_target)).toBeVisible()
-    expect(screen.getByText("Not checked yet")).toBeVisible()
-    expect(screen.queryByText("Not checked while it was hidden. Use Check again on Job Postings.")).not.toBeInTheDocument()
+    expect(screen.getByText("Hidden")).toBeVisible()
+    expect(screen.queryByText("Not checked while it was hidden. Use Check again on Jobs.")).not.toBeInTheDocument()
   })
 })
 

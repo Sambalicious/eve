@@ -38,7 +38,7 @@ export function ActivationPage() {
   const isLoading = lists.some((q) => !q.data)
 
   return (
-    <AppShell title={g.title}>
+    <AppShell title={g.title} advancedOnly>
       <div className="flex flex-col gap-6 px-4 lg:px-6">
         {status.isError ? (
           <LoadErrorAlert onRetry={() => void status.refetch()} />

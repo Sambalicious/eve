@@ -34,7 +34,7 @@ export function AnswersPage() {
   useScrollToHash(answers.isSuccess && salary.isSuccess)
 
   return (
-    <AppShell title={approvedAnswerCopy.pageTitle}>
+    <AppShell title={approvedAnswerCopy.pageTitle} advancedOnly>
       <div className="flex w-full max-w-[760px] flex-col gap-7 px-4 lg:px-6">
         {answers.isError || salary.isError ? (
           <LoadErrorAlert

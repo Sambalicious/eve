@@ -41,13 +41,12 @@ describe("AI provider approval (data-retention-and-privacy.feature, @ac-1.2)", (
     ).toHaveAttribute("href", ANTHROPIC_TERMS.retentionTermsUrl)
   })
 
-  it("@r2 Home shows C-AI-1 while Anthropic isn't approved, with a link to the card", async () => {
+  it("@r2 EPIC-0011 AC-1.7: Home replaces the paste box with one link to Upload while Anthropic isn't approved (C-AI-1 moved to Upload)", async () => {
     openSignedIn("/dashboard")
 
-    expect(await screen.findByText(HOME_ALERT)).toBeVisible()
-    expect(
-      screen.getByRole("link", { name: "Review and approve" })
-    ).toHaveAttribute("href", "/privacy#ai-provider")
+    expect(await screen.findByText("Eve needs your resume and approval before it can check a job.")).toBeVisible()
+    expect(screen.queryByText(HOME_ALERT)).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Go to upload" })).toHaveAttribute("href", "/welcome")
   })
 
   it("The Candidate approves Anthropic and its terms are recorded and shown", async () => {

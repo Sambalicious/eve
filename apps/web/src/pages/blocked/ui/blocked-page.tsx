@@ -30,7 +30,7 @@ export function BlockedPage() {
   const rows = blockedQuery.data && heldQuery.data ? [...blockedQuery.data, ...heldQuery.data] : null
 
   return (
-    <AppShell title={c.title}>
+    <AppShell title={c.title} advancedOnly>
       <div className="flex flex-col gap-6 px-4 lg:px-6">
         {isError ? (
           <LoadErrorAlert onRetry={() => void Promise.all([blockedQuery.refetch(), heldQuery.refetch()])} />

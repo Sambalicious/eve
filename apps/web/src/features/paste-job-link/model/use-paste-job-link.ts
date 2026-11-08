@@ -7,6 +7,7 @@ import {
   type JobPosting,
   type PasteRequest,
   type PasteResult,
+  type WaitingReason,
 } from "@/entities/job-posting"
 import { ensureCsrfToken } from "@/entities/session"
 import { hasErrorCode, type ApiError } from "@/shared/api"
@@ -25,8 +26,8 @@ export type PasteFormAlert =
   | { readonly kind: "posting_still_checking" }
 
 export type PasteOutcome =
-  | { kind: "created"; posting: JobPosting }
-  | { kind: "existing"; posting: JobPosting }
+  | { kind: "created"; posting: JobPosting; waitingReason: WaitingReason | null }
+  | { kind: "existing"; posting: JobPosting; waitingReason: WaitingReason | null }
   | { kind: "refused"; message: string }
   /** v1.27.0: a paste that carried a description, answered with a `descriptionOutcome`. */
   | { kind: "description"; result: PasteResult }
@@ -85,7 +86,7 @@ export function usePasteJobLink({ onOutcome }: { onOutcome: (outcome: PasteOutco
       const { created, posting } = result
       // EPIC-0006 B7: a hidden result gets the inline line instead of the toast (one message, not two).
       if (created && posting.hiddenReason === null) toastSuccess(LINK_ACCEPTED)
-      onOutcome({ kind: created ? "created" : "existing", posting })
+      onOutcome({ kind: created ? "created" : "existing", posting, waitingReason: result.waitingReason })
     },
     onError: (error, request) => {
       if ("description" in request) {

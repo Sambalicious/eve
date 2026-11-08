@@ -197,7 +197,7 @@ describe("Settings: Job criteria section (job-criteria-settings.feature)", () =>
     // The cached Ranked list is marked stale by the save itself, not only by remounting.
     expect(view.app.queryClient.getQueryState(["job-postings", "list", "ranked", "", ""])?.isInvalidated).toBe(true)
 
-    await view.user.click(screen.getByRole("link", { name: "Job Postings" }))
+    await view.user.click(screen.getByRole("link", { name: "Jobs" }))
     await waitFor(() => expect(screen.queryByRole("link", { name: "Frontend Engineer at Initech" })).not.toBeInTheDocument())
   })
 })
@@ -288,11 +288,11 @@ describe("Job criteria: failed saves (AC 1.3, design-spec.r1 J2 step 4)", () => 
     expect(view.career.state.jobCriteria).toEqual({ ...defaultJobCriteria(), version: 1 })
     expect(view.putRequests().map((r) => r.body)).toEqual([{ minCoreMatchPercent: 60, frameworks: ["React"], technologies: [], targetRoleFamilies: [...DEFAULT_TARGET_ROLE_FAMILIES], seniorityFloor: "hide_entry_level" }])
 
-    await view.user.click(screen.getByRole("link", { name: "Job Postings" }))
+    await view.user.click(screen.getByRole("link", { name: "Jobs" }))
     const ranked = await screen.findByRole("region", { name: "Job Postings, scrolls horizontally" })
     expect(within(ranked).getByRole("link", { name: "Frontend Engineer at Initech" })).toBeVisible()
-    await view.user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
-    expect(await screen.findAllByText("Skipped: core Match 60% is below your 70%.")).not.toHaveLength(0)
+    await view.user.click(screen.getByRole("tab", { name: "Not a match" }))
+    expect(await screen.findAllByText("Your profile backs only 60% of the core responsibilities. Your minimum is 70%.")).not.toHaveLength(0)
   })
 
   it("a 503 and a 4xx without a message also show the retry line", async () => {
@@ -804,9 +804,9 @@ describe("Settings hash links move focus to the section heading (design-spec J5 
     }
   })
 
-  it("a section whose heading isn't focusable is scrolled to but focus stays put (#cost)", async () => {
-    openWithCriteria("/settings#cost")
-    await screen.findByRole("heading", { level: 2, name: "Monthly cost" })
+  it("a section whose heading isn't focusable is scrolled to but focus stays put (#advanced)", async () => {
+    openWithCriteria("/settings#advanced")
+    await screen.findByRole("heading", { level: 2, name: "Advanced: automatic applying" })
     await criteriaSection()
     expect(document.activeElement).toBe(document.body)
   })
