@@ -9,6 +9,7 @@ import {
   DOCUMENTS_PATH,
   documentsListResponseSchema,
   type ApplicationDetail as ApplicationDetailBody,
+  type ApplicationListItem,
   type ApplicationSummary,
   type ApplicationsRetentionFilter,
   type DocumentsListResponse,
@@ -22,7 +23,7 @@ import type { Application, ApplicationDetail, DocumentFiles, DocumentsListRow } 
 /** All Applications (newest first), or with `retention` exactly those due or waiting, earliest expiry first (E5.7). */
 export async function fetchApplications(retention: ApplicationsRetentionFilter | null = null): Promise<Application[]> {
   const response = await apiRequest(retention ? `${APPLICATIONS_PATH}?retention=${retention}` : APPLICATIONS_PATH)
-  return applicationsResponseSchema.parse(await response.json()).applications.map(toApplication)
+  return applicationsResponseSchema.parse(await response.json()).applications.map(toListApplication)
 }
 
 export async function fetchApplication(id: string): Promise<ApplicationDetail> {
@@ -64,6 +65,20 @@ export async function fetchDocumentsList(): Promise<DocumentsListRow[]> {
 export async function fetchDocumentBlob(url: string): Promise<Blob> {
   const response = await apiRequest(url)
   return response.blob()
+}
+
+/** A list row: the Application plus the read-only board fields (C4). */
+function toListApplication(body: ApplicationListItem): Application {
+  return {
+    ...toApplication(body),
+    board: {
+      submissionState: body.submissionState,
+      submissionKind: body.submissionKind,
+      sampleState: body.sampleState,
+      latestOutcome: body.latestOutcome,
+      requestForAction: body.requestForAction,
+    },
+  }
 }
 
 export function toApplication(body: ApplicationSummary): Application {

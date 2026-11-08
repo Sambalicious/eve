@@ -3,7 +3,6 @@ import { Link } from "react-router-dom"
 import {
   AttributionLink,
   jobPostingCopy,
-  ManualApplicationBadge,
   PastedDescriptionBadge,
   PostingAge,
   postingsCopy,
@@ -183,13 +182,13 @@ function StatusCell({ posting }: { posting: JobPosting }) {
   const reason = reasonLine(posting)
   // Design-spec decision on PRD Open question 5: ranked rows only.
   const notChecked = posting.status === "ranked" && posting.technologiesNotChecked
-  const hasBadges = posting.status !== "ranked" || posting.isManual || notChecked || posting.pastedDescription
+  // The one status word always shows (R4). Unsupported systems get the detail line below, not a badge.
+  const hasBadges = true
   return (
     <div className="flex flex-col items-start gap-1">
       {hasBadges && (
         <div className="flex flex-wrap gap-1">
           <PostingStatusBadge posting={posting} />
-          {posting.isManual && <ManualApplicationBadge />}
           {posting.pastedDescription && <PastedDescriptionBadge />}
           {notChecked && <TechnologiesNotCheckedBadge />}
         </div>

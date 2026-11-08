@@ -14,6 +14,7 @@ import {
   documentDownloadPath,
   documentsListResponseSchema,
   type ApplicationDetail,
+  type ApplicationListItem,
   type JobPostingDetail,
   type ApplicationSummary,
   type CandidateContact,
@@ -42,6 +43,11 @@ export interface DocumentsState {
   postingOf: (jobPostingId: string) => JobPostingDetail | undefined
   /** The Application's submission state and sample flag; `linkFakes` points it at the submission fake. */
   submissionOf: (applicationId: string) => { state: string | null; isSample: boolean }
+  /**
+   * v1.28.0 (C4): the board fields `GET /v1/applications` adds to each row, by Application id. Anything not set reads from
+   * `submissionOf` (state and kind) or is null/false.
+   */
+  board: Record<string, Partial<BoardFields>>
   /** What a generation turns the Application into once it runs. */
   nextGeneration: (app: ApplicationDetail) => ApplicationDetail
   /**
@@ -128,6 +134,27 @@ function summaryOf(app: ApplicationDetail): ApplicationSummary {
   return summary
 }
 
+/** The five C4 keys on a list row (contract v1.28.0). */
+export interface BoardFields {
+  submissionState: ApplicationListItem["submissionState"]
+  submissionKind: ApplicationListItem["submissionKind"]
+  sampleState: ApplicationListItem["sampleState"]
+  latestOutcome: ApplicationListItem["latestOutcome"]
+  requestForAction: boolean
+}
+
+function listItemOf(app: ApplicationDetail, state: DocumentsState): ApplicationListItem {
+  const sub = state.submissionOf(app.id)
+  const base: BoardFields = {
+    submissionState: (sub.state as BoardFields["submissionState"]) ?? null,
+    submissionKind: sub.isSample ? "sample" : sub.state === "queued" || sub.state === "confirmed" ? "automatic" : null,
+    sampleState: null,
+    latestOutcome: null,
+    requestForAction: false,
+  }
+  return { ...summaryOf(app), ...base, ...state.board[app.id] }
+}
+
 export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
   const state: DocumentsState = {
     contact: { fullName: "Ada Okafor", lines: ["Lagos, Nigeria", "ada@example.com"] },
@@ -135,6 +162,7 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
     applications: [],
     postingOf: () => undefined,
     submissionOf: () => ({ state: null, isSample: false }),
+    board: {},
     nextGeneration: (app) => readyApplication({ ...app, state: "documents_ready", careerProfileVersion: 1, documents: [tailoredDocument(app.id, "resume"), tailoredDocument(app.id, "cover_letter")] }),
     retention: { today: "2026-10-20", waiting: [] },
     ...initial,
@@ -189,7 +217,7 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
     http.get(APPLICATIONS_PATH, ({ request }) => {
       const values = new URL(request.url).searchParams.getAll("retention")
       const filtered = values.length === 1 ? retentionMatches(state, values[0]) : null
-      return respond(applicationsResponseSchema, { applications: (filtered ?? state.applications).map(summaryOf) })
+      return respond(applicationsResponseSchema, { applications: (filtered ?? state.applications).map((a) => listItemOf(a, state)) })
     }),
     http.post(APPLICATIONS_PATH, async ({ request }) => {
       if (csrfRefused(request)) return apiErrorResponse("csrf_invalid")

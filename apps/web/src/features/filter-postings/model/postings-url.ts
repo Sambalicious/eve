@@ -2,11 +2,25 @@ import { keywordFoldsToEmpty, postingKeywordSchema } from "@eve/contracts"
 
 import { ROLE_FAMILIES, type PostingFilter, type PostingsTab, type RoleFamily } from "@/entities/job-posting"
 
-export const POSTINGS_TABS: readonly PostingsTab[] = ["ranked", "skipped", "excluded_family", "all"]
+/** The tabs the page shows (AC-4.5). The API tabs behind them are unchanged: Good matches is `ranked`, Not a match is `skipped` plus `excluded_family`. */
+export type PostingsWebTab = "good" | "not_a_match" | "all"
+export const POSTINGS_TABS: readonly PostingsWebTab[] = ["good", "not_a_match", "all"]
+
+/** Old URL values map onto the new ones; `excluded_family` also scrolls to its section. */
+const LEGACY_TABS: Readonly<Record<string, PostingsWebTab>> = { ranked: "good", skipped: "not_a_match", excluded_family: "not_a_match" }
+
+/** Where each web tab reads from. Not a match reads `skipped` first, then `excluded_family`. */
+export const API_TABS: Readonly<Record<PostingsWebTab, readonly PostingsTab[]>> = {
+  good: ["ranked"],
+  not_a_match: ["skipped", "excluded_family"],
+  all: ["all"],
+}
 
 export interface PostingsView {
-  /** Ranked when the URL has none or an unknown one. */
-  readonly tab: PostingsTab
+  /** Good matches when the URL has none or an unknown one. */
+  readonly tab: PostingsWebTab
+  /** The URL used the old `excluded_family` value: scroll to that section. */
+  readonly legacyExcluded: boolean
   /** Whether the URL named a valid tab; `/postings` stays without one. */
   readonly hasTab: boolean
   readonly filter: PostingFilter
@@ -22,8 +36,8 @@ export interface PostingsView {
  */
 export function readPostingsView(params: URLSearchParams): PostingsView {
   const rawTab = params.get("tab")
-  const tab = POSTINGS_TABS.find((value) => value === rawTab)
-  return { tab: tab ?? "ranked", hasTab: tab !== undefined, filter: readFilter(params) }
+  const tab = POSTINGS_TABS.find((value) => value === rawTab) ?? (rawTab === null ? undefined : LEGACY_TABS[rawTab])
+  return { tab: tab ?? "good", legacyExcluded: rawTab === "excluded_family", hasTab: tab !== undefined, filter: readFilter(params) }
 }
 
 function readFilter(params: URLSearchParams): PostingFilter {
@@ -45,7 +59,7 @@ export function toKeyword(text: string): string | null {
  * Role Preference order and joined by a literal comma, as the API spells them
  * (`tab=ranked&families=backend,mobile&keyword=react`).
  */
-export function postingsSearch(view: { tab: PostingsTab | null; filter: PostingFilter }): string {
+export function postingsSearch(view: { tab: PostingsWebTab | null; filter: PostingFilter }): string {
   const parts: string[] = []
   if (view.tab !== null) parts.push(`tab=${view.tab}`)
   const families = ROLE_FAMILIES.filter((family: RoleFamily) => view.filter.families.includes(family))

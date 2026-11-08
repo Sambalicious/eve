@@ -71,3 +71,6 @@ export {
 } from "./api/submission-repository"
 export { SubmissionStatusBadge } from "./ui/submission-status-badge"
 export { CaptchaAfterSubmitBadge } from "./ui/submission-status-badge"
+export type { BoardInfo, BoardOutcomeType } from "./model/application"
+export { boardColumn, visibleColumns, type BoardPlacement } from "./model/board-column"
+export { boardColumnCopy, boardReasonCopy, type BoardColumn } from "./model/board-copy"
