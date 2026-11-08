@@ -8,33 +8,37 @@ export const SP8 = {
   feedsSectionTitle: "Alert feeds", // C-SP-FEEDS-SEC-TITLE
   feedsDesc: "Eve reads your Google Alerts feeds at 02:00, 08:00, 14:00 and 20:00 WAT. It never opens LinkedIn.", // C-SP-FEEDS-DESC
   paused: "Scheduled reads are paused. Your changes here still save. Reads restart at the next scheduled time after automation resumes.", // C-SP-PAUSED
-  verifyMissingTitle: "You haven't recorded permitted use", // C-SP-VERIFY-MISSING-TITLE
-  verifyMissingBody: "Eve reads your Alert feeds only after you record that reading them is permitted. Then you can add feeds. Search links still work.", // C-SP-VERIFY-MISSING-BODY
+  // EPIC-0011 repair wave 1 (TD-RW1): no per-section panel or "Record permitted use" button. The one confirm step at the
+  // top of Set up alerts is in confirmTitle / confirmButton; an unconfirmed list shows feedsEmpty (or the saved-feeds
+  // line) plus unconfirmedHint, with no form.
+  confirmTitle: "Confirm you may use these feeds", // find.alerts.confirm.title (EXACT)
+  confirmButton: "I confirm", // find.alerts.confirm.button
+  feedsEmpty: "No alert feeds yet. Add a Google Alerts feed to see posts from your field.", // find.alerts.feedsEmpty
+  unconfirmedHint: "Confirm above to add feeds.", // find.alerts.unconfirmedHint
   verifyMissingBodyHasFeeds: (n: number) =>
     n === 1
-      ? "Your 1 saved feed is kept, but Eve doesn't read it until you record that reading it is permitted. Search links still work."
-      : `Your ${n} saved feeds are kept, but Eve doesn't read them until you record that reading them is permitted. Search links still work.`, // C-SP-VERIFY-MISSING-BODY-HASFEEDS
-  verifyMissingAction: "Record permitted use", // C-SP-VERIFY-MISSING-ACTION
-  verifyRecorded: (date: string) => `Permitted use recorded ${date}`, // C-SP-VERIFY-RECORDED
+      ? "Your 1 saved feed is kept, but Eve doesn't read it until you confirm you may use these feeds. Search links still work."
+      : `Your ${n} saved feeds are kept, but Eve doesn't read them until you confirm you may use these feeds. Search links still work.`, // C-SP-VERIFY-MISSING-BODY-HASFEEDS
+  verifyRecorded: (date: string) => `Confirmed on ${date}`, // C-SP-VERIFY-RECORDED
   verifyUpdate: "Update", // C-SP-VERIFY-UPDATE
-  verifyUpdateSr: "Update permitted use for your Alert feeds", // C-SP-VERIFY-UPDATE-SR
+  verifyUpdateSr: "Update your confirmation for Alert feeds", // C-SP-VERIFY-UPDATE-SR
   feedsTitle: "Your feeds", // C-SP-FEEDS-TITLE
   feedsCount: (n: number) => `${n} of 10`, // C-SP-FEEDS-COUNT
   feedsChangeHelp: "Saved URLs stay hidden. To change one, remove the feed and add the new URL.", // C-SP-FEEDS-CHANGE-HELP
-  dialogTitle: "Permitted use for your Alert feeds", // C-SP-VERIFY-DIALOG-TITLE
-  dialogHelp: "This record is yours and covers only your Stack posts Alert feeds. Eve reads them only after it's saved. Only you see the basis.", // C-SP-VERIFY-DIALOG-HELP
+  dialogTitle: "Confirm you may use these feeds", // C-SP-VERIFY-DIALOG-TITLE
+  dialogHelp: "Eve reads these feeds for you. Confirm that you are allowed to use them. Only you see the basis.", // C-SP-VERIFY-DIALOG-HELP
   verifyDateLabel: "Verification date", // C-SP-VERIFY-DATE-LABEL
-  verifyBasisLabel: "Basis for permitted use", // C-SP-VERIFY-BASIS-LABEL
+  verifyBasisLabel: "Basis for your confirmation", // C-SP-VERIFY-BASIS-LABEL
   basisCount: (n: number) => `${n} of 500`, // C-SP-VERIFY-BASIS-COUNT
   verifyDateErr: "Enter the verification date.", // C-SP-VERIFY-DATE-ERR
   verifyDateFuture: "Enter today or an earlier date.", // C-SP-VERIFY-DATE-FUTURE
-  verifyBasisErr: "Enter the basis for permitted use.", // C-SP-VERIFY-BASIS-ERR
+  verifyBasisErr: "Enter the basis for your confirmation.", // C-SP-VERIFY-BASIS-ERR
   verifyBasisErrChars: "The basis has hidden characters Eve can't save. Type it again or paste it as plain text.", // C-SP-VERIFY-BASIS-ERR-CHARS
   verifyBasisLong: "Use 500 characters or fewer.", // C-SP-VERIFY-BASIS-LONG
   cancel: "Cancel", // C-SP-CANCEL
-  verifySubmit: "Save permitted use", // C-SP-VERIFY-SUBMIT
-  verifySaved: "Permitted use saved.", // C-SP-VERIFY-SAVED
-  verifyErrNet: "Couldn't save permitted use. Nothing changed. Try again.", // C-SP-VERIFY-ERR-NET
+  verifySubmit: "I confirm", // C-SP-VERIFY-SUBMIT
+  verifySaved: "Confirmation saved.", // C-SP-VERIFY-SAVED
+  verifyErrNet: "Couldn't save your confirmation. Nothing changed. Try again.", // C-SP-VERIFY-ERR-NET
   notVerifiedMessage: "Record the permitted-use verification for Google Alerts feeds before registering a feed.", // C-SP-ERR-NOT-VERIFIED
   feedUrlLabel: "Feed URL", // C-SP-FEED-URL-LABEL
   feedLabelLabel: "Label (optional)", // C-SP-FEED-LABEL-LABEL + C-SP-OPTIONAL
@@ -47,7 +51,9 @@ export const SP8 = {
   removeConfirm: "Remove feed", // C-SP-REMOVE-CONFIRM
   removeDone: "Alert feed removed.", // C-SP-REMOVE-DONE
   postsTitle: "Posts from your field", // C-SP-POSTS-TITLE, renamed by EPIC-0011 find.stack.heading (was "Posts")
-  postsUnverifiedNote: "No new posts until you record permitted use. These posts stay until they age out.", // C-SP-POSTS-UNVERIFIED-NOTE
+  postsUnverifiedNote: "No new posts until you confirm you may use these feeds. These posts stay until they age out.", // C-SP-POSTS-UNVERIFIED-NOTE
+  postsEmpty: "Posts from your field appear here once you set up job alerts.", // find.stack.empty (not confirmed and no feeds read the same)
+  setUpAlertsAction: "Set up alerts", // find.alerts.action
   postsEmptyUnverifiedTitle: "Posts start after you record permitted use", // C-SP-POSTS-EMPTY-UNVERIFIED-TITLE
   postsEmptyUnverifiedBody: "Eve reads no Alert feed until then. Search links still work.", // C-SP-POSTS-EMPTY-UNVERIFIED-BODY
   postsEmptyUnverifiedAction: "Go to Alert feeds", // C-SP-POSTS-EMPTY-UNVERIFIED-ACTION

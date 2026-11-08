@@ -57,8 +57,17 @@ test.describe("three tabs (jppc :507, :603, :613, :618; EPIC-0011 AC-4.5)", () =
     await changePreferences(page, BOLA.email, { roleFamilyTiers: tiers({ mobile: "excluded" }) })
     for (let i = 0; i < 2; i += 1) await seedPosting(BOLA.email, { title: `Backend Engineer ${i}`, family: "backend", status: "skipped", skipReason: "weak_core_match" })
     for (let i = 0; i < 3; i += 1) await seedPosting(BOLA.email, { title: `Mobile Engineer ${i}`, family: "mobile", status: "skipped", skipReason: "excluded_role_family" })
+    // Deterministic (was flaky: the page could still read "Loading…" at the first assertion). Wait for the two list reads
+    // Not a match makes (skipped, then excluded_family) to settle, and for the section to leave aria-busy, before asserting.
+    const isList = (tabValue: string) => (r: { url(): string; request(): { method(): string } }) => {
+      const url = new URL(r.url())
+      return r.request().method() === "GET" && url.pathname.endsWith("/v1/job-postings") && url.searchParams.get("tab") === tabValue && !url.searchParams.has("cursor")
+    }
+    const reads = Promise.all([page.waitForResponse(isList("skipped")), page.waitForResponse(isList("excluded_family"))])
     await page.goto("/postings?tab=skipped&families=backend,mobile&keyword=engineer")
+    for (const response of await reads) expect(response.status()).toBe(200)
     await expect(tab(page, "Not a match")).toHaveAttribute("aria-selected", "true")
+    await expect(panel(page, "Not a match")).not.toHaveAttribute("aria-busy", "true")
     await expect.poll(() => new URL(page.url()).search).toBe("?tab=not_a_match&families=backend,mobile&keyword=engineer")
     await expect(page.getByRole("searchbox", { name: B1.searchLabel }).or(page.getByRole("textbox", { name: B1.searchLabel }))).toHaveValue("engineer")
     await expect(panel(page, "Not a match").getByRole("link", { name: /^Backend Engineer 0 at / })).toBeVisible()

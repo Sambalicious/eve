@@ -53,7 +53,7 @@ test.describe("Not recorded (HAF:314, :333, :352; HP:357)", () => {
     [BOLA.email, true],
     [BOLA.email, false],
   ] as const) {
-    test(`HAF-01 ${who} with no own record, shared record ${shared ? "recorded" : "not recorded"}: the not-recorded panel and no form`, async ({ page }) => {
+    test(`HAF-01 ${who} with no own record, shared record ${shared ? "recorded" : "not recorded"}: the confirm step, the not-confirmed hint and no form`, async ({ page }) => {
       await setSharedVerification(shared)
       const feedsResponse = page.waitForResponse((r) => new URL(r.url()).pathname === HIRING_FEEDS_PATH && r.request().method() === "GET")
       await signIn(page.context(), who)
@@ -61,9 +61,12 @@ test.describe("Not recorded (HAF:314, :333, :352; HP:357)", () => {
       expect(await (await feedsResponse).json()).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false }) // r2 OWN-1
       const hiring = new HiringPhase3Page(page)
       const section = hiring.feedsSection()
-      await expect(section.getByText(P3.verifyMissingTitle, { exact: true })).toBeVisible()
-      await expect(section.getByText(P3.verifyMissingBody, { exact: true })).toBeVisible()
-      await expect(hiring.verifyMissingButton()).toBeVisible()
+      // TD-RW1: no per-section panel any more. The shared "Confirm you may use these feeds" step asks, and the section
+      // says there are no feeds yet and to confirm above.
+      await expect(hiring.confirmStep()).toBeVisible()
+      await expect(section.getByText(P3.hiringFeedsEmpty, { exact: true })).toBeVisible()
+      await expect(section.getByText(P3.unconfirmedHint, { exact: true })).toBeVisible()
+      await expect(hiring.confirmButton()).toBeVisible()
       await expect(hiring.feedUrlField()).toHaveCount(0)
       await expect(hiring.addFeedButton()).toHaveCount(0)
     })
@@ -130,7 +133,10 @@ test.describe("Record and update her own permitted use (HAF:362 to :421; AC 6.6;
     await expect(hiring.dialog()).toHaveCount(0)
     await expect(hiring.feedsSection().getByText(P3.verifyDone("21 Oct 2026"), { exact: true })).toBeVisible()
     await expect(hiring.feedsSection().getByRole("heading", { name: P3.feedsListTitle, exact: true })).toBeVisible()
-    await expect(hiring.feedUrlField()).toBeFocused()
+    // TD-RW1: the one confirm step records both lists, so the form appears in both sections and focus moves to the
+    // first form (the Alert feeds' Feed URL field), not to this section's.
+    await expect(hiring.feedUrlField()).toBeVisible()
+    await expect(page.getByRole("region", { name: P3.stackFeedsTitle, exact: true }).getByRole("textbox", { name: P3.feedUrlLabel, exact: true })).toBeFocused()
     await expect(hiring.feedsSection()).not.toContainText(BASIS)
     expect(await hiringVerification(BOLA.email)).toMatchObject({ verifiedOn: "2026-10-21", verificationBasis: BASIS })
     expect(await hiringVerification(ADA.email)).toBeNull()

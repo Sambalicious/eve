@@ -21,7 +21,7 @@ export class StackFeedPage {
     await loaded
     const toggle = this.page.getByRole("button", { name: /^Set up alerts/ })
     if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
-    await expect(this.recordButton().or(this.updateButton())).toBeVisible()
+    await expect(this.confirmButton().or(this.updateButton()).first()).toBeVisible()
   }
 
   feedsSection(): Locator {
@@ -32,8 +32,18 @@ export class StackFeedPage {
     return this.page.getByRole("region", { name: SP8.postsTitle, exact: true })
   }
 
+  /** The one "Confirm you may use these feeds" step at the top of Set up alerts (shown while any list is unconfirmed). */
+  confirmStep(): Locator {
+    return this.page.getByRole("group", { name: SP8.confirmTitle, exact: true })
+  }
+
+  confirmButton(): Locator {
+    return this.confirmStep().getByRole("button", { name: SP8.confirmButton, exact: true })
+  }
+
+  /** TD-RW1: what used to be this section's own "Record permitted use" button is now the shared confirm step. */
   recordButton(): Locator {
-    return this.feedsSection().getByRole("button", { name: SP8.verifyMissingAction, exact: true })
+    return this.confirmButton()
   }
 
   updateButton(): Locator {

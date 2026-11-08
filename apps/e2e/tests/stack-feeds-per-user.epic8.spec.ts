@@ -5,7 +5,6 @@ import { HFEED_A, SFEED_A, atomFeed, feedRequests, onFeed, resetFeeds, stackFeed
 import { setHiringVerification } from "../support/hiring-feeds-db.ts"
 import { isForbiddenHost, recordRequests } from "../support/hiring-page.ts"
 import { HIRING_FEEDS_PATH, HIRING_VERIFICATION_PATH, HiringPhase3Page } from "../support/hiring-phase3-page.ts"
-import { P3 } from "../support/phase3-copy.ts"
 import { setAdvanced } from "../support/epic-0011-db.ts"
 import { ADA, BOLA } from "../support/stack.ts"
 import { SP8, bannedIn, retiredIn } from "../support/stack-feed-copy.ts"
@@ -72,7 +71,9 @@ test.describe("Record and update her own Stack posts permitted use (own-record:3
   for (const who of [ADA, BOLA]) {
     test(`E8-01 ${who.email} (${who.role}) records her own record: toast, recorded line, Update, form appears; no 404 text`, async ({ page }) => {
       const stack = await openAs(page, who.email)
-      await expect(stack.feedsSection().getByRole("heading", { name: SP8.verifyMissingTitle, exact: true })).toBeVisible()
+      // TD-RW1: the not-recorded panel is now the shared "Confirm you may use these feeds" step plus a hint in the section.
+      await expect(stack.confirmStep()).toBeVisible()
+      await expect(stack.feedsSection().getByText(SP8.feedsEmpty, { exact: true })).toBeVisible()
       await expect(stack.feedUrlField()).toHaveCount(0)
       await stack.recordButton().click()
       const day = watDay(-1)
@@ -112,7 +113,8 @@ test.describe("Record and update her own Stack posts permitted use (own-record:3
     await expect(stack.recordedLine("21 Oct 2026")).toBeVisible()
     await expect(stack.updateButton()).toHaveText(SP8.verifyUpdate)
     await expect(page.locator("body")).not.toContainText("Read Google's terms on 21 Oct.")
-    await expect(stack.recordButton()).toHaveCount(0)
+    // Her Stack posts list is confirmed, so its section has no confirm control (the shared step still asks for Hiring).
+    await expect(stack.feedsSection().getByRole("button", { name: SP8.confirmButton, exact: true })).toHaveCount(0)
   })
 
   for (const who of [ADA, BOLA]) {
@@ -256,7 +258,7 @@ test.describe("Dialog validation and failed saves (own-record:203 to :303; AC 1.
     expect(await ownStackRecord(BOLA.email)).toBeNull()
   })
 
-  test("E8-12 double-activating 'Save permitted use' leaves one record and at most one toast", async ({ page }) => {
+  test("E8-12 double-activating 'I confirm' leaves one record and at most one toast", async ({ page }) => {
     const stack = await openAs(page, BOLA.email)
     await stack.recordButton().click()
     await stack.dateField().fill("2026-10-21")
@@ -329,7 +331,7 @@ test.describe("Registration is gated by her own record (registration-gate:27 to 
     expect(bannedIn(seen.text)).toEqual([])
     // Her list is read again, then the not-recorded panel replaces the form (registration-gate:80-83).
     await expect.poll(() => listReads.length).toBeGreaterThanOrEqual(1)
-    await expect(stack.feedsSection().getByRole("heading", { name: SP8.verifyMissingTitle, exact: true })).toBeVisible()
+    await expect(stack.confirmStep()).toBeVisible()
     await expect(stack.recordButton()).toBeVisible()
     await expect(stack.feedUrlField()).toHaveCount(0)
     await expect(stack.addFeedButton()).toHaveCount(0)
@@ -357,7 +359,7 @@ test.describe("Registration is gated by her own record (registration-gate:27 to 
 
   test("E8-15 the Operator without her own record (no legacy row) sees the same not-recorded panel and no form", async ({ page }) => {
     const stack = await openAs(page, ADA.email)
-    await expect(stack.feedsSection().getByRole("heading", { name: SP8.verifyMissingTitle, exact: true })).toBeVisible()
+    await expect(stack.confirmStep()).toBeVisible()
     await expect(stack.feedUrlField()).toHaveCount(0)
   })
 
@@ -394,7 +396,7 @@ test.describe("Invitee legacy feeds before her own record: read-only (migration:
     await insertStackPosts(BOLA.email, 2, "Legacy post")
     const stack = await openAs(page, BOLA.email)
     const feeds = stack.feedsSection()
-    await expect(feeds.getByRole("heading", { name: SP8.verifyMissingTitle, exact: true })).toBeVisible()
+    await expect(stack.confirmStep()).toBeVisible()
     await expect(feeds.getByText(SP8.verifyMissingBodyHasFeeds(2), { exact: true })).toBeVisible()
     await expect(feeds.getByRole("heading", { name: SP8.feedsTitle, exact: true })).toBeVisible()
     await expect(feeds.getByText(SP8.feedsCount(2), { exact: true })).toBeVisible()
@@ -450,18 +452,16 @@ test.describe("Invitee legacy feeds before her own record: read-only (migration:
 })
 
 test.describe("Posts empty state and pause note (copy-and-unchanged:83 to :104)", () => {
-  test("E8-22 no record and no posts: unverified empty state; 'Go to Alert feeds' focuses the heading; exactly one Record control", async ({ page }) => {
+  test("E8-22 no confirmation and no posts: the Posts from your field empty state; its 'Set up alerts' action focuses that section; exactly one confirm control", async ({ page }) => {
     const stack = await openAs(page, BOLA.email)
     const posts = stack.postsSection()
-    await expect(posts.getByText(SP8.postsEmptyUnverifiedTitle, { exact: true })).toBeVisible()
-    await expect(posts.getByText(SP8.postsEmptyUnverifiedBody, { exact: true })).toBeVisible()
-    await expect(posts).not.toContainText("then add a feed")
-    await posts.getByRole("link", { name: SP8.postsEmptyUnverifiedAction, exact: true }).click()
-    await expect(page.getByRole("heading", { level: 2, name: SP8.feedsSectionTitle, exact: true })).toBeFocused()
-    // EPIC-0011 FJ: Find jobs also holds Hiring Alert feeds (its own Record control), so count within Alert feeds
-    // and check the posts empty state adds none.
-    await expect(stack.recordButton()).toHaveCount(1)
-    await expect(posts.getByRole("button", { name: SP8.verifyMissingAction, exact: true })).toHaveCount(0)
+    // EPIC-0011 repair wave 1 (find.stack.empty): not confirmed and no feeds read the same, with one action.
+    await expect(posts.getByText(SP8.postsEmpty, { exact: true })).toBeVisible()
+    await posts.getByRole("link", { name: SP8.setUpAlertsAction, exact: true }).click()
+    await expect(page.getByRole("heading", { level: 2, name: SP8.setUpAlertsAction, exact: true })).toBeFocused()
+    // One shared confirm step; the posts empty state adds no control of its own.
+    await expect(stack.confirmButton()).toHaveCount(1)
+    await expect(posts.getByRole("button", { name: SP8.confirmButton, exact: true })).toHaveCount(0)
   })
 
   test("E8-23 the pause note says reads restart after automation resumes, never 'after you resume automation'", async ({ page }) => {
@@ -615,17 +615,27 @@ test.describe("No Operator wording (copy-and-unchanged:27, :62, :69, :107; AC 7.
 })
 
 test.describe("Hiring view unaffected (own-record:401 to :442; copy-and-unchanged:150 to :170; AC 6.2)", () => {
-  test("E8-27 saving her Stack posts record leaves the Hiring view not recorded; Hiring registration is still 409 with no request", async ({ page }) => {
+  // superseded by one-step confirm: "I confirm" records every unconfirmed list at once, so recording only the Stack posts
+  // list through the UI and finding the Hiring list unrecorded can no longer happen. See superseded-scenarios.md (S-01).
+  test.skip("E8-27 saving her Stack posts record leaves the Hiring view not recorded; Hiring registration is still 409 with no request", async ({ page }) => {
     await onFeed(HFEED_A, { kind: "body", body: twoPostFeed() })
     const stack = await openAs(page, BOLA.email)
     await stack.recordButton().click()
     await stack.saveVerification(watDay(), BASIS)
     await expect(stack.updateButton()).toBeVisible()
     expect(await hiringRecord(BOLA.email)).toBeNull()
+  })
 
+  // Replacement for E8-27's API half (S-01): with only her Stack posts record stored (seeded), Hiring stays unrecorded and
+  // Hiring registration is still 409 with no request to the stand-in.
+  test("E8-27r her Stack posts record alone (seeded) leaves Hiring unconfirmed: its form is absent and registration is still 409 with no request", async ({ page }) => {
+    await onFeed(HFEED_A, { kind: "body", body: twoPostFeed() })
+    await setOwnStackRecord(BOLA.email)
+    await signIn(page.context(), BOLA.email)
     const hiring = new HiringPhase3Page(page)
     await hiring.openAndWait()
-    await expect(hiring.verifyMissingButton()).toBeVisible()
+    await expect(hiring.confirmStep()).toBeVisible()
+    expect(await hiringRecord(BOLA.email)).toBeNull()
     await expect(hiring.feedUrlField()).toHaveCount(0)
     const csrf = (await (await page.request.get("/v1/session")).json()) as { csrfToken: string }
     const response = await page.request.post(HIRING_FEEDS_PATH, { data: { url: HFEED_A, label: null }, headers: { [CSRF_HEADER]: csrf.csrfToken } })
@@ -633,22 +643,11 @@ test.describe("Hiring view unaffected (own-record:401 to :442; copy-and-unchange
     expect(await feedRequests(HFEED_A)).toHaveLength(0)
   })
 
-  test("E8-28 recording her Hiring record (EPIC-0007 text unchanged) never records her Stack posts record", async ({ page }) => {
-    await signIn(page.context(), BOLA.email)
-    const hiring = new HiringPhase3Page(page)
-    await hiring.openAndWait()
-    await expect(hiring.feedsSection().getByText(P3.verifyMissingTitle, { exact: true })).toBeVisible()
-    await hiring.verifyMissingButton().click()
-    const response = await hiring.saveVerification(watDay(), "Hiring basis")
-    expect(response.status()).toBe(200)
-    expect(Object.keys(await response.json()).sort()).toEqual(["feeds", "globalPaused", "limit", "verification"]) // r2 OWN-1
-    await expect(hiring.toasts().getByText(P3.verifySaved, { exact: true })).toBeVisible()
-    await expect(hiring.feedsSection().getByText(new RegExp(`^${P3.verifyDone("")}`))).toBeVisible()
-    expect(await ownStackRecord(BOLA.email)).toBeNull()
-
-    const stack = new StackFeedPage(page)
-    await stack.openAndWait()
-    await expect(stack.recordButton()).toBeVisible()
+  // superseded by one-step confirm: the one confirmation now records the Stack posts list as well, so "recording Hiring never
+  // records Stack posts" through the UI no longer holds. The API still keeps the two records separate (E8-29 seeds each
+  // alone and the api suites cover the endpoints). See superseded-scenarios.md (S-02).
+  test.skip("E8-28 recording her Hiring record (EPIC-0007 text unchanged) never records her Stack posts record", async () => {
+    // Old behaviour: HAF/E8 flow recorded only the Hiring list and left ownStackRecord(BOLA) null.
   })
 
   for (const [stackRecorded, hiringRecorded] of [

@@ -156,7 +156,7 @@ test.describe("Needs you safety rule (AC-3.7)", () => {
     for (const route of ["/blocked", "/uncertain", "/activation"]) expect(hrefs).toContain(route)
   })
 
-  test("NAV:129 a Needs-you item that does not show for a non-Operator's ordinary Draft: a plain Draft never raises it", async ({ page, context }) => {
+  test("NAV:129x a Needs-you item that does not show for a non-Operator's ordinary Draft: a plain Draft never raises it", async ({ page, context }) => {
     await seedApplication(BOLA.email, { company: "Plain" })
     await signIn(context, BOLA.email)
     await openHome(page)
