@@ -11,8 +11,9 @@ const c = notificationCopy.failure
 /**
  * C-NOTIFY-1: the latest notification couldn't be sent. `role="alert"`, not
  * `status`: a failed send is something the Candidate needs to notice, so it is
- * announced when it renders rather than as passive status (design-spec.r4
- * Accessibility).
+ * announced when it renders rather than as passive status (Designer review
+ * r1 proposal; it overrides design-spec.r4, which said `status`, so the owner
+ * should confirm).
  */
 export function NotifyFailureAlert({ failure, plain = false }: { failure: NotificationFailure; plain?: boolean }) {
   return (
