@@ -1,6 +1,6 @@
 /** Approved Answers copy from design-spec.r3.md, copy catalogue. Exact strings. */
 export const approvedAnswerCopy = {
-  pageTitle: "Approved Answers",
+  pageTitle: "Form answers",
   emptyTitle: "No Approved Answers yet", // C-ANS-1
   emptyText: "A required question without an Approved Answer blocks the Application. Add the ones you know now.",
   addAnswer: "Add answer",

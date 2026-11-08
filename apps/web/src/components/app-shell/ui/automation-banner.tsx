@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { CirclePause, CircleDollarSign } from "lucide-react"
 
+import { isAdvancedOn, useViewer } from "@/entities/viewer"
 import { automationCopy, type AutomationState } from "@/entities/automation-state"
 import { RaiseCeiling } from "@/features/raise-cost-ceiling"
 import { ResumeAutomationButton } from "@/features/toggle-global-pause"
@@ -19,12 +20,13 @@ const c = automationCopy
  */
 export function AutomationBanner() {
   const state = useAutomationBanner()
+  const advanced = isAdvancedOn(useViewer())
   if (!state || (!state.globalPaused && !state.costPause)) return null
   return (
     <div className="flex flex-col">
       {state.globalPaused && (
         <BannerRow icon={<CirclePause aria-hidden="true" />} text={c.pause.banner}>
-          <ResumeAutomationButton className="max-sm:w-full" />
+          {advanced && <ResumeAutomationButton className="max-sm:w-full" />}
         </BannerRow>
       )}
       {state.costPause && <CostBanner state={state} resumesAt={state.costPause.resumesAt} />}
@@ -44,7 +46,7 @@ function CostBanner({ state, resumesAt }: { state: AutomationState; resumesAt: s
           </Button>
         )}
       />
-      <ButtonLink to="/settings#cost" variant="ghost" size="sm" className="max-sm:w-full">
+      <ButtonLink to="/pause-and-cost#cost" variant="ghost" size="sm" className="max-sm:w-full">
         {c.cost.seeSpend}
       </ButtonLink>
     </BannerRow>

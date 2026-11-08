@@ -86,3 +86,4 @@ export {
   type PreferencesApiState,
   type PreferencesRecord,
 } from "./preferences-api"
+export { createMeApi, inviteeMe, meBody, newInviteeMe, operatorMe, type MeApi } from "./me-api"

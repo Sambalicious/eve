@@ -23,6 +23,7 @@ const pages = {
   sampleReview: async () => (await import("@/pages/sample-review")).SampleReviewPage,
   blocked: async () => (await import("@/pages/blocked")).BlockedPage,
   uncertain: async () => (await import("@/pages/uncertain")).UncertainPage,
+  pauseAndCost: async () => (await import("@/pages/pause-and-cost")).PauseAndCostPage,
   settings: async () => (await import("@/pages/settings")).SettingsPage,
   privacy: async () => (await import("@/pages/privacy")).PrivacyPage,
   internalServerError: async () =>
@@ -71,6 +72,7 @@ export const routes: RouteObject[] = [
       { path: "/activation/:applicationId", lazy: page(pages.sampleReview) },
       { path: "/blocked", lazy: page(pages.blocked) },
       { path: "/uncertain", lazy: page(pages.uncertain) },
+      { path: "/pause-and-cost", lazy: page(pages.pauseAndCost) },
       { path: "/settings", lazy: page(pages.settings) },
       { path: "/privacy", lazy: page(pages.privacy) },
       { path: "/errors/internal-server-error", lazy: page(pages.internalServerError) },

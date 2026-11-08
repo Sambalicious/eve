@@ -17,7 +17,7 @@ export function UncertainPage() {
   const list = useQuery(submissionListQueryOptions("uncertain"))
   const status = useQuery(submissionStatusQueryOptions())
   return (
-    <AppShell title={u.title}>
+    <AppShell title={u.title} advancedOnly>
       <div className="flex flex-col gap-3 px-4 lg:px-6">
         {list.isError ? (
           <LoadErrorAlert onRetry={() => void list.refetch()} />

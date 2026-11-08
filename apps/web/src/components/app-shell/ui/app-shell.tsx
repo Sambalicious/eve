@@ -2,6 +2,8 @@ import * as React from "react"
 import { AppSidebar, AppSidebarSkeleton } from "./app-sidebar"
 import { AutomationBanner } from "./automation-banner"
 import { SiteHeader } from "./site-header"
+import { useViewer, isAdvancedOn } from "@/entities/viewer"
+import { TurnOnAdvancedNote } from "@/features/toggle-advanced"
 import { useSidebarConfig } from "@/shared/lib/use-sidebar-config"
 import { SidebarInset, SidebarProvider } from "@/shared/ui/sidebar"
 import { Skeleton } from "@/shared/ui/skeleton"
@@ -10,6 +12,8 @@ interface AppShellProps {
   children: React.ReactNode
   title?: string
   description?: string
+  /** An Advanced-only page: with Advanced off the page still loads, with the note and "Turn on Advanced" above it (AC-3.6). */
+  advancedOnly?: boolean
 }
 
 function ShellFrame({
@@ -80,13 +84,15 @@ function PageHeading({ title, description }: { title: React.ReactNode; descripti
   )
 }
 
-export function AppShell({ children, title, description }: AppShellProps) {
+export function AppShell({ children, title, description, advancedOnly }: AppShellProps) {
+  const viewer = useViewer()
   return (
     <ShellFrame
       sidebar={AppSidebar}
       banner={<AutomationBanner />}
       heading={title && <PageHeading title={title} description={description} />}
     >
+      {advancedOnly && !isAdvancedOn(viewer) && <TurnOnAdvancedNote />}
       {children}
     </ShellFrame>
   )

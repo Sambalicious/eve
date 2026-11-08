@@ -61,8 +61,8 @@ export const submissionCopy = {
   /** "How it was sent" (F9 column; plain text). */
   howSent: { automatic: "Automatic", sample: "Approved sample", manual: "Manual" },
   gate: {
-    title: "Activation Gate",
-    navTitle: "Activation Gate",
+    title: "Check first sends",
+    navTitle: "Check first sends",
     progress: (n: number) => `${n} of 5 samples approved`,
     /** `existingApplications` is C-GATE-6's row label (owner decision 2026-10-30). */
     rows: { careerProfile: "Career Profile approved", existingApplications: "List jobs you've already applied to", samples: "5 samples approved" },
@@ -226,7 +226,7 @@ export const submissionCopy = {
   },
   automation: { title: "Automation" },
   blocked: {
-    title: "Blocked Applications",
+    title: "Blocked",
     group: (label: string, n: number) => `${label} (${n})`,
     blockedAt: (at: string) => `Blocked ${formatWatDateTime(at)}`,
     /** C-BLOCK-10. */
@@ -281,7 +281,7 @@ export const submissionCopy = {
     },
   },
   uncertain: {
-    title: "Uncertain Submissions",
+    title: "Unsure sends",
     /** C-UNC-1, C-UNC-5, C-UNC-8. */
     noEvidence: (at: string) =>
       `The form was submitted on ${formatWatDateTime(at)}, but no confirmation page or application ID was seen. The assistant won't retry it. Check your email or the employer site, then mark it.`,
