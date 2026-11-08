@@ -1,11 +1,13 @@
 import * as React from "react"
-import { EllipsisVertical } from "lucide-react"
+import { EllipsisVertical, ShieldCheck } from "lucide-react"
+import { Link } from "react-router-dom"
 
 import { SignOutDialog, SignOutMenuItem } from "@/features/sign-out"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -71,6 +73,11 @@ export function NavUser({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+              {/* NAV:89: Data and privacy left the sidebar; the account menu keeps it. */}
+              <DropdownMenuItem render={<Link to="/privacy" />}>
+                <ShieldCheck aria-hidden="true" />
+                Data and privacy
+              </DropdownMenuItem>
               <SignOutMenuItem onSelect={() => setConfirmingSignOut(true)} />
             </DropdownMenuGroup>
           </DropdownMenuContent>

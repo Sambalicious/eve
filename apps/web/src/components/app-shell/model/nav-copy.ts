@@ -20,23 +20,23 @@ export const navCopy = {
   needsYouEntry: "Needs you",
 } as const
 
-/** `needs.*.label` and `.link` (PROPOSAL): one row per kind. */
+/** `needs.*.label` and `.link` (PROPOSAL; the links name no automation page, because this list shows with Advanced off, owner decision 2): one row per kind. */
 export const needsCopy = {
   blocked: {
     label: (n: number) => (n === 1 ? "1 application is stuck" : `${n} applications are stuck`),
-    link: "Open Blocked",
+    link: "See what needs you",
   },
   uncertain: {
     label: (n: number) => (n === 1 ? "1 send Eve is unsure about" : `${n} sends Eve is unsure about`),
-    link: "Open Unsure sends",
+    link: "See what Eve is unsure about",
   },
   sameCompany: {
     label: (n: number) =>
       n === 1 ? "1 application is on hold for the same company" : `${n} applications are on hold for the same company`,
-    link: "Open Blocked",
+    link: "See what needs you",
   },
   sample: {
     label: (n: number) => (n === 1 ? "1 sample is waiting for your review" : `${n} samples are waiting for your review`),
-    link: "Open Check first sends",
+    link: "See samples to review",
   },
 } as const

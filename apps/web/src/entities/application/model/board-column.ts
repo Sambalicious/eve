@@ -51,7 +51,7 @@ export function boardColumn(app: Pick<Application, "state" | "failure" | "board"
   const sub = board.submissionState
 
   if (sub === "blocked" || sub === "uncertain" || board.sampleState === "awaiting_review") {
-    const reason = sub === "uncertain" ? boardReasonCopy.uncertain : sub === "blocked" ? boardReasonCopy.blocked : boardReasonCopy.sample
+    const reason = sub === "uncertain" ? boardReasonCopy.uncertain : sub === "blocked" ? (options.advanced ? boardReasonCopy.blocked : boardReasonCopy.blockedPlain) : boardReasonCopy.sample
     return { column: "needsYou", reason, automatic: true, placedBy: "none", employerAsked }
   }
   if (board.latestOutcome) {

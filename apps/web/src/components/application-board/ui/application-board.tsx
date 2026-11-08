@@ -22,11 +22,14 @@ const AUTOMATIC_LINK: Record<string, { to: string; label: string }> = {
   sample: { to: "/activation", label: c.move.linkSample },
 }
 
-function automaticLink(app: Application): { to: string; label: string } | null {
-  if (app.board?.submissionState === "blocked") return AUTOMATIC_LINK.blocked
-  if (app.board?.submissionState === "uncertain") return AUTOMATIC_LINK.uncertain
-  if (app.board?.sampleState === "awaiting_review") return AUTOMATIC_LINK.sample
-  return null
+/** Advanced off (owner decision 2, COPY PROPOSALS): the link names no automation page. */
+const PLAIN_LINK_LABEL = { blocked: "See what needs you", uncertain: "See what Eve is unsure about", sample: "See samples to review" } as const
+
+function automaticLink(app: Application, advanced: boolean): { to: string; label: string } | null {
+  const kind = app.board?.submissionState === "blocked" ? "blocked" : app.board?.submissionState === "uncertain" ? "uncertain" : app.board?.sampleState === "awaiting_review" ? "sample" : null
+  if (!kind) return null
+  const link = AUTOMATIC_LINK[kind]
+  return advanced ? link : { to: link.to, label: PLAIN_LINK_LABEL[kind] }
 }
 
 /**
@@ -69,6 +72,7 @@ export function ApplicationBoard({ applications, advanced }: { applications: rea
             onOpenChange={(open) => setOpened((current) => ({ ...current, [column.column]: open }))}
             word={board.columnWord(column.column)}
             pendingId={board.pendingId}
+            advanced={advanced}
             onPick={board.pick}
           />
         ))}
@@ -94,8 +98,10 @@ function Column({
   onOpenChange,
   word,
   pendingId,
+  advanced,
   onPick,
 }: {
+  advanced: boolean
   model: BoardColumnModel
   wide: boolean
   open: boolean
@@ -115,7 +121,7 @@ function Column({
         <ul className="flex flex-col gap-2">
           {cards.map((card) => (
             <li key={card.app.id}>
-              <Card card={card} pending={pendingId === card.app.id} onPick={onPick} />
+              <Card card={card} advanced={advanced} pending={pendingId === card.app.id} onPick={onPick} />
             </li>
           ))}
         </ul>
@@ -160,16 +166,18 @@ function Column({
 
 function Card({
   card,
+  advanced,
   pending,
   onPick,
 }: {
+  advanced: boolean
   card: BoardCard
   pending: boolean
   onPick: (card: BoardCard, option: BoardCard["options"][number]) => void
 }) {
   const { app, placement } = card
   const title = app.roleTitle ?? app.company ?? app.requisitionId
-  const link = placement.automatic ? automaticLink(app) : null
+  const link = placement.automatic ? automaticLink(app, advanced) : null
   const detail =
     placement.reason ?? (placement.employerAsked ? null : formatWatDate(app.updatedAt))
   return (

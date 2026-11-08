@@ -1,4 +1,5 @@
 import { Fragment } from "react"
+import { isAdvancedOn, useViewer } from "@/entities/viewer"
 import { finalStatusLabel, recordCopy, type RequisitionRecord } from "@/entities/requisition-record"
 import { fillCopy, retentionCopy } from "@/entities/retention"
 import { ClearRecordButton } from "@/features/clear-requisition-record"
@@ -17,6 +18,7 @@ const c = recordCopy
  * C-EMPTY-6. Table on md and up, card list below 768px. URLs are text, not links.
  */
 export function MinimalRecordsSection({ records, isError, onRetry }: { records: readonly RequisitionRecord[] | undefined; isError: boolean; onRetry: () => void }) {
+  const plain = !isAdvancedOn(useViewer())
   return (
     <Section id="records" title={c.recordsHeading} description={c.recordsHelp} layout="split" headingProps={{ id: "records-heading" }}>
       {isError ? (
@@ -50,7 +52,7 @@ export function MinimalRecordsSection({ records, isError, onRetry }: { records: 
                       {/* May break before the year only ("10 May / 2025"), so the table fits 624px with long dates. */}
                       <time dateTime={record.createdAt}>{formatWatDate(record.createdAt).replace(" ", "\u00a0")}</time>
                     </TableCell>
-                    <TableCell className="whitespace-normal">{finalStatusLabel(record.finalStatus)}</TableCell>
+                    <TableCell className="whitespace-normal">{finalStatusLabel(record.finalStatus, plain)}</TableCell>
                     <TableCell className="whitespace-normal">
                       {/* Wraps only at the comma: "Automatic, / 12 months", never "12 / months". */}
                       <CommaWrapped text={deletedByLabel(record)} />
@@ -68,7 +70,7 @@ export function MinimalRecordsSection({ records, isError, onRetry }: { records: 
                 <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{record.applicationUrl}</span>
                 <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{record.requisitionId}</span>
                 <span className="text-muted-foreground">
-                  {rowMeta(record).map((fragment, i) => (
+                  {rowMeta(record, plain).map((fragment, i) => (
                     <span key={i}>
                       {i > 0 && " · "}
                       <span data-meta-fragment className="inline-block max-w-full">{fragment}</span>
@@ -102,8 +104,8 @@ function deletedByLabel(record: RequisitionRecord): string {
  * between the " · " separators, so each renders unbreakable and the line
  * wraps only after a separator (spec §5).
  */
-function rowMeta(record: RequisitionRecord): string[] {
-  const values = { date: formatWatDate(record.createdAt), finalStatus: finalStatusLabel(record.finalStatus), deletedBy: deletedByLabel(record) }
+function rowMeta(record: RequisitionRecord, plain: boolean): string[] {
+  const values = { date: formatWatDate(record.createdAt), finalStatus: finalStatusLabel(record.finalStatus, plain), deletedBy: deletedByLabel(record) }
   const template = values.deletedBy ? retentionCopy["privacy.records.row.meta"] : retentionCopy["privacy.records.row.meta"].replace(" · {deletedBy}", "")
   return template.split(" · ").map((part) => fillCopy(part, values))
 }

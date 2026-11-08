@@ -44,6 +44,7 @@ import {
   PastedWarningPanel,
   UnverifiedLabels,
 } from "@/entities/job-posting"
+import { isAdvancedOn, useViewer } from "@/entities/viewer"
 import { finalStatusLabel, recordCopy, requisitionRecordsQueryOptions } from "@/entities/requisition-record"
 import { expiryNote, fillCopy, retentionCopy } from "@/entities/retention"
 import { ClearRecordButton } from "@/features/clear-requisition-record"
@@ -128,6 +129,7 @@ export function ApplicationDetailPage() {
 }
 
 function ApplicationRecord({ app }: { app: ApplicationDetail }) {
+  const advanced = isAdvancedOn(useViewer())
   const posting = useQuery(jobPostingQueryOptions(app.jobPostingId))
   // PD-4.3 (MO:147): the decision comes from GET /v1/job-postings/{id}; a 404 (no longer held) shows no warning.
   const warning = posting.data ? pastedWarning(posting.data) : null
@@ -162,7 +164,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
           {submission?.state ? (
-            <SubmissionStatusBadge submission={submission} />
+            <SubmissionStatusBadge submission={submission} plain={!advanced} />
           ) : (
             <ApplicationStatusBadge state={app.state} />
           )}
@@ -252,7 +254,7 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
       {warning && <PastedWarningPanel warning={warning} body={pastedApplicationCopy.warningBody} />}
       {/* The show rules need the submission state, so nothing shows until it has loaded. */}
       {submission && <OverrideNotice app={app} submission={submission} />}
-      {submission && <SubmissionEvidence submission={submission} />}
+      {submission && <SubmissionEvidence submission={submission} plain={!advanced} />}
       {app.blocked && (
         <DocumentBlockedAlert
           document={app.blocked.document}
@@ -499,6 +501,7 @@ const ANSWERS_TITLE = "Answers used"
  * Opened from an email link (any section hash), it also says C-DATA-6.
  */
 function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deletedAt: string }) {
+  const advanced = isAdvancedOn(useViewer())
   const { hash } = useLocation()
   const record = useQuery(requisitionRecordsQueryOptions()).data?.find((r) => r.applicationId === app.id)
   const company = app.company ?? app.requisitionId
@@ -532,7 +535,7 @@ function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deleted
         <MinimalField label={recordCopy.columns.date}>
           <time dateTime={app.createdAt}>{formatWatDate(app.createdAt)}</time>
         </MinimalField>
-        {record && <MinimalField label={recordCopy.columns.finalStatus}>{finalStatusLabel(record.finalStatus)}</MinimalField>}
+        {record && <MinimalField label={recordCopy.columns.finalStatus}>{finalStatusLabel(record.finalStatus, !advanced)}</MinimalField>}
       </dl>
       <div>
         <ClearRecordButton applicationId={app.id} requisitionId={app.requisitionId} company={company} label={recordCopy.clearRecord} />

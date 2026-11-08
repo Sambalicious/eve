@@ -1,3 +1,4 @@
+import { plainWords } from "@/shared/lib/plain-words"
 /** What stays after detailed records are deleted (AC 10.4): enough to block a second Application for the requisition. */
 export interface RequisitionRecord {
   readonly applicationId: string
@@ -35,6 +36,7 @@ const FINAL_STATUS_LABEL: Record<string, string> = {
   documents_failed: "Not generated",
 }
 
-export function finalStatusLabel(status: string): string {
-  return FINAL_STATUS_LABEL[status] ?? status
+export function finalStatusLabel(status: string, plain = false): string {
+  const label = FINAL_STATUS_LABEL[status] ?? status
+  return plain ? plainWords(label) : label
 }

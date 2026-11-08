@@ -8,6 +8,7 @@ import {
   submissionCopy,
   type Submission,
 } from "@/entities/application"
+import { plainWords } from "@/shared/lib/plain-words"
 import { formatWatDateTime } from "@/shared/lib/format-wat"
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card"
 
@@ -21,8 +22,8 @@ const u = submissionCopy.uncertain
  * reason and its detail line, with a link to the list that resolves it.
  * Nothing before submission.
  */
-export function SubmissionEvidence({ submission }: { submission: Submission }) {
-  const body = evidenceBody(submission)
+export function SubmissionEvidence({ submission, plain = false }: { submission: Submission; plain?: boolean }) {
+  const body = evidenceBody(submission, plain ? plainWords : (text) => text)
   if (!body) return null
   return (
     <Card size="sm">
@@ -36,7 +37,7 @@ export function SubmissionEvidence({ submission }: { submission: Submission }) {
   )
 }
 
-function evidenceBody(s: Submission) {
+function evidenceBody(s: Submission, w: (text: string) => string) {
   if (s.state === "confirmed" && s.evidence) {
     return (
       <>
@@ -51,8 +52,8 @@ function evidenceBody(s: Submission) {
     return (
       <>
         {s.captchaAfterSubmit && <CaptchaAfterSubmitBadge />}
-        <p>{line}</p>
-        <Link to="/uncertain" className="w-fit underline underline-offset-4">{d.openUncertain}</Link>
+        <p>{w(line)}</p>
+        <Link to="/uncertain" className="w-fit underline underline-offset-4">{w(d.openUncertain)}</Link>
       </>
     )
   }
@@ -65,7 +66,7 @@ function evidenceBody(s: Submission) {
         {detail && <p className="[overflow-wrap:anywhere]">{detail}</p>}
         {isSeventh && <p>{submissionCopy.blocked.automationIncomplete}</p>}
         {s.blocked.at && <p className="text-muted-foreground">{submissionCopy.blocked.blockedAt(s.blocked.at)}</p>}
-        <Link to="/blocked" className="w-fit underline underline-offset-4">{d.openBlocked}</Link>
+        <Link to="/blocked" className="w-fit underline underline-offset-4">{w(d.openBlocked)}</Link>
       </>
     )
   }

@@ -41,7 +41,7 @@ export function ActivationPage() {
     <AppShell title={g.title} advancedOnly>
       <div className="flex flex-col gap-6 px-4 lg:px-6">
         {status.isError ? (
-          <LoadErrorAlert onRetry={() => void status.refetch()} />
+          <LoadErrorAlert error={status.error} onRetry={() => void status.refetch()} />
         ) : status.data ? (
           <div className="max-w-2xl">
             <GateStatusCard status={status.data} />
@@ -50,7 +50,7 @@ export function ActivationPage() {
           <GateStatusCardSkeleton />
         )}
         {isError ? (
-          <LoadErrorAlert onRetry={() => lists.forEach((q) => q.isError && void q.refetch())} />
+          <LoadErrorAlert error={lists.find((q) => q.isError)?.error} onRetry={() => lists.forEach((q) => q.isError && void q.refetch())} />
         ) : isLoading ? (
           <SampleTabsSkeleton />
         ) : (
