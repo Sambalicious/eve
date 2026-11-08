@@ -18,6 +18,7 @@ import type {
   DocumentsListResponse,
   TailoredDocument,
 } from "@eve/contracts"
+import type { ApplicationListItem } from "@eve/contracts"
 import { documentDownloadPath, latestDropReasonOf, queuedPostingDroppedDetailSchema } from "@eve/contracts"
 import type { Selectable } from "kysely"
 
@@ -113,13 +114,30 @@ export class DocumentsService implements OnApplicationBootstrap {
    */
   async list(retention: ApplicationsRetentionFilter | null = null): Promise<ApplicationsResponse> {
     const graceEnd = await this.graceEnd()
-    if (retention === null) return { applications: await this.summaries(await this.repository.listApplications(), graceEnd) }
+    if (retention === null) return { applications: await this.listItems(await this.repository.listApplications(), graceEnd) }
     const today = watDate(this.clock.now())
     const rows = (await this.repository.listLiveApplications())
       .filter((row) => matchesRetentionFilter(row, retention, today, graceEnd))
       .map((row) => ({ row, expiry: expiresOn(row, graceEnd)! }))
       .sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : a.row.created_at.getTime() - b.row.created_at.getTime() || (a.row.id < b.row.id ? -1 : 1)))
-    return { applications: await this.summaries(rows.slice(0, 500).map(({ row }) => row), graceEnd) }
+    return { applications: await this.listItems(rows.slice(0, 500).map(({ row }) => row), graceEnd) }
+  }
+
+  /** EPIC-0011 C4: the summaries plus the read-only board fields. A minimal record carries no Outcomes. */
+  private async listItems(rows: readonly Selectable<ApplicationTable>[], graceEnd: LocalDate): Promise<ApplicationListItem[]> {
+    const [summaries, outcomes] = await Promise.all([this.summaries(rows, graceEnd), this.repository.latestOutcomes(rows.filter((row) => row.details_deleted_at === null).map((row) => row.id))])
+    return summaries.map((summary, index) => {
+      const row = rows[index]!
+      const found = outcomes.get(row.id)
+      return {
+        ...summary,
+        submissionState: row.submission_state,
+        submissionKind: row.submission_kind,
+        sampleState: row.sample_state,
+        latestOutcome: found?.latest ? { id: found.latest.id, type: found.latest.type, createdAt: found.latest.createdAt.toISOString() } : null,
+        requestForAction: found?.requestForAction ?? false,
+      }
+    })
   }
 
   async detail(id: string): Promise<ApplicationDetail> {
