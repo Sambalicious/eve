@@ -116,6 +116,9 @@ export async function plan(root = ROOT) {
   const agents = await readOr(join(root, 'AGENTS.md'), null);
   if (agents !== null) {
     if (!TIER_TABLE.test(agents)) throw new Error('AGENTS.md: missing tier-table markers');
+    for (const ref of new Set(agents.match(/\.agents\/reference\/[\w.-]+\.md/g) ?? [])) {
+      if ((await readOr(join(root, ref), null)) === null) throw new Error(`AGENTS.md references missing ${ref}`);
+    }
     outputs.set('AGENTS.md', agents.replace(TIER_TABLE, (_, start, end) => `${start}${renderTierTable(models)}${end}`));
   }
   return outputs;

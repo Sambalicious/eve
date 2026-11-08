@@ -67,6 +67,10 @@ test('the AGENTS.md tier table is generated from models.json and fails without m
 
     await writeFile(join(root, 'AGENTS.md'), 'No markers here\n');
     await assert.rejects(sync({ root }), /missing tier-table markers/);
+
+    await writeFile(join(root, 'AGENTS.md'),
+      'Intro\n\n<!-- tier-table:start -->\n<!-- tier-table:end -->\nSee `.agents/reference/gone.md`.\n');
+    await assert.rejects(sync({ root }), /references missing \.agents\/reference\/gone\.md/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

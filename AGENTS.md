@@ -40,8 +40,9 @@ This section is authoritative for factory role selection in new runs. A generic
 - Omit disabled tasks and their dependency edges from new graphs. Do not represent
   disabled roles with `required: false`; optional work still waits or becomes required
   through its consumers. Record enabled roles and the user's opt-ins in the handoff.
-- QA, Security, and fresh independent code review remain mandatory for implementation
-  runs, with the same bounded repairs. Approved required checks and blockers remain
+- QA, Security, and fresh independent code review remain mandatory for full-lane
+  implementation runs, with the same bounded repairs. The fast lane under Bounded
+  implementation runs replaces the full set only for changes it covers. Approved required checks and blockers remain
   binding even when an assessment role is disabled. Report a scope conflict rather
   than silently activating a role or waiving a gate.
 - Without Release Manager, report verification results and unresolved blockers,
@@ -168,8 +169,14 @@ step re-reads its whole history. Keep it lean:
 - Delegate file-heavy reading, log triage, and check runs to the swarm-tier
   `explore` and `audit` agents and keep only their TL;DR in the main chat.
 - Pass roles file paths and TL;DRs, not pasted file contents or full reports.
-- Start a fresh session after a repair wave closes rather than carrying the full
-  wave history forward.
+- At each repair wave close, update the epic's `CURRENT.md` with gate status, open
+  blockers, and the next step, then start a fresh session. Resume with
+  `.agents/reference/resume-prompt.md`. A session reset cannot be enforced by the
+  repository; the wave-close checkpoint is the record that it happened.
+- At most two Opus sessions run at once per epic (the QA gate and one review, as in
+  steps 6 and 7). When a session limit is reached, dispatch no more Opus roles, record
+  the pending gates in `CURRENT.md`, and resume after the reset. Gates are deferred,
+  never waived. Sonnet and worker-tier work may continue.
 
 ## The team
 
@@ -213,6 +220,26 @@ authorizes merge, deployment, or changes to the factory's own rules.
 The default feature pipeline diagram is in `.agents/reference/pipeline.md`. Opt-in branches
 (Growth, Data Analyst, Pentester, Release Manager) follow the same dependency and
 repair rules; Instructions steps 4, 7, and 8 place them.
+
+### Fast lane for small fixes
+
+A change may use the fast lane only when all of these hold:
+
+- It is a one-line change to user-visible text, or a change that only adds or edits one test.
+- It touches no contract, schema, Gherkin scenario, auth, data access, configuration, dependency, or shared module.
+- It changes no layout or rendered structure.
+- The author, the QA check, and the reviewer are different sessions.
+
+Fast-lane steps:
+
+1. The author runs the affected tests and the fast checks, and names the test files they cover.
+2. The lead reads the full diff.
+3. A scoped QA check runs the affected tests and their suite.
+4. One fresh independent review (`.agents/skills/code-review/SKILL.md`) reads the diff and the QA output.
+
+Skipped in the fast lane: the full QA gate session, Security candidate review, and Designer review. The controller's required QA and review tasks still apply, scoped to the change.
+
+Escalate to the full lane when a condition fails, a check fails, or a finding reaches beyond the stated scope. Record the reason. Record `lane: fast` or `lane: full` in the handoff.
 
 ## Instructions
 
