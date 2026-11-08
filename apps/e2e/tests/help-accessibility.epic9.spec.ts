@@ -12,7 +12,7 @@ import { ADA } from "../support/stack.ts"
  * (HAI:<line>) for the three help surfaces, in the real browser on the real
  * stack. Surfaces as in the feature header: "verify" (Mark verified dialog for
  * We Work Remotely on /sources), "sources" (Remote-job boards) and "hiring"
- * (/stack-posts?view=hiring). Coarse-pointer rows use a touch context
+ * (/find-jobs, the former /stack-posts?view=hiring; "sources" is Job boards in Set up alerts, Operator only). Coarse-pointer rows use a touch context
  * (hasTouch makes `(pointer: coarse)` match in Chromium). The AC-17 rows are in
  * outbound-and-separation.epic9.spec.ts. The repository rows (HAI:265-307)
  * are static checks on the candidate diff; see the QA report.
@@ -110,7 +110,7 @@ test.describe("Trigger semantics and activation (AC-13)", () => {
     await expect(dialog.getByText(EH.verifyDesc, { exact: true })).toBeVisible()
     await expect(dialog.getByText(EH.verifyBasisHelp, { exact: true })).toBeVisible()
     await expect(help.anyPopover()).toHaveCount(0)
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     await expect(help.line("hiring")).toBeVisible()
     await expect(help.anyPopover()).toHaveCount(0)
   })
@@ -265,7 +265,7 @@ test.describe("Viewport, targets, contrast and motion (AC-16)", () => {
       await page.setViewportSize({ width, height: 800 })
       const help = await reach(page, "sources")
       for (const surface of ["sources", "hiring"] as const) {
-        if (surface === "hiring") await page.goto("/stack-posts?view=hiring")
+        if (surface === "hiring") await page.goto("/find-jobs")
         const line = help.line(surface)
         await expect(line).toBeVisible()
         expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${surface} at ${width}px`).toBe(true)
@@ -336,7 +336,7 @@ test.describe("Viewport, targets, contrast and motion (AC-16)", () => {
       popover = await help.open("verify")
       for (const text of [EH.verifyP1, EH.verifyP2, EH.verifyExamples, EH.verifyEx1, EH.verifyNote]) await checkText(popover.getByText(text, { exact: true }), text)
 
-      await page.goto("/stack-posts?view=hiring")
+      await page.goto("/find-jobs")
       await checkText(help.line("hiring"), "C-EH-HIRING-LINE")
       await checkIcon("hiring")
       popover = await help.open("hiring")
@@ -393,7 +393,7 @@ test.describe("Copy invariants as rendered (AC-19)", () => {
     const dialog = await help.openVerifyDialog("We Work Remotely")
     texts.push(await dialog.getByText(EH.verifyDesc, { exact: true }).innerText(), await dialog.getByText(EH.verifyBasisHelp, { exact: true }).innerText())
     texts.push(await (await help.open("verify")).innerText())
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     texts.push(await help.line("hiring").innerText(), await (await help.open("hiring")).innerText())
     const all = texts.join("\n")
     expect(forbiddenIn(all)).toEqual([])
@@ -402,7 +402,7 @@ test.describe("Copy invariants as rendered (AC-19)", () => {
 })
 
 test.describe("Permission (AC-13)", () => {
-  for (const path of ["/sources", "/stack-posts?view=hiring"]) {
+  for (const path of ["/sources", "/stack-posts?view=hiring", "/find-jobs"]) {
     test(`AX9-18 (HAI:324) a signed-out visitor opening ${path} is sent to sign in and sees no help`, async ({ page }) => {
       await page.goto(path)
       await expect(page).toHaveURL(/\/sign-in\?/)

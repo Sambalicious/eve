@@ -20,7 +20,8 @@ export class HiringPage {
    * values open the same page, and it is ignored (the legacy `/stack-posts?view=` redirect is tested in
    * hiring-view.phase2.spec.ts).
    */
-  async open(_view: string | null = "hiring"): Promise<void> {
+  async open(view: string | null = "hiring"): Promise<void> {
+    void view
     await this.page.goto(COPY.findPath)
     await expect(this.page.getByRole("heading", { level: 1, name: COPY.findTitle })).toBeVisible()
   }

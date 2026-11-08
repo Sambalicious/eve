@@ -38,27 +38,27 @@ async function signedIn(page: Page, email: string = ADA.email): Promise<HelpPage
   return new HelpPage(page)
 }
 
-async function openHiring(page: Page, query = "view=hiring", email: string = ADA.email): Promise<HelpPage> {
+async function openHiring(page: Page, query = "", email: string = ADA.email): Promise<HelpPage> {
   const help = await signedIn(page, email)
-  await page.goto(`/stack-posts?${query}`)
+  await page.goto(query === "" ? "/find-jobs" : `/find-jobs?${query}`)
   await help.hiring().waitUntilReady()
   return help
 }
 
-/** The lead line sits under the tabs and before the Hiring search links section, once. */
+/** The lead line sits under the page heading and before the Hiring search links section, once. */
 async function expectLeadLine(help: HelpPage): Promise<void> {
   const line = help.line("hiring")
   await expect(line).toBeVisible()
   await expect(help.page.getByText(EH.hiringLine, { exact: true })).toHaveCount(1)
-  expect(await follows(help.tablist(), line)).toBe(true)
+  expect(await follows(help.pageHeading(), line)).toBe(true)
   expect(await follows(line, help.hiring().linksSection())).toBe(true)
 }
 
 test.describe("Lead line in every links state (AC-9)", () => {
-  test("HH9-01 (HVH:32 loading) while Job criteria loads, the line shows once under the tabs and the links section is still loading", async ({ page }) => {
+  test("HH9-01 (HVH:32 loading) while Job criteria loads, the line shows once under the page heading and the links section is still loading", async ({ page }) => {
     const help = await signedIn(page)
     const hold = await holdRequests(page, JOB_CRITERIA_PATH)
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     await expect(help.hiring().linksSection()).toBeVisible()
     await expect.poll(() => hold.held()).toBeGreaterThan(0)
     await expectLeadLine(help)
@@ -73,7 +73,7 @@ test.describe("Lead line in every links state (AC-9)", () => {
   test("HH9-02 (HVH:32 error) when Job criteria fails, the line shows once and the links section shows its load error", async ({ page }) => {
     const help = await signedIn(page)
     const fault = await failRequests(page, JOB_CRITERIA_PATH)
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     await expect(help.hiring().linksSection().getByRole("button", { name: "Try again", exact: true })).toBeVisible({ timeout: 20_000 })
     expect(fault.aborted()).toBeGreaterThan(0)
     await expectLeadLine(help)
@@ -96,7 +96,7 @@ test.describe("Lead line in every links state (AC-9)", () => {
   test("HH9-05 (HVH:47) the line stays, once, when the links section moves from error to ready after Retry", async ({ page }) => {
     const help = await signedIn(page)
     const fault = await failRequests(page, JOB_CRITERIA_PATH)
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     const retry = help.hiring().linksSection().getByRole("button", { name: "Try again", exact: true })
     await expect(retry).toBeVisible({ timeout: 20_000 })
     await fault.stop()
@@ -187,15 +187,15 @@ test.describe("Go to links (AC-11)", () => {
     [EH.hiringFeedsGo, SECTIONS[2]],
   ] as const
   for (const [name, heading] of links) {
-    test(`HH9-13 (HVH:85) "${name}" closes the popover, focuses and shows the "${heading}" heading, and keeps ?view=hiring&family=backend`, async ({ page }) => {
-      const help = await openHiring(page, "view=hiring&family=backend")
+    test(`HH9-13 (HVH:85) "${name}" closes the popover, focuses and shows the "${heading}" heading, and keeps ?family=backend`, async ({ page }) => {
+      const help = await openHiring(page, "family=backend")
       await help.open("hiring")
       await help.goLink(name).click()
       await expect(help.popover("hiring")).toHaveCount(0)
       await expect(help.heading(heading)).toBeFocused()
       await expect(help.heading(heading)).toBeInViewport()
       const url = new URL(page.url())
-      expect(`${url.pathname}${url.search}${url.hash}`).toBe("/stack-posts?view=hiring&family=backend")
+      expect(`${url.pathname}${url.search}${url.hash}`).toBe("/find-jobs?family=backend")
     })
   }
 
@@ -216,7 +216,7 @@ test.describe("Go to links (AC-11)", () => {
   test("HH9-15 (HVH:111) while the links section is loading, Go to Check this job still focuses the Check this job heading", async ({ page }) => {
     const help = await signedIn(page)
     const hold = await holdRequests(page, HIRING_SEARCH_INPUTS_PATH)
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     await expect.poll(() => hold.held()).toBeGreaterThan(0)
     await expect(help.hiring().linkedinLinks()).toHaveCount(0)
     await help.open("hiring")
@@ -229,13 +229,13 @@ test.describe("Go to links (AC-11)", () => {
   // senior_frontend; "frontend" is not a key, so the page resolves it to the first target (Frontend).
   // Both forms are checked: the literal Gherkin URL, and the real key.
   for (const family of ["frontend", "senior_frontend"]) {
-    test(`HH9-16 (HVH:171) after Go to Hiring Alert feeds, ?view=hiring&family=${family} is kept and the Role family still shows Frontend`, async ({ page }) => {
-      const help = await openHiring(page, `view=hiring&family=${family}`)
+    test(`HH9-16 (HVH:171) after Go to Hiring Alert feeds, ?family=${family} is kept and the Role family still shows Frontend`, async ({ page }) => {
+      const help = await openHiring(page, `family=${family}`)
       await help.open("hiring")
       await help.goLink(EH.hiringFeedsGo).click()
       await expect(help.heading(P3.feedsTitle)).toBeFocused()
       const url = new URL(page.url())
-      expect(`${url.pathname}${url.search}`).toBe(`/stack-posts?view=hiring&family=${family}`)
+      expect(`${url.pathname}${url.search}`).toBe(`/find-jobs?family=${family}`)
       await expect(help.hiring().familySelect()).toHaveValue("senior_frontend")
       await expect(help.hiring().familySelect().locator("option:checked")).toHaveText("Frontend")
     })
@@ -244,7 +244,7 @@ test.describe("Go to links (AC-11)", () => {
   test("HH9-17 (HVH:180) following a Go to link adds no history entry: Back returns to the dashboard", async ({ page }) => {
     const help = await signedIn(page)
     await page.goto("/dashboard")
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     await help.hiring().waitUntilReady()
     await help.open("hiring")
     await help.goLink(EH.hiringCheckGo).click()
@@ -254,20 +254,21 @@ test.describe("Go to links (AC-11)", () => {
   })
 })
 
-test.describe("Stack posts view is untouched (AC-12)", () => {
-  test("HH9-18 (HVH:119) /stack-posts shows the Stack posts view with no lead line and no (i)", async ({ page }) => {
+test.describe("Find jobs keeps the Hiring lead line and (i) in one place (AC-12 after EPIC-0011 R5)", () => {
+  test("HH9-18 (HVH:119) /find-jobs shows the Hiring lead line once and one (i), with the Search links and Posts from your field sections beside it; the legacy /stack-posts lands there", async ({ page }) => {
     const help = await signedIn(page)
     await page.goto("/stack-posts")
-    await expect(help.tablist().getByRole("tab", { name: COPY.viewStack, exact: true })).toHaveAttribute("aria-selected", "true")
+    await expect(page).toHaveURL(/\/find-jobs/)
     await expect(page.getByRole("region", { name: COPY.stackLinksTitle, exact: true })).toBeVisible()
-    await expect(page.getByText(EH.hiringLine, { exact: true })).toHaveCount(0)
-    await expect(help.trigger("hiring")).toHaveCount(0)
+    await expect(page.getByRole("region", { name: COPY.stackSectionTitle, exact: true })).toBeVisible()
+    await expect(page.getByText(EH.hiringLine, { exact: true })).toHaveCount(1)
+    await expect(help.trigger("hiring")).toHaveCount(1)
   })
 
-  test("HH9-19 (HVH:126) switching to Stack posts with the popover open closes it and removes the line", async ({ page }) => {
+  test("HH9-19 (HVH:126) leaving Find jobs with the popover open closes it and the line is gone on the next page", async ({ page }) => {
     const help = await openHiring(page)
     await help.open("hiring")
-    await help.tablist().getByRole("tab", { name: COPY.viewStack, exact: true }).click()
+    await page.getByRole("navigation").first().getByRole("link", { name: "Applications" }).click()
     await expect(help.popover("hiring")).toHaveCount(0)
     await expect(page.getByText(EH.hiringLine, { exact: true })).toHaveCount(0)
   })

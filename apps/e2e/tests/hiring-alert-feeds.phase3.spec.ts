@@ -57,7 +57,7 @@ test.describe("Not recorded (HAF:314, :333, :352; HP:357)", () => {
       await setSharedVerification(shared)
       const feedsResponse = page.waitForResponse((r) => new URL(r.url()).pathname === HIRING_FEEDS_PATH && r.request().method() === "GET")
       await signIn(page.context(), who)
-      await page.goto("/stack-posts?view=hiring")
+      await page.goto("/find-jobs#set-up-alerts")
       expect(await (await feedsResponse).json()).toEqual({ verification: null, feeds: [], limit: 10, globalPaused: false }) // r2 OWN-1
       const hiring = new HiringPhase3Page(page)
       const section = hiring.feedsSection()
@@ -243,7 +243,7 @@ test.describe("Record and update her own permitted use (HAF:362 to :421; AC 6.6;
 
   test("HAF-11 a save without a valid CSRF token is 403 csrf_invalid and records nothing (HAF:545, HV:141)", async ({ page }) => {
     await signIn(page.context(), BOLA.email)
-    await page.goto("/stack-posts?view=hiring")
+    await page.goto("/find-jobs")
     const response = await page.request.put(HIRING_VERIFICATION_PATH, { data: { verifiedOn: "2026-10-21", verificationBasis: "x" }, headers: { [CSRF_HEADER]: "not-the-token" } })
     expect(response.status()).toBe(403)
     expect(await response.json()).toEqual({ error: { code: "csrf_invalid", message: COPY.csrfInvalid } })
@@ -392,7 +392,7 @@ test.describe("Limit, duplicate and the other list (HAF:94 to :164, :254 to :294
     await insertHiringFeed(ADA.email, HFEED_A, "Frontend hiring")
     await onFeed(HFEED_A, { kind: "body", body: atomFeed([]) })
     await signIn(page.context(), ADA.email)
-    await page.goto("/stack-posts")
+    await page.goto("/find-jobs#set-up-alerts")
     const feeds = page.getByRole("region", { name: P3.stackFeedsTitle, exact: true })
     await expect(feeds).not.toContainText("Frontend hiring")
     const url = feeds.getByRole("textbox", { name: P3.feedUrlLabel, exact: true })
