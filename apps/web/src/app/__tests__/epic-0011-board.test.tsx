@@ -162,7 +162,7 @@ describe("Applications board (applications-board.feature)", () => {
     await user.keyboard("{ArrowDown}{Enter}")
     await waitFor(() => expect(regionRows("Interview")).toEqual(["Applied Role"]))
     expect(controls.state.outcomes.map((o) => o.type)).toEqual(["interview_invitation"])
-  })
+  }, 15000)
 
   it("BRD:AC-6.4 the toast after a move offers Undo, which edits the Outcome back", async () => {
     const { user, controls } = openEve("/applications", { me: inviteeMe(), entries: [applied()] })

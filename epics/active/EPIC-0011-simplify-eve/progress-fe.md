@@ -14,7 +14,7 @@ Worktree epic-0011-fe, branch epic-0011/fe (from 816bc500). Dev server for the p
 | R6 board, Move to menu, I applied confirm, Undo, List view, detail documents links | done | EPIC-0011 FE R6 |
 | R8 descriptions and empty states on the default-path screens | done | with the above |
 | MSW fakes, preview scenarios, component tests | done | EPIC-0011 FE: MSW fakes ... |
-| Existing tests updated for intended renames | see git log | |
+| Existing tests migrated to the new nav, words, Jobs tabs, Find jobs page, Home and board (about 55 edits across 40 files; obsolete tab-frame tests replaced, none skipped) | done | EPIC-0011 FE: migrate existing tests ... |
 | Integration against the real backend | not started (backend not provided yet) | |
 
 ## Preview
@@ -50,3 +50,20 @@ The scenario is kept in sessionStorage for reloads.
 ## Baseline before this work
 
 22 tests failed by 5 s timeouts under full-suite load (automatic-expiry 15, application-records 5, apply-anyway-override-marks 1, pasted-description-records 1). They pass in isolation.
+
+## Fast checks (final run, apps/web)
+
+- `pnpm exec tsc -b`: pass.
+- `pnpm exec eslint .`: pass, no warnings.
+- `pnpm exec vitest run`: 3259 tests, 3258 pass. The one failure in the full run was a 5 s timeout on a keyboard board test that passes alone (timeout since raised to 15 s). The 22 load timeouts recorded before this work no longer occur; those suites (automatic-expiry, application-records, override-marks, pasted-description-records) were opened on `/applications`, which now shows the Board, so they open `?view=list`.
+- `pnpm build` (tsc, vite build, prerender, public-output check): pass.
+- `pnpm check:budget`: FAIL on "dashboard chunk drift" (3.7 KB over the 0.5 KB allowance; baseline 3790 B, now 7532 B). The guard is the EPIC-0003 OPEN-FE-1 ruling and the Home rewrite moves that chunk by design. Needs a ruling to rebaseline; I did not edit the script. The first-load budget of `/` passes (366 KB of 400 KB).
+
+## Existing tests changed because the approved behaviour changed
+
+Not skipped, weakened or deleted to get a pass; each states the new behaviour. Obsolete frame tests (the Stack posts and Hiring view tabs, the sidebar Work and Setup groups, `view=` values) were rewritten as the equivalent Find jobs checks or replaced, and the list is in the git log of this branch.
+
+## Not touched
+
+- `apps/e2e` (Playwright): its specs open `/stack-posts`, `/sources` and the old nav and titles; the redirects keep most paths working, but the selectors for the old frame (view tabs, "Stack posts" nav entry, Job Sources headings) belong to QA [5e] to update.
+- Integration with the real backend: not done, the backend was not provided to this worker.
