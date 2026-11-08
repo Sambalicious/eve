@@ -79,7 +79,7 @@ test.describe("Find jobs (AC-5.1 to AC-5.7)", () => {
     await signIn(context, ADA.email)
     await page.goto("/stack-posts")
     await expect(h1(page, E11.findTitle)).toBeVisible()
-    await expect(page.getByRole("heading", { name: /Posts from your field/ })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 2, name: "Posts from your field", exact: true })).toBeVisible()
     await page.goto("/sources")
     await expect(h1(page, E11.findTitle)).toBeVisible()
     await expect(page.getByRole("heading", { name: "Set up alerts" })).toBeVisible()
