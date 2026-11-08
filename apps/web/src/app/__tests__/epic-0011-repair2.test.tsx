@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react"
+import { screen } from "@testing-library/react"
 import { http } from "msw"
 import { SUBMISSIONS_PATH } from "@eve/contracts"
 import { describe, expect, it } from "vitest"
