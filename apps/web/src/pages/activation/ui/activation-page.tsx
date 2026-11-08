@@ -9,6 +9,7 @@ import { PrepareSamplesButton } from "@/features/review-sample"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
 import { ButtonLink } from "@/shared/ui/button-link"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty"
+import { isNotYetAvailable } from "@/shared/lib/not-yet-available"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { GateStatusCardSkeleton, SampleTabsSkeleton } from "@/components/page-skeletons"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
@@ -35,6 +36,8 @@ export function ActivationPage() {
   const [params, setParams] = useSearchParams()
   const tab = readTab(params.get("tab"))
   const isError = lists.some((q) => q.isError)
+  // F7: the "not available" note shows once, from the status read, not again from the lists.
+  const noteAlreadyShown = status.isError && isNotYetAvailable(status.error) && isNotYetAvailable(lists.find((q) => q.isError)?.error)
   const isLoading = lists.some((q) => !q.data)
 
   return (
@@ -49,7 +52,7 @@ export function ActivationPage() {
         ) : (
           <GateStatusCardSkeleton />
         )}
-        {isError ? (
+        {isError && noteAlreadyShown ? null : isError ? (
           <LoadErrorAlert error={lists.find((q) => q.isError)?.error} onRetry={() => lists.forEach((q) => q.isError && void q.refetch())} />
         ) : isLoading ? (
           <SampleTabsSkeleton />

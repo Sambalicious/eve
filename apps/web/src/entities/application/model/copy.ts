@@ -4,6 +4,7 @@ import type { CoverLetterStatus, DocumentFailure, DocumentKind } from "./applica
 export const applicationCopy = {
   documentsHeading: "Documents",
   documentsPageTitle: "Documents",
+  applicationsBreadcrumb: "Applications",
   tabs: { resume: "Resume", cover_letter: "Cover letter" } satisfies Record<DocumentKind, string>,
   downloadPdf: "Download PDF",
   downloadDocx: "Download DOCX",

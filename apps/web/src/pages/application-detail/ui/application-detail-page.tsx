@@ -82,8 +82,7 @@ import { ApplicationDetailSkeleton } from "@/components/page-skeletons"
  * "Record Outcome" and "Edit", the overflow menu with "Delete detailed
  * records" (C-CONFIRM-11), and the minimal record view once they are deleted.
  *
- * The breadcrumb parent is Documents: the `/applications` history list is
- * not in this slice.
+ * The breadcrumb parent is Applications (design-review.r1 F5).
  */
 export function ApplicationDetailPage() {
   const { applicationId = "" } = useParams()
@@ -102,8 +101,8 @@ export function ApplicationDetailPage() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbLink render={<Link to="/documents" />}>
-                {applicationCopy.documentsPageTitle}
+              <BreadcrumbLink render={<Link to="/applications" />}>
+                {applicationCopy.applicationsBreadcrumb}
               </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
@@ -287,7 +286,6 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
       )}
       {app.state === "documents_ready" && app.documents.length > 0 && (
         <nav aria-label={boardUiCopy.documents.heading} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          <span className="font-medium">{boardUiCopy.documents.heading}</span>
           <a href="#resume" className="underline underline-offset-4">
             {boardUiCopy.documents.resume}
           </a>
@@ -577,7 +575,7 @@ function NotFound() {
           icon={<FileQuestion />}
           title={applicationCopy.notFound.title}
           description={applicationCopy.notFound.text}
-          action={<ButtonLink to="/documents">Back to Documents</ButtonLink>}
+          action={<ButtonLink to="/applications">Back to Applications</ButtonLink>}
         />
       </div>
     </AppShell>

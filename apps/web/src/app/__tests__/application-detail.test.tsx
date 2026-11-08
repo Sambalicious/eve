@@ -58,12 +58,12 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
     expect(await within(outcomes).findByText("No Outcomes yet.")).toBeVisible()
   })
 
-  it("an unknown id shows C-ERR-3 with Back to Documents", async () => {
+  it("an unknown id shows C-ERR-3 with Back to Applications", async () => {
     openDocuments("/applications/30000000-0000-4000-8000-999999999999")
 
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeVisible()
     expect(screen.getByText("This Application doesn't exist or its records were cleared.")).toBeVisible()
-    expect(screen.getByRole("link", { name: "Back to Documents" })).toHaveAttribute("href", "/documents")
+    expect(screen.getByRole("link", { name: "Back to Applications" })).toHaveAttribute("href", "/applications")
   })
 })
 
