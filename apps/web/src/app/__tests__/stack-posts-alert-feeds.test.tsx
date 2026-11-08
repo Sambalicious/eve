@@ -448,7 +448,7 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     expect(document.documentElement.outerHTML).not.toContain("/alerts/feeds/0")
     expect(JSON.stringify({ ...localStorage })).not.toContain(FULL_URL_DIGITS)
     expect(JSON.stringify({ ...sessionStorage })).not.toContain(FULL_URL_DIGITS)
-    expect(document.title).toBe("Stack posts · Eve")
+    expect(document.title).toBe("Find jobs · Eve")
     unmount()
   })
 

@@ -129,18 +129,8 @@ function tableRows() {
 }
 
 describe("Existing applications (/existing-applications, F1 step 6a)", () => {
-  it("opens from the Setup nav after Job Sources: title, description and document title (C-EXIST-4)", async () => {
-    const { user, currentPath } = openPage()
-    const nav = await screen.findByRole("link", {
-      name: "Existing applications",
-    })
-    const setupLinks = within(nav.closest("ul") as HTMLElement)
-      .getAllByRole("link")
-      .map((l) => l.textContent)
-    expect(setupLinks.indexOf("Existing applications")).toBe(
-      setupLinks.indexOf("Job Sources") + 1
-    )
-    await user.click(nav)
+  it("opens at /existing-applications (reached from Home's Improve your results and Settings): title, description and document title (C-EXIST-4)", async () => {
+    const { currentPath } = openPage()
     expect(currentPath()).toBe("/existing-applications")
     expect(
       await screen.findByRole("heading", {
@@ -154,9 +144,6 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
       )
     ).toBeVisible()
     expect(document.title).toBe("Existing applications · Eve")
-    expect(
-      screen.getByRole("link", { name: "Existing applications" })
-    ).toHaveAttribute("aria-current", "page")
   })
 
   it("@ac-1.6 a new installation shows C-EXIST-1 and can mark the step complete with zero applications", async () => {

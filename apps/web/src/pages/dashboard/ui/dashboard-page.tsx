@@ -81,8 +81,9 @@ export function DashboardPage() {
       <div className="flex max-w-[760px] flex-col gap-7 px-4 lg:px-6">
         <HomePauseBanner />
         {viewer.simplerNoteDue && !advanced && <SimplerNote />}
-        {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
-        {accessRequests && <AccessRequestAlert counts={accessRequests} />}
+        {/* With Advanced on these sit under the Automation status card, as they always did. */}
+        {!advanced && notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+        {!advanced && accessRequests && <AccessRequestAlert counts={accessRequests} />}
         {!advanced && <HomeNeedsYou />}
         <SectionStack>
           <Section title={homeCopy.paste.heading}>
@@ -121,6 +122,8 @@ export function DashboardPage() {
                     {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
                   </AutomationStatusCard>
                   {viewer.advancedLocked && <p className="text-[0.8125rem] text-muted-foreground">{homeCopy.automationLocked}</p>}
+                  {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+                  {accessRequests && <AccessRequestAlert counts={accessRequests} />}
                   <TodaysCapCard status={status.data} />
                   {automation && <SpendCard spend={automation.spend} />}
                   <NeedsYouList samples={status.data.gatePassedAt ? null : awaitingSamples} blocked={blocked} uncertain={uncertain} />
@@ -128,7 +131,11 @@ export function DashboardPage() {
               ) : status.isPending ? (
                 <StatusCardsSkeleton />
               ) : (
-                sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />
+                <>
+                  {sources.data && <DiscoveryLine isOn={sources.data.scheduledDiscoveryOn} />}
+                  {notifyFailure && <NotifyFailureAlert failure={notifyFailure} />}
+                  {accessRequests && <AccessRequestAlert counts={accessRequests} />}
+                </>
               )}
             </>
           )}

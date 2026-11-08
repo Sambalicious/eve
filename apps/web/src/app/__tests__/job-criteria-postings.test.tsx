@@ -48,11 +48,11 @@ function rowsFor(name: string) {
 
 describe("Postings page under Job criteria (postings-page.feature)", () => {
   // r7 (decision D1, prd.r3 AC 6.1): slice 8's "Search job titles" field and "Role family" menu stay; no Job criteria control appears.
-  it("@ac-6.1 @ac-7.3 keeps exactly the tabs Ranked, Skipped by rules, Excluded families, All, with no Job criteria controls", async () => {
+  it("@ac-6.1 @ac-7.3 keeps exactly the tabs Good matches, Not a match, All, with no Job criteria controls", async () => {
     const { user } = openWithCriteria("/postings", { criteria: { minCoreMatchPercent: 80, frameworks: ["React"] } })
     const tabs = await screen.findAllByRole("tab")
-    expect(tabs.map((t) => t.textContent)).toEqual(["Ranked", "Not a match", "Excluded families", "All"])
-    for (const name of ["Ranked", "Not a match", "Excluded families", "All"]) {
+    expect(tabs.map((t) => t.textContent)).toEqual(["Good matches", "Not a match", "All"])
+    for (const name of ["Good matches", "Not a match", "All"]) {
       await user.click(screen.getByRole("tab", { name }))
       expect(screen.queryByRole("slider")).not.toBeInTheDocument()
       expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument()
@@ -93,7 +93,7 @@ describe("Postings page under Job criteria (postings-page.feature)", () => {
     const region = await table()
     const row = within(region).getByRole("link", { name: `${title} at ${company}` }).closest("tr")!
     expect(within(row).getByText(line)).toBeVisible()
-    expect(within(row).getByText("Skipped")).toBeVisible()
+    expect(within(row).getByText("Not a match")).toBeVisible()
   })
 
   it("@ac-6.2 lists both weak-Match skips with their reason lines while Ranked is empty", async () => {

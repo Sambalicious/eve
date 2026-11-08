@@ -211,9 +211,9 @@ export const employmentTypeLabel: Record<EmploymentType, string> = {
 export const evaluationFailureLine: Record<EvaluationFailure, string> = {
   not_approved: "Not checked: Anthropic isn't approved yet.",
   not_configured: "Not checked: the Anthropic API key isn't set on the server. Set it there, then use Check again.",
-  provider_error: "Not checked: Anthropic didn't answer. Use Check again on Job Postings to retry.",
-  invalid_output: "Not checked: the AI answer couldn't be used. Use Check again on Job Postings to retry.",
-  timed_out: "Not checked: the check took too long. Use Check again on Job Postings to retry.",
+  provider_error: "Not checked: Anthropic didn't answer. Use Check again on Jobs to retry.",
+  invalid_output: "Not checked: the AI answer couldn't be used. Use Check again on Jobs to retry.",
+  timed_out: "Not checked: the check took too long. Use Check again on Jobs to retry.",
   no_career_profile: "Not checked: the Career Profile isn't approved. Approve it, then use Check again.",
   posting_unavailable: "Not checked: the posting couldn't be read.",
 }

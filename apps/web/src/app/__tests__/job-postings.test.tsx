@@ -20,10 +20,10 @@ describe("Job Postings list (F4)", () => {
       ],
     })
 
-    await user.click(await screen.findByRole("link", { name: "Job Postings" }))
+    await user.click(await screen.findByRole("link", { name: "Jobs" }))
     expect(currentPath()).toBe("/postings")
-    expect(screen.getByRole("heading", { level: 1, name: "Job Postings" })).toBeVisible()
-    expect(document.title).toBe("Job Postings · Eve")
+    expect(screen.getByRole("heading", { level: 1, name: "Jobs" })).toBeVisible()
+    expect(document.title).toBe("Jobs · Eve")
     expect(screen.getByRole("tab", { name: "Good matches" })).toHaveAttribute("aria-selected", "true")
     const rows = within(await table()).getAllByRole("row").slice(1)
     expect(rows[0]).toHaveTextContent("1Senior Frontend Engineer at Acme")
@@ -39,7 +39,7 @@ describe("Job Postings list (F4)", () => {
     )
   })
 
-  it("Skipped by rules tab shows each reason from C-SKIP-*, including C-SKIP-4a and the Manual Application label", async () => {
+  it("Skipped by rules tab shows each reason from C-SKIP-*, including the employer-site line (R4)", async () => {
     const { user, currentPath } = openDiscovery("/postings", {
       postings: [
         rankedPosting({ status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: "location" }),
@@ -67,12 +67,13 @@ describe("Job Postings list (F4)", () => {
       "Your profile doesn't back a must-have for this job: \"Professional Kotlin Android experience\".",
       "Your profile doesn't back enough of the core responsibilities.",
       "Eve found no core responsibilities in this job, so it can't check the match.",
-      "Not submitted automatically: Workday isn't a supported Application System. You can prepare it as a Manual Application.",
+      "You'll apply on the employer's site",
     ]) {
       expect(await within(region).findByText(text)).toBeVisible()
     }
-    expect(within(region).getByText("Manual Application")).toBeVisible()
-    expect(within(region).getAllByText("Excluded")).toHaveLength(1)
+    // R4: no Manual Application badge and no Skipped or Excluded words; every row reads Not a match.
+    expect(within(region).queryByText("Manual Application")).not.toBeInTheDocument()
+    expect(within(region).getAllByText("Not a match")).toHaveLength(5)
     // An excluded row explains itself with the violated rule, never "All rules met" (break-ui finding 3).
     const excludedRow = within(region).getByText("This job needs a location that doesn't fit your criteria.").closest("tr")!
     expect(excludedRow).not.toHaveTextContent("All rules met")
@@ -112,7 +113,7 @@ describe("Job Postings list (F4)", () => {
     openDiscovery("/postings")
 
     expect(await screen.findByRole("heading", { name: "No jobs yet" })).toBeVisible()
-    expect(screen.getByRole("link", { name: "Find jobs" })).toHaveAttribute("href", "/find-jobs")
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Find jobs" })).toHaveAttribute("href", "/find-jobs")
   })
 
   it("Ranked tab with only skipped postings shows the zero state, not the first-run one", async () => {

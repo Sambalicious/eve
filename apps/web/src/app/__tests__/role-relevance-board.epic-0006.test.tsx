@@ -294,16 +294,16 @@ describe("AC-7.3 @AC-7.3 @AC-7.5 Check again on the board (check-again-and-worke
 })
 
 describe("AC-4.3 @AC-4.3 @AC-7.10 Not checked yet and failure lines (settings-apply, evaluation-failure-lines)", () => {
-  it("settings-apply:156 a not_checked posting shows the Not checked yet badge and its line on All", async () => {
+  it("settings-apply:156 a not_checked posting shows the Couldn't check word and its line on All", async () => {
     openBoard("/postings?tab=all", { postings: [posting({ status: "not_checked", rank: null })] })
-    expect((await screen.findAllByText("Not checked yet")).length).toBeGreaterThan(0)
-    expect(screen.getAllByText("Not checked while it was hidden. Use Check again on Job Postings.").length).toBeGreaterThan(0)
+    expect((await screen.findAllByText("Couldn't check")).length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Not checked while it was hidden. Use Check again on Jobs.").length).toBeGreaterThan(0)
   })
 
   it.each([
-    ["provider_error", "Not checked: Anthropic didn't answer. Use Check again on Job Postings to retry."],
-    ["invalid_output", "Not checked: the AI answer couldn't be used. Use Check again on Job Postings to retry."],
-    ["timed_out", "Not checked: the check took too long. Use Check again on Job Postings to retry."],
+    ["provider_error", "Not checked: Anthropic didn't answer. Use Check again on Jobs to retry."],
+    ["invalid_output", "Not checked: the AI answer couldn't be used. Use Check again on Jobs to retry."],
+    ["timed_out", "Not checked: the check took too long. Use Check again on Jobs to retry."],
     ["not_configured", "Not checked: the Anthropic API key isn't set on the server. Set it there, then use Check again."],
     ["no_career_profile", "Not checked: the Career Profile isn't approved. Approve it, then use Check again."],
   ] as const)("failure kind %s reads %j", async (kind, line) => {

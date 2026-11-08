@@ -166,16 +166,16 @@ describe("Not checked yet and failure lines (AC-4.3, AC-7.7)", () => {
       ],
     })
     const [, notChecked, failed] = within(await table()).getAllByRole("row")
-    const badge = within(notChecked).getByText("Not checked yet")
-    expect(badge.querySelector("svg")).toHaveClass("lucide-circle-dot-dashed")
-    expect(within(notChecked).getByText("Not checked while it was hidden. Use Check again on Job Postings.")).toBeVisible()
-    expect(within(failed).getByText("Not checked")).toBeVisible()
-    expect(within(failed).getByText("Not checked: Anthropic didn't answer. Use Check again on Job Postings to retry.")).toBeVisible()
+    const badge = within(notChecked).getByText("Couldn't check")
+    expect(badge.querySelector("svg")).toHaveClass("lucide-triangle-alert")
+    expect(within(notChecked).getByText("Not checked while it was hidden. Use Check again on Jobs.")).toBeVisible()
+    expect(within(failed).getByText("Couldn't check")).toBeVisible()
+    expect(within(failed).getByText("Not checked: Anthropic didn't answer. Use Check again on Jobs to retry.")).toBeVisible()
   })
 
   it.each([
-    ["invalid_output", "Not checked: the AI answer couldn't be used. Use Check again on Job Postings to retry."],
-    ["timed_out", "Not checked: the check took too long. Use Check again on Job Postings to retry."],
+    ["invalid_output", "Not checked: the AI answer couldn't be used. Use Check again on Jobs to retry."],
+    ["timed_out", "Not checked: the check took too long. Use Check again on Jobs to retry."],
     ["not_configured", "Not checked: the Anthropic API key isn't set on the server. Set it there, then use Check again."],
     ["no_career_profile", "Not checked: the Career Profile isn't approved. Approve it, then use Check again."],
   ] as const)("a %s row reads its deck line and never says 'Paste the link again later'", async (kind, line) => {

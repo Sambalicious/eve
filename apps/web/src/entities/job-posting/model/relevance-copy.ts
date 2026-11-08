@@ -17,7 +17,7 @@ export const relevanceCopy = {
       notCheckedYet: "Not checked yet",
       failed: "Not checked",
     },
-    notCheckedYet: { line: "Not checked while it was hidden. Use Check again on Job Postings." },
+    notCheckedYet: { line: "Not checked while it was hidden. Use Check again on Jobs." },
   },
   postingDetail: {
     posted: { label: "Posted" },

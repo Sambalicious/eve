@@ -24,7 +24,7 @@ const toast = async (text: string) => (await screen.findAllByText(text))[0]
 
 describe("Global pause (global-pause.feature, F10)", () => {
   it("Pause automation pauses at once: toast C-PAUSE-1 and banner C-PAUSE-2 on every page; the control becomes Resume", async () => {
-    const { user, controlsApi } = open("/dashboard")
+    const { user, controlsApi } = open("/applications")
     await user.click(await screen.findByRole("button", { name: "Pause automation" }))
     expect(await toast("Automation paused. Running work stops within a minute.")).toBeInTheDocument()
     expect((await banner(PAUSE_BANNER)).closest('[role="status"]')).not.toBeNull()
@@ -38,7 +38,7 @@ describe("Global pause (global-pause.feature, F10)", () => {
   })
 
   it("Resume confirms with C-CONFIRM-10; on confirm the banner goes and C-PAUSE-3 shows", async () => {
-    const { user, controlsApi } = open("/dashboard", { controls: controls({ globalPaused: true, globalPausedAt: "2026-10-20T08:00:00.000Z" }) })
+    const { user, controlsApi } = open("/applications", { controls: controls({ globalPaused: true, globalPausedAt: "2026-10-20T08:00:00.000Z" }) })
     await banner(PAUSE_BANNER)
     await user.click(screen.getByRole("banner").querySelector('button[aria-label="Resume automation"]') as HTMLElement)
     const dialog = await screen.findByRole("alertdialog", { name: "Resume automation?" })
@@ -51,7 +51,7 @@ describe("Global pause (global-pause.feature, F10)", () => {
   })
 
   it("Cancelling the resume confirmation keeps automation paused (nothing is sent)", async () => {
-    const { user, controlsApi } = open("/dashboard", { controls: controls({ globalPaused: true }) })
+    const { user, controlsApi } = open("/applications", { controls: controls({ globalPaused: true }) })
     const row = (await banner(PAUSE_BANNER)).closest("div") as HTMLElement
     await user.click(within(row.parentElement as HTMLElement).getByRole("button", { name: "Resume automation" }))
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }))
@@ -61,7 +61,7 @@ describe("Global pause (global-pause.feature, F10)", () => {
   })
 
   it("Resuming the global pause leaves the cost pause and its banner in place", async () => {
-    const { user } = open("/dashboard", { controls: controls({ globalPaused: true, costPause: costPause() }) })
+    const { user } = open("/applications", { controls: controls({ globalPaused: true, costPause: costPause() }) })
     await banner(PAUSE_BANNER)
     expect(screen.getByText(COST_BANNER)).toBeVisible()
     // Both show, global pause first.
@@ -130,17 +130,18 @@ describe("Global pause (global-pause.feature, F10)", () => {
 describe("Cost pause and spend (cost-ceiling.feature, dashboard.feature, F10)", () => {
   it("cost-paused: banner C-COST-1 on every page, and Home's status card reads Paused for cost with C-COST-4", async () => {
     const { user } = open("/dashboard", { controls: controls({ costPause: costPause() }) })
-    expect((await banner(COST_BANNER)).closest('[role="status"]')).not.toBeNull()
+    // Home carries its own banner (AC-1.6); the shell banner shows on every other page.
+    expect(await screen.findByText("Eve has paused checks until 1 Nov 2026. Your pasted job is saved.")).toBeVisible()
     const card = (await screen.findByRole("heading", { name: "Paused for cost" })).closest('[data-slot="card"]') as HTMLElement
     expect(card).toHaveTextContent("Resumes 00:00 WAT on 1 Nov 2026, or when you raise this month's ceiling.")
-    expect(screen.getByRole("link", { name: "See spend" })).toHaveAttribute("href", "/pause-and-cost#cost")
-    await user.click(screen.getByRole("link", { name: "Documents" }))
-    await screen.findByRole("heading", { level: 1, name: "Documents" })
+    await user.click(screen.getByRole("link", { name: "Applications" }))
+    await screen.findByRole("heading", { level: 1, name: "Applications" })
     await waitFor(() => expect(screen.getByText(COST_BANNER)).toBeVisible())
+    expect(screen.getByRole("link", { name: "See spend" })).toHaveAttribute("href", "/pause-and-cost#cost")
   })
 
   it("the banner names this month's raised ceiling", async () => {
-    open("/dashboard", { controls: controls({ costPause: costPause(), spend: { ceiling: "50.05", raised: true, spent: "49.80", percentUsed: 99 } }) })
+    open("/applications", { controls: controls({ costPause: costPause(), spend: { ceiling: "50.05", raised: true, spent: "49.80", percentUsed: 99 } }) })
     expect(await screen.findByText(/would have taken this month's spend over USD 50\.05\./)).toBeVisible()
   })
 
@@ -297,7 +298,7 @@ describe("Raise this month's ceiling (cost-ceiling.feature, F10)", () => {
   })
 
   it("the cost banner's Raise this month's ceiling opens the same dialog", async () => {
-    const { user } = open("/dashboard", { controls: controls({ costPause: costPause() }) })
+    const { user } = open("/applications", { controls: controls({ costPause: costPause() }) })
     await banner(COST_BANNER)
     await user.click(screen.getByRole("button", { name: "Raise this month's ceiling" }))
     expect(await screen.findByRole("dialog", { name: "Raise this month's ceiling" })).toBeVisible()

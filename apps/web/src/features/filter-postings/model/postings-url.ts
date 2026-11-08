@@ -57,7 +57,7 @@ export function toKeyword(text: string): string | null {
 /**
  * The search string (no "?") in the order tab, families, keyword, families in
  * Role Preference order and joined by a literal comma, as the API spells them
- * (`tab=ranked&families=backend,mobile&keyword=react`).
+ * (`tab=good&families=backend,mobile&keyword=react`).
  */
 export function postingsSearch(view: { tab: PostingsWebTab | null; filter: PostingFilter }): string {
   const parts: string[] = []

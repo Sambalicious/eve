@@ -104,7 +104,7 @@ describe("setup checklist on Home (F1)", () => {
     })
 
     await screen.findByRole("heading", { name: "Home" })
-    await screen.findByRole("link", { name: "Career Profile" })
+    await screen.findByRole("link", { name: "Profile" })
     expect(screen.queryByRole("region", { name: "Set up Eve" })).not.toBeInTheDocument()
     expect(screen.getByText("Setup is done. Nothing needs you right now.")).toBeVisible()
     expect(screen.queryByText(/Anthropic isn't approved yet/)).not.toBeInTheDocument()
@@ -173,7 +173,7 @@ describe("navigation", () => {
     for (const name of ["Documents", "Job Sources", "Data and privacy", "Approved Answers"]) {
       expect(within(sidebar).queryByRole("link", { name })).not.toBeInTheDocument()
     }
-    await user.click(screen.getByRole("link", { name: "Data and privacy" }))
+    await user.click(await screen.findByRole("link", { name: "Data and privacy" }))
     expect(await screen.findByRole("heading", { level: 1, name: "Data and privacy" })).toBeVisible()
     expect(currentPath()).toBe("/privacy")
   })

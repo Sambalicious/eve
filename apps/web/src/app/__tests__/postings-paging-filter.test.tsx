@@ -221,7 +221,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
     await user.click(within(panel).getByRole("checkbox", { name: "Backend" }))
     await waitFor(() => expect(app.router.state.location.search).toBe("?tab=all&families=backend"))
     await act(() => app.router.navigate(-1))
-    await waitFor(() => expect(app.router.state.location.search).toBe("?tab=ranked"))
+    await waitFor(() => expect(app.router.state.location.search).toBe("?tab=good"))
     expect(within(panel).getByRole("checkbox", { name: "Backend" })).toHaveAttribute("aria-checked", "false")
   })
 })
@@ -251,7 +251,7 @@ describe("Title search (8W.2)", () => {
 
   it("WEB-07 typing a keyword replaces the history entry, so Back leaves the page", async () => {
     const { user, app } = openDiscovery("/dashboard", { postings: many(3) })
-    await user.click(await screen.findByRole("link", { name: "Job Postings" }))
+    await user.click(await screen.findByRole("link", { name: "Jobs" }))
     await screen.findByRole("search")
     await user.type(search(), "react{Enter}")
     await waitFor(() => expect(app.router.state.location.search).toBe("?keyword=react"))
@@ -713,7 +713,7 @@ describe("Global rank and empty states (8W.10 to 8W.13)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Clear filters" }))
     expect(await screen.findByRole("heading", { name: "No jobs yet" })).toBeVisible()
-    expect(screen.getByRole("link", { name: "Find jobs" })).toBeVisible()
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Find jobs" })).toBeVisible()
   })
 
   it("WEB-35 only skipped postings and a filter on Ranked: C-EMPTY-9, not Nothing eligible", async () => {
@@ -823,7 +823,7 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
     await act(() => app.router.navigate(-1))
     await advance(1500)
 
-    expect(app.router.state.location.search).toBe("?tab=ranked&keyword=react")
+    expect(app.router.state.location.search).toBe("?tab=good&keyword=react")
     expect(search()).toHaveValue("react")
   })
 
@@ -836,7 +836,7 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
     await act(() => app.router.navigate(-1))
     await advance(1500)
 
-    expect(app.router.state.location.search).toBe("?tab=ranked&keyword=reactive")
+    expect(app.router.state.location.search).toBe("?tab=good&keyword=reactive")
     expect(search()).toHaveValue("reactive")
   })
 
