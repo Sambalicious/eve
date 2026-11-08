@@ -138,7 +138,7 @@ describe("migration 0033-simplify-eve", () => {
     await sql`update candidate_view_setting set advanced_enabled = true, simpler_note_due = false where candidate_id = ${ids.active}::uuid`.execute(admin)
     // down refuses while an offer Outcome exists
     const refused = await migrator().migrateDown()
-    expect(refused.error?.message).toMatch(/offer/)
+    expect((refused.error as Error | undefined)?.message).toMatch(/offer/)
     await sql`delete from outcome where type = 'offer'`.execute(admin)
     expect((await sql`select 1 from migration_marker where name = ${SIMPLIFY_EVE_MARKER}`.execute(admin)).rows).toHaveLength(1)
     const down = await migrator().migrateDown()
