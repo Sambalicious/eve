@@ -23,3 +23,6 @@ Risk: the 5-hour usage limit; resume after reset (authorized).
 - Step 1-3 done: Gherkin (185 scenarios, .r1 files), architecture, design-spec.r1, copy-deck (PROPOSAL), api-contract v1.28.0 (C1-C4). Models: Architect/contract Opus, rest Sonnet.
 - Contracts package schemas committed (816bc500). Fast-lane: Copywriter RAN, SEO SKIPPED (Public routes changed: no), DevOps SKIPPED (migration only, no infra).
 - Step 4 started: worktrees epic-0011-be, -fe, -qa (branches epic-0011/be, /fe, /qa) from 816bc500a0b57875d253e99d1451ec1bc6592f3f; Security threat model in the epic folder.
+- 06:23 WAT: usage limit reset (3:10). Resumed Backend, Frontend, QA builders.
+- Backend DONE (epic-0011/be, 42fdf002): lint, typecheck, unit 5768, int 4772 pass (author checks). QA test authoring DONE (epic-0011/qa, 20f6b635, test-plan.md, tests not yet run). Threat model written (threat-model.md). Frontend still running (epic-0011/fe, 2f9b9ef4).
+- Next: when Frontend finishes, integrate be+fe+qa, merge origin/main (check migration 0033), controller init, QA gate + Designer review.
