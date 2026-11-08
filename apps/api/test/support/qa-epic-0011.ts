@@ -26,6 +26,9 @@ export type ApplicationValues = Record<string, unknown>
 export async function signInInvitee(app: INestApplication, google: FakeGoogle, db: Kysely<Database>, who: { email: string; sub: string } = BISI): Promise<{ id: string; session: SignedInCandidate }> {
   const existing = await db.selectFrom("candidate").select("id").where("email", "=", who.email).executeTakeFirst()
   const id = existing?.id ?? (await db.insertInto("candidate").values({ email: who.email, google_sub: who.sub, role: "candidate" } as never).returning("id").executeTakeFirstOrThrow()).id
+  // The per-Candidate singleton rows every invited Candidate has in production (migration 0016 seeds them for existing
+  // Candidates): GET /v1/applications/{id} reads job_criteria and fails with "no result for Candidate" without it.
+  await db.insertInto("job_criteria").values({ candidate_id: id, min_core_match_percent: 70 }).onConflict((oc) => oc.column("candidate_id").doNothing()).execute()
   const browser = new Browser(app, google)
   const { sessionCookie } = await browser.signIn({ sub: who.sub, email: who.email, email_verified: true })
   const csrf = (await browser.getSession(sessionCookie).expect(200)).body.csrfToken as string
@@ -38,6 +41,14 @@ export async function insertApplication(db: Kysely<Database>, candidateId: strin
   const id = randomUUID()
   const url = `https://boards.greenhouse.io/${company.toLowerCase()}/jobs/${id.slice(0, 8)}`
   const now = new Date("2026-11-01T09:00:00.000Z")
+  // DB checks: application_deleted_has_final_status ((details_deleted_at is null) = (final_status is null)) and
+  // application_blocked_pair ((state = 'documents_blocked') = (blocked_document is not null)).
+  const deleted = values.details_deleted_at !== undefined && values.details_deleted_at !== null
+  const derived: ApplicationValues = {}
+  if (deleted && values.final_status === undefined) derived.final_status = "not_submitted"
+  // application_submitting_has_click: submission_state 'submitting' needs submit_clicked_at.
+  if (values.submission_state === "submitting" && values.submit_clicked_at === undefined) derived.submit_clicked_at = now
+  if (values.state === "documents_blocked" && values.blocked_document === undefined) derived.blocked_document = "resume"
   await insertPostingFor(db, candidateId, {
     id: postingId, application_url: url, requisition_id: id.slice(0, 8), apply_url: url, application_system: "greenhouse", apply_mode: "automatic", origin: "employer_board",
     employer_board_id: null, remote_board_key: null, attribution_name: null, attribution_url: null, title: "Senior Frontend Engineer", company, status: "ranked", skip_reason: null,
@@ -45,7 +56,7 @@ export async function insertApplication(db: Kysely<Database>, candidateId: strin
   } as never)
   await db
     .insertInto("application")
-    .values({ id, candidate_id: candidateId, job_posting_id: postingId, application_url: url, requisition_id: id.slice(0, 8), company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: now, updated_at: now, ...values } as never)
+    .values({ id, candidate_id: candidateId, job_posting_id: postingId, application_url: url, requisition_id: id.slice(0, 8), company, role_title: "Senior Frontend Engineer", state: "documents_ready", career_profile_version: 1, blocked_document: null, blocked_claim: null, failure: null, created_at: now, updated_at: now, ...derived, ...values } as never)
     .execute()
   return id
 }
