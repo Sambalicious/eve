@@ -158,11 +158,18 @@ describe("Applications board (applications-board.feature)", () => {
     await screen.findByText("Applied Role")
     within(card("Applied Role")).getByRole("button", { name: "Move Applied Role to…" }).focus()
     await user.keyboard("{Enter}")
-    await screen.findByRole("menu")
-    await user.keyboard("{ArrowDown}{Enter}")
+    const menu = await screen.findByRole("menu")
+    // The menu moves focus into itself after it mounts; keys sent before that land on the trigger and are lost.
+    const interview = within(menu).getByRole("menuitem", { name: /^Interview$/ })
+    await waitFor(() => expect(interview).toHaveFocus())
+    await user.keyboard("{ArrowDown}")
+    await waitFor(() => expect(within(menu).getByRole("menuitem", { name: /^Offer$/ })).toHaveFocus())
+    await user.keyboard("{ArrowUp}")
+    await waitFor(() => expect(interview).toHaveFocus())
+    await user.keyboard("{Enter}")
     await waitFor(() => expect(regionRows("Interview")).toEqual(["Applied Role"]))
     expect(controls.state.outcomes.map((o) => o.type)).toEqual(["interview_invitation"])
-  }, 15000)
+  })
 
   it("BRD:AC-6.4 the toast after a move offers Undo, which edits the Outcome back", async () => {
     const { user, controls } = openEve("/applications", { me: inviteeMe(), entries: [applied()] })
