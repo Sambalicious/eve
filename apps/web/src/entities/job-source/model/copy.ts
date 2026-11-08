@@ -5,7 +5,6 @@ import { formatWatDate } from "@/shared/lib/format-wat"
  * EPIC-0009 copy deck (C-EH-VERIFY-*, C-EH-SRC-*, revised C-SRC-3). Exact strings.
  */
 export const jobSourceCopy = {
-  pageTitle: "Job Sources",
   employerListHeading: "Employer list",
   /** C-SRC-5. */
   employerListHelp:

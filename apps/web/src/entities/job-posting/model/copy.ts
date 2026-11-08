@@ -76,8 +76,6 @@ export const jobPostingCopy = {
   status: {
     checking: "Checking",
     waiting: "Waiting to be checked",
-    skipped: "Skipped",
-    excluded: "Excluded",
   },
   /** C-SKIP-1 to C-SKIP-4a. */
   skip: {
@@ -130,8 +128,8 @@ export const jobPostingCopy = {
     title: "No postings in your excluded families",
     text: "Postings in a role family you excluded show here. Eve never applies to them.",
   },
-  /** `postings.allExcludedHint`: "Excluded families" is the link text. */
-  allExcludedHint: { before: "Postings in excluded role families aren't listed here. See ", link: "Excluded families", after: "." },
+  /** `postings.allExcludedHint`: "Not a match" is the link text. */
+  allExcludedHint: { before: "Postings in excluded role families aren't listed here. See ", link: "Not a match", after: "." },
   /** copy-b1 keys 88 to 91 (B-POST-2). */
   detailSkip: {
     excludedFamily: (family: string) => `${family} is outside the role families you picked, so Eve won't apply to it.`,
@@ -159,7 +157,7 @@ export const jobPostingCopy = {
     /** C-JC-EMPTY-TITLE, C-JC-EMPTY-BODY, C-JC-EMPTY-ACTION. */
     emptyTitle: "No postings meet your job criteria.",
     /** copy-deck.r6 "B1 interim": names the renamed tab. */
-    emptyBody: "Skipped ones are on the Skipped by rules tab, each with its reason. Nothing was deleted.",
+    emptyBody: "Postings Eve ruled out are on the Not a match tab, each with its reason. Nothing was deleted.",
     change: "Change job criteria",
     /** Where "Change job criteria" leads. */
     settingsHref: "/settings#job-criteria",

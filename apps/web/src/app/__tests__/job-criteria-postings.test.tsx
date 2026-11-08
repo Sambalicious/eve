@@ -147,7 +147,7 @@ describe("Postings page under Job criteria (postings-page.feature)", () => {
     })
     const title = await screen.findByRole("heading", { level: 2, name: EMPTY_TITLE })
     expect(title).toBeVisible()
-    expect(screen.getByText("Skipped ones are on the Skipped by rules tab, each with its reason. Nothing was deleted.")).toBeVisible()
+    expect(screen.getByText("Postings Eve ruled out are on the Not a match tab, each with its reason. Nothing was deleted.")).toBeVisible()
     const link = screen.getByRole("link", { name: "Change job criteria" })
     expect(link).toHaveAttribute("href", "/settings#job-criteria")
     expect(screen.queryByText("No good matches yet")).not.toBeInTheDocument()

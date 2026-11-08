@@ -65,7 +65,7 @@ describe("Jobs tabs (B1 reasons, EPIC-0011 AC-4.5)", () => {
   it(":590 All names the Not a match tab while a family is excluded, and the link keeps the filter", async () => {
     const { user, currentPath } = open("/postings?tab=all&families=mobile,backend", { postings: [ranked(), flutter(), rankedPosting({ title: "Backend Engineer", roleFamily: "backend", rank: 2 })] }, mobileExcluded)
     const hint = await screen.findByText(/Postings in excluded role families aren't listed here\./)
-    const link = within(hint).getByRole("link", { name: "Excluded families" })
+    const link = within(hint).getByRole("link", { name: "Not a match" })
     expect(link).toHaveAttribute("href", "/postings?tab=not_a_match&families=backend,mobile")
     await user.click(link)
     expect(currentPath()).toBe("/postings?tab=not_a_match&families=backend,mobile")

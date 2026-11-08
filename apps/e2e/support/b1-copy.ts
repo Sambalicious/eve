@@ -64,8 +64,8 @@ export const B1 = {
   excludedNoneText: "Set a role family to Excluded in your job preferences and its postings move here. Eve never applies to them.", // 72
   excludedSomeTitle: "No postings in your excluded families", // 73
   excludedSomeText: "Postings in a role family you excluded show here. Eve never applies to them.", // 74
-  allExcludedHint: "Postings in excluded role families aren't listed here. See Excluded families.", // 75 (link now opens Not a match)
-  allExcludedHintLink: "Excluded families", // 75 link text
+  allExcludedHint: "Postings in excluded role families aren't listed here. See Not a match.", // 75 (link opens Not a match)
+  allExcludedHintLink: "Not a match", // 75 link text
   restarted: (countLine: string) => `The list started over from the top. ${countLine}.`, // 76
   countPartial: (loaded: number, n: number) => `Showing ${loaded} of ${n} postings`, // 79
   filterEmptyTitle: "No postings match these filters", // 83
