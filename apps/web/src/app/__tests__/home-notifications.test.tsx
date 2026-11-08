@@ -59,7 +59,7 @@ describe("Home: notification send failure (C-NOTIFY-1, design F7.6)", () => {
 
 describe("Home: unsent access requests (EPIC-0003 request-access.feature, AC 11.16, OQ7)", () => {
   const WAITING = "Access requests are waiting"
-  const FAILED = "An access request email didn't send"
+  const FAILED = "Access request emails didn't send"
 
   it("with the mailer unconfigured and 2 waiting, shows the waiting alert with the count under the status card", async () => {
     server.use(notificationStatusHandler({ senderConfigured: false, accessRequests: { waiting: 2, failed: 0 } }))

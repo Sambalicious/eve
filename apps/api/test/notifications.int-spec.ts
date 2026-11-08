@@ -447,9 +447,9 @@ describe("E3: the daily summary (AC 7.3)", () => {
     const summaries = smtp.received.filter((email) => header(email.raw, "Subject")?.startsWith("Eve, 20 Oct 2026"))
     expect(summaries).toHaveLength(1)
     const text = plainText(summaries[0]!.raw)
-    expect(text).toContain("Product Designer at Hooli: uncovered mandatory prerequisite")
-    expect(text).toContain("Frontend Engineer at Contoso: unsupported Application System. You can prepare it as a Manual Application.")
-    expect(text).toContain("Senior Frontend Engineer at Lucky Odds Ltd: violated industry rule")
+    expect(text).toContain("Product Designer at Hooli: your profile doesn't show a required prerequisite")
+    expect(text).toContain("Frontend Engineer at Contoso: Eve can't apply through this employer's application system. You can prepare it anyway, then apply on the employer's site.")
+    expect(text).toContain("Senior Frontend Engineer at Lucky Odds Ltd: doesn't fit your industry rule")
     expect(text).toContain("Frontend Lead at Initech: document validation blocked")
     expect(text).toContain("Fullstack Engineer at Umbrella, submitted 10:15 WAT. A CAPTCHA appeared after the submit click, so receipt can't be confirmed; it won't be retried.")
     expect(text).toContain("Fullstack Engineer at Initech: posting closed")
@@ -490,7 +490,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
   })
 
   // EPIC-0004 criteria-decision.feature @ac-5.9 (both daily-summary scenarios).
-  it("lists technology_mismatch skips with the dashboard line and keeps 'weak core Match' for weak_core_match", async () => {
+  it("lists technology_mismatch skips with the dashboard line and the plain reason for weak_core_match", async () => {
     clock.set("2026-10-20T19:00:00.000Z")
     await posting({ company: "Umbrella", role: "Backend Engineer", status: "skipped", skipReason: "technology_mismatch" })
     await posting({ company: "Hooli", role: "Mobile Engineer", status: "skipped", skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Kotlin" })
@@ -499,8 +499,8 @@ describe("E3: the daily summary (AC 7.3)", () => {
     await send()
     const text = texts()[0]!
     expect(text).toContain("Backend Engineer at Umbrella: doesn't mention your frameworks or technologies")
-    expect(text).toContain("Mobile Engineer at Hooli: uncovered mandatory prerequisite")
-    expect(text).toContain("Frontend Engineer at Initech: weak core Match")
+    expect(text).toContain("Mobile Engineer at Hooli: your profile doesn't show a required prerequisite")
+    expect(text).toContain("Frontend Engineer at Initech: your profile backs too few of the core responsibilities")
     expect(text).not.toContain("is below your")
   })
 

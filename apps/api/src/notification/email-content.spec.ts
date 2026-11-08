@@ -176,7 +176,7 @@ describe("E3 daily summary (AC 7.3)", () => {
     expect(email.text).toContain("Platform Engineer at Soylent, submitted 11:00 WAT. No confirmation seen; it won't be retried.")
     expect(email.text).toContain("Frontend Lead at Initech: document validation blocked")
     expect(email.text).toContain("Product Designer at Hooli: uncovered mandatory prerequisite")
-    expect(email.text).toContain("Frontend Engineer at Contoso: unsupported Application System. You can prepare it as a Manual Application.")
+    expect(email.text).toContain("Frontend Engineer at Contoso: unsupported Application System. You can prepare it anyway, then apply on the employer's site.")
     expect(email.text).toContain("Fullstack Engineer at Initech: posting closed")
   })
 

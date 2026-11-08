@@ -25,7 +25,7 @@ describe("AccessRequestAlert (dashboard.access_requests.*)", () => {
   ])("failed %i: title and plural text", (failed, start) => {
     render(<AccessRequestAlert counts={{ waiting: 0, failed }} />)
     const alert = screen.getByRole("status")
-    expect(alert).toHaveTextContent("An access request email didn't send")
+    expect(alert).toHaveTextContent("Access request emails didn't send")
     expect(alert).toHaveTextContent(`${start} The requests are stored, but Eve won't try those emails again. Check the Gmail app password in the server's environment.`)
   })
 
@@ -33,7 +33,7 @@ describe("AccessRequestAlert (dashboard.access_requests.*)", () => {
     render(<AccessRequestAlert counts={{ waiting: 2, failed: 1 }} />)
     expect(screen.getAllByRole("status")).toHaveLength(1)
     expect(screen.getByRole("status")).toHaveTextContent("Access requests are waiting")
-    expect(screen.queryByText("An access request email didn't send")).not.toBeInTheDocument()
+    expect(screen.queryByText("Access request emails didn't send")).not.toBeInTheDocument()
   })
 
   it("never shows visitor data", () => {

@@ -2,7 +2,7 @@
 
 Owner decision (QA gate r1, Q-03): keep the one-step confirm. Repair wave 1 (`f3997e6c`) replaced each Set up alerts section's "Record permitted use" panel with one "Confirm you may use these feeds" step. Its "I confirm" button opens the date-and-basis dialog and records every list that is still unconfirmed (the same two PUT requests as before, sent together). The API still records each list separately, and the API suites for both lists pass.
 
-Three older e2e scenarios cannot run any more. They are `test.skip` in the specs, each with the reason "superseded by one-step confirm" or its HP-15 variant, and none was deleted.
+Owner decision (2026-11-08): remove the superseded scenarios. The three older e2e scenarios were `test.skip` until now. Their specs and their Gherkin scenarios are deleted, each replaced by a comment that points here. Replacements stay in place (E8-27r, E8-29, HP-15r). Removing them changes no pass count, because they were skipped.
 
 | ID | Spec and test | Old behaviour | Why it cannot run | Replacement |
 |---|---|---|---|---|

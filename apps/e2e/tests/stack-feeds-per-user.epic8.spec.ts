@@ -615,18 +615,7 @@ test.describe("No Operator wording (copy-and-unchanged:27, :62, :69, :107; AC 7.
 })
 
 test.describe("Hiring view unaffected (own-record:401 to :442; copy-and-unchanged:150 to :170; AC 6.2)", () => {
-  // superseded by one-step confirm: "I confirm" records every unconfirmed list at once, so recording only the Stack posts
-  // list through the UI and finding the Hiring list unrecorded can no longer happen. See superseded-scenarios.md (S-01).
-  test.skip("E8-27 saving her Stack posts record leaves the Hiring view not recorded; Hiring registration is still 409 with no request", async ({ page }) => {
-    await onFeed(HFEED_A, { kind: "body", body: twoPostFeed() })
-    const stack = await openAs(page, BOLA.email)
-    await stack.recordButton().click()
-    await stack.saveVerification(watDay(), BASIS)
-    await expect(stack.updateButton()).toBeVisible()
-    expect(await hiringRecord(BOLA.email)).toBeNull()
-  })
-
-  // Replacement for E8-27's API half (S-01): with only her Stack posts record stored (seeded), Hiring stays unrecorded and
+  // Replacement for superseded E8-27 (S-01, see superseded-scenarios.md): with only her Stack posts record stored (seeded), Hiring stays unrecorded and
   // Hiring registration is still 409 with no request to the stand-in.
   test("E8-27r her Stack posts record alone (seeded) leaves Hiring unconfirmed: its form is absent and registration is still 409 with no request", async ({ page }) => {
     await onFeed(HFEED_A, { kind: "body", body: twoPostFeed() })
@@ -641,13 +630,6 @@ test.describe("Hiring view unaffected (own-record:401 to :442; copy-and-unchange
     const response = await page.request.post(HIRING_FEEDS_PATH, { data: { url: HFEED_A, label: null }, headers: { [CSRF_HEADER]: csrf.csrfToken } })
     expect(response.status()).toBe(409)
     expect(await feedRequests(HFEED_A)).toHaveLength(0)
-  })
-
-  // superseded by one-step confirm: the one confirmation now records the Stack posts list as well, so "recording Hiring never
-  // records Stack posts" through the UI no longer holds. The API still keeps the two records separate (E8-29 seeds each
-  // alone and the api suites cover the endpoints). See superseded-scenarios.md (S-02).
-  test.skip("E8-28 recording her Hiring record (EPIC-0007 text unchanged) never records her Stack posts record", async () => {
-    // Old behaviour: HAF/E8 flow recorded only the Hiring list and left ownStackRecord(BOLA) null.
   })
 
   for (const [stackRecorded, hiringRecorded] of [

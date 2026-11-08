@@ -31,7 +31,7 @@ export const notificationCopy = {
     titleWaiting: "Access requests are waiting",
     textWaiting: (count: number) =>
       `${count === 1 ? "1 access request is waiting" : `${count} access requests are waiting`} because email isn't set up. Eve stored them and sends them once Gmail is set up in the server's environment. Eve deletes unsent requests after 90 days.`,
-    titleFailed: "An access request email didn't send",
+    titleFailed: "Access request emails didn't send",
     textFailed: (count: number) =>
       `${count === 1 ? "1 access request couldn't" : `${count} access requests couldn't`} be emailed to you from your Gmail account. The requests are stored, but Eve won't try those emails again. Check the Gmail app password in the server's environment.`,
   },

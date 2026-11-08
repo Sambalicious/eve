@@ -249,17 +249,7 @@ test.describe("Empty states (HP:357 to :424; AC 7.5)", () => {
     await expect(page.getByRole("heading", { level: 2, name: P3.setUpAlertsAction, exact: true })).toBeFocused()
   })
 
-  // superseded by one-step confirm: the no-feeds empty state no longer has a "Go to hiring queries" link (find.hiring.empty has one
-  // action, "Set up alerts"). See superseded-scenarios.md (S-03).
-  test.skip("HP-15 only Other targeted: the no-feeds link lands on the links section's own \"No role family to search for\"", async ({ page }) => {
-    await setHiringVerification(ADA.email)
-    await setHiringInputs(ADA.email, { families: ["other"] })
-    const hiring = await openAs(page, ADA.email)
-    await hiring.postsSection().getByRole("link", { name: P3.postsEmptyNoFeedsAction, exact: true }).click()
-    await expect(hiring.heading(LINKS_COPY.title)).toBeFocused()
-  })
-
-  // Replacement for HP-15 (S-03): with only Other targeted, the links section itself shows "No role family to search for".
+  // Replacement for superseded HP-15 (S-03, see superseded-scenarios.md): with only Other targeted, the links section itself shows "No role family to search for".
   test("HP-15r only Other targeted: the Hiring search links section shows its own \"No role family to search for\" and its action", async ({ page }) => {
     await setHiringVerification(ADA.email)
     await setHiringInputs(ADA.email, { families: ["other"] })

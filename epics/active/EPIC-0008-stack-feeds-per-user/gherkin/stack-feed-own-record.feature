@@ -414,13 +414,8 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
 
   # ── Separate from the Hiring record (AC 6.2, OD-4) ──────────
 
-  @happy @ac-6.2
-  Scenario: Saving her Stack posts record never creates or changes her Hiring record
-    Given "bola@example.com" has no Stack posts record and no Hiring record of her own
-    When she records her Stack posts check dated 2026-10-21
-    Then she still has no Hiring record
-    And the Hiring view still shows "You haven't recorded permitted use" (C-HP-VERIFY-MISSING-TITLE)
-    And her Hiring Alert feed registration is still refused with "409 alert_feeds_not_verified"
+  # Superseded by the EPIC-0011 one-step confirm (superseded-scenarios.md S-01, S-02): the UI records both lists together.
+  # The separation rule now lives at the API (E8-29 seeds each list alone).
 
   @happy @ac-6.2
   Scenario: Updating her Stack posts record leaves her Hiring record unchanged
@@ -428,14 +423,6 @@ Feature: Each Candidate records and updates her own Stack posts permitted-use ch
     When she updates her Stack posts record to 2026-10-21 with the basis "Stack basis"
     Then her Hiring record is still dated 2026-10-01 with the basis "Hiring basis" and the same update time
     And the Hiring view still shows "Permitted use recorded 1 Oct 2026" (C-HP-VERIFY-DONE)
-
-  @happy @ac-6.2
-  Scenario: Saving her Hiring record never creates or changes her Stack posts record
-    Given "bola@example.com" has no Stack posts record and no Hiring record of her own
-    When she records her own Hiring permitted use from the Hiring view
-    Then she still has no Stack posts record
-    And the Stack posts "Alert feeds" section still shows "You haven't recorded permitted use" and "Record permitted use"
-    And her Stack posts Alert feed registration is still refused with "409 alert_feeds_not_verified"
 
   @happy @ac-6.2
   Scenario: Updating her Hiring record leaves her Stack posts record unchanged

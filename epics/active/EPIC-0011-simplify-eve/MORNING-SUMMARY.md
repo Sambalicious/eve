@@ -17,20 +17,21 @@ Branch: `epic-0011/simplify-eve`. Candidate history was rebuilt once (B-02, see 
 - Security: PASS (RLS, migration RLS lift, routes, lock order, manual-complete, list fields). Four Low items below.
 - Code review: APPROVE after CR-01 (viewer not refreshed after enabling automatic; fixed in 9b0427d6).
 - Designer: pass 3 PASS, six optional proposals.
+- Post-sign-off delta (2026-11-08, after the owner decisions below): the changes are the ADV:141 Gherkin, three superseded scenarios removed (Gherkin and skipped tests), the access request title, and the daily-summary copy. Reruns on the changed parts only: API unit `src/notification` (151 pass); web `entities/notification` and `home-notifications` (27 pass); API integration `notifications.int-spec.ts` (27 pass); e2e `stack-feeds-per-user.epic8` and `hiring-posts.phase3` (63 pass, 0 fail; HP-15r rerun); typecheck and lint pass for the API, web and e2e workspaces. Gherkin files are not read by any test. Full QA gate not rerun; the rest of the candidate is unchanged since QA r4.
 - Not controller-recorded: the run was never initialised in `factory/cli.mjs` (spec and build were done before it). Gates were run and recorded as files.
 
 ## Repairs and process notes
-- Repair waves used: 3 (designer F1 to F3; QA gate findings; designer F4 to F8). Two things were handled outside the count and are worth your eye: AC-4.6 (daily summary email wording, found while authoring tests, fixed by Backend) and CR-01 (the one corrected run you authorised, limited to that finding).
+- Repair waves used: 3 (designer F1 to F3; QA gate findings; designer F4 to F8). Two things were handled outside the count, and you accepted both: AC-4.6 (daily summary email wording, found while authoring tests, fixed by Backend) and CR-01 (the one corrected run you authorised, limited to that finding).
 - B-02: the snapshot guard rejected a commit that bundled the Stack posts golden snapshot with 13 other files. I split that commit on the local, unpushed branch and rebuilt the candidate around it (tree identical); no guard exception was used.
 - The architecture doc is stale against contract v1.28.0 in two places (list-row schema name; placement order puts the safety override first). The contract wins. Fix the architecture doc when convenient.
 
 ## Needs your decision
-1. Copy: everything marked PROPOSAL needs the Copywriter or you: new plain words (Needs you, Applied, See what needs you, See what Eve is unsure about, See samples to review), "Eve stopped and needs you.", "Automatic applying isn't available on your account yet.", Jobs help line, the email-failure alert wording, daily summary strings (Not a match, No jobs were ruled out), the Settings contact helper, Profile description, applications.move.noReopen, two Not a match headings, the no-date pause banner. List is in `progress-fe.md`, `progress-be.md`, `design-review.r*.md`.
-2. Home email-failure alert is now `role="alert"` (Designer proposal), overriding design-spec r4 (`status`); it also applies with Advanced on and re-announces on every Home load (CR-07).
-3. CR-02: Application detail still shows the old badge (such as "Prepared for you") after a non-Operator moves a card to Applied.
-4. CR-03: nothing in the UI can turn automatic submission off, so once on, Advanced cannot be switched off (true on main too).
-5. Gherkin owner: reword ADV:141 (non-Operators see the "not available" note, not the page content); confirm the superseded old feeds scenarios in `superseded-scenarios.md` (E8-27, E8-28, HP-15 skipped); the Find jobs "I confirm" opens the date-and-basis dialog (kept per your decision).
-6. Backup before deploying migration 0033 (C-42 has no named step; the change is additive).
+1. Copy: the Copywriter reviewed the owner's five string groups (`copy-review.md`). Kept: "Needs you", "Applied" and its dialog, "Automatic applying isn't available on your account yet.", "An email didn't send", "No jobs were ruled out.", "Not a match". Changed: the access request alert title (plural) and five daily-summary reason lines plus the Manual Application sentence. Still open: the email's "Blocked Applications" and "Uncertain Submissions" labels (ASK OWNER); whether the email override reason follows the Advanced rule (ASK OWNER); and the web override copy, which still says "weak core Match" and "violated", so it now differs from the email for the same posting. Owner: extend the change to web, or accept the split. Other PROPOSAL strings (Jobs help line, See what Eve is unsure about, See samples to review, Settings contact helper, Profile description, applications.move.noReopen, the no-date pause banner) still need the full copy pass; list in `progress-fe.md`, `progress-be.md`, `design-review.r*.md`.
+2. Decided: the Home email-failure alert keeps `role="alert"`, overriding design-spec r4 (`status`). It also applies with Advanced on and re-announces on every Home load (CR-07). Accepted deviation.
+3. CR-02: Application detail still shows the old badge (such as "Prepared for you") after a non-Operator moves a card to Applied. Open.
+4. CR-03: decided as a follow-up ticket. Nothing in the UI can turn automatic submission off, so once on, Advanced cannot be switched off (true on main too). No code change in this PR.
+5. Done: ADV:141 is reworded in `gherkin/advanced-switch.r1.feature` (Operator sees the page; non-Operator sees the single not-available note). The superseded scenarios are removed: E8-27 and E8-28 from `stack-feed-own-record.feature`, HP-15 from `hiring-posts.feature`, and their skipped e2e tests. Replacements stay (E8-27r, E8-29, HP-15r).
+6. Backup before deploying migration 0033 (C-42 has no named step; the change is additive). Noted in the PR body.
 7. Whether `check:budget` baseline should be recorded (it passes now by lazy-loading the Advanced Home; no script edit was made).
 
 ## Open defects and Lows
@@ -43,7 +44,8 @@ Branch: `epic-0011/simplify-eve`. Candidate history was rebuilt once (B-02, see 
 - Designer proposals: touch targets 28 to 32 px; onboarding step 2 shows raw fact ids and loses focus; confirm dialogs lack a close control on the title line; the daily-summary dashboard "Skipped:" line for technology mismatch (C-JC-SKIP-TECH) may now differ from the email.
 - Flaky: `stack-posts-alert-feeds.test.tsx` N-7 timed out once in a full web run; a longer timeout would stop it.
 - UPG:60 cannot be automated in the test stack. Five scenarios were added as tests (NAV:129, BRD:273, ST:65, ST:202, ONB:144).
-- Main CI: PR #78's run failed in API integration and typecheck/lint/test and main was red before PR #79; I did not investigate it.
+- Main CI: red before this epic. The latest main run (PR #79) fails in API integration: two `test/hostile-resume.int-spec.ts` zip-bomb tests (`resume_unreadable` assertion, 4719 of 4721 pass). Not caused by EPIC-0011; not fixed here.
+- B-01 is filed as Sambalicious/eve#81 (separate backend bug).
 
 ## Backlog (not built)
 Chrome extension epic; EPIC-0002 slices C and D (per-user AI consent, Matches for non-Operators); public sign-up; removing Job Sources; clean up about 45 stale worktrees (31 inventoried as merged and clean); deploy migrations 0031, 0032 and 0033 to the real stack; `/complete-epic` for EPIC-0010.

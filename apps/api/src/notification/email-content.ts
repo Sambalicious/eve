@@ -499,7 +499,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     ...section("Failures", input.failures.map((item) => marked(`${line(item)}: ${item.reason}`, item.override)), "Nothing failed."),
     ...section(
       "Not a match",
-      input.skipped.map((item) => marked(`${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it as a Manual Application." : ""}`, item.override)),
+      input.skipped.map((item) => marked(`${line(item)}: ${item.reason}${item.manualPossible ? ". You can prepare it anyway, then apply on the employer's site." : ""}`, item.override)),
       "No jobs were ruled out."
     ),
     ...(input.stackPosts ? stackPostsBlocks(input.stackPosts, base) : []),

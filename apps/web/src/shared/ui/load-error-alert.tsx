@@ -22,7 +22,7 @@ export function LoadErrorAlert({
   /** The failed query's error. A 409 `feature_not_yet_available` is not a failure to retry: it shows a plain note. */
   error?: unknown
 }) {
-  // COPY PROPOSAL (F-02, owner to rule): what an invited user sees where automatic applying isn't open to them yet.
+  // F-02 (owner ruled 2026-11-08): what an invited user sees where automatic applying isn't open to them yet.
   if (isNotYetAvailable(error)) {
     return (
       <Alert role="note">

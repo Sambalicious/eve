@@ -26,11 +26,11 @@ const BATCH = 1
 export type SendRunResult = Readonly<{ sent: number; retrying: number; failed: number; skipped: "not_configured" | null }>
 
 export const SKIP_LABEL: Readonly<Record<string, (detail: string | null) => string>> = {
-  unsupported_application_system: () => "unsupported Application System",
-  // D44: the rule in the dashboard's inline words ("violated employment type rule").
-  violated_rule: (detail) => `violated ${detail === null ? "a" : ruleInlineLabel(detail)} rule`,
-  uncovered_mandatory_prerequisite: () => "uncovered mandatory prerequisite",
-  weak_core_match: () => "weak core Match",
+  unsupported_application_system: () => "Eve can't apply through this employer's application system",
+  // D44: the rule in the dashboard's inline words ("doesn't fit your employment type rule").
+  violated_rule: (detail) => (detail === null ? "doesn't fit one of your rules" : `doesn't fit your ${ruleInlineLabel(detail)} rule`),
+  uncovered_mandatory_prerequisite: () => "your profile doesn't show a required prerequisite",
+  weak_core_match: () => "your profile backs too few of the core responsibilities",
   no_core_responsibilities: () => "no core responsibilities found",
   // EPIC-0004 AC 5.9 and copy deck C-JC-SKIP-TECH: the dashboard line, verbatim.
   technology_mismatch: () => "doesn't mention your frameworks or technologies",

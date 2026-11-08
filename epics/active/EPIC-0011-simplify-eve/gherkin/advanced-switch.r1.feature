@@ -138,11 +138,19 @@ Feature: Advanced: automatic applying switch
       | /answers         |
 
   @happy @AC-3.6
-  Scenario: Turn on Advanced from a hidden route reveals the page
+  Scenario: Turn on Advanced from a hidden route reveals the page for the Operator
+    Given "tolu@example.com" with Advanced off opens "/blocked" from an email link
+    When he chooses "Turn on Advanced"
+    Then Advanced is on
+    And the Blocked page content is shown
+
+  @happy @AC-3.6
+  Scenario: Turn on Advanced from a hidden route shows one not-available note to a non-Operator
     Given "bisi@example.com" with Advanced off opens "/blocked" from an email link
     When she chooses "Turn on Advanced"
     Then Advanced is on
-    And the Blocked page content is shown
+    And the note "Automatic applying isn't available on your account yet." is shown
+    And no load error is shown
 
   @happy @AC-3.6 @AC-7.5
   Scenario: An email link to a Blocked item works with Advanced off
