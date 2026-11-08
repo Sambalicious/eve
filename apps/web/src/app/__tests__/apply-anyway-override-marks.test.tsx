@@ -43,7 +43,7 @@ describe("AA-4.4: Application detail names the overridden reason and the date", 
     const badges = screen.getByText("Prepared for you").parentElement!
     expect(within(badges).getByText("Override")).toBeVisible()
     const term = screen.getByText("Override", { selector: "dt" })
-    expect(term.nextElementSibling).toHaveTextContent('Chosen on 29 Oct 2026 despite uncovered mandatory prerequisite "Active security clearance"')
+    expect(term.nextElementSibling).toHaveTextContent('Chosen on 29 Oct 2026 despite your profile not showing a required prerequisite "Active security clearance"')
     // Only the date is inside <time> (deck a11y, C-AA-17).
     const time = term.nextElementSibling!.querySelector("time")!
     expect(time).toHaveTextContent(/^29 Oct 2026$/)

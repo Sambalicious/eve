@@ -143,9 +143,9 @@ export const hiringCopy = {
   /** C-HP-VERIFY-ERR-NET. */
   verifyErrNet: "Couldn't save your confirmation. Nothing changed. Try again.",
   /** C-HP-FEEDS-NONE. */
-  feedsNone: "None yet. Create an alert from a query in Hiring search links.",
+  feedsNone: "No hiring alert feeds yet. Add one to see hiring posts.",
   /** C-HP-FEED-URL-HELP. */
-  feedUrlHelp: "The RSS link from your Google alert. The queries are in Hiring search links.",
+  feedUrlHelp: "The feed link from your Google Alert. The search behind it is in Hiring search links.",
   /** C-HP-FEED-ERR-LIMIT. */
   feedErrLimit: "The limit is 10 Hiring alert feeds. Remove one to add another.",
   /** C-HP-FEED-ERR-NET. */

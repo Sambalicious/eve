@@ -477,8 +477,8 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     needYou === 0
       ? [{ kind: "lines", lines: ["Nothing needs you."] }]
       : [
-          { kind: "link", label: `Blocked Applications: ${input.blockedCount}`, href: `${base}/blocked`, style: "paren" },
-          { kind: "link", label: `Uncertain Submissions: ${input.uncertainCount}`, href: `${base}/uncertain`, style: "paren" },
+          { kind: "link", label: `Blocked: ${input.blockedCount}`, href: `${base}/blocked`, style: "paren" },
+          { kind: "link", label: `Unsure sends: ${input.uncertainCount}`, href: `${base}/uncertain`, style: "paren" },
         ]
   const status = input.costPaused
     ? `Paid automation is paused for the monthly cost ceiling. It resumes on ${firstOfNextMonth(input.watDay)}, or sooner if you raise this month's ceiling.`
@@ -495,7 +495,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
     { kind: "lines", lines: submittedLines.length > 0 ? [`Automatic submissions: ${input.automaticToday} of ${DAILY_CAP}.`, ...submittedLines] : ["No Applications were submitted today."] },
     { kind: "heading", text: "Needs you" },
     ...needsYou,
-    ...section("Uncertain Submissions", input.uncertain.map((item) => marked(uncertainLine({ ...item, role: untrusted(item.role), company: untrusted(item.company) }), item.override)), "No Uncertain Submissions."),
+    ...section("Unsure sends", input.uncertain.map((item) => marked(uncertainLine({ ...item, role: untrusted(item.role), company: untrusted(item.company) }), item.override)), "No unsure sends."),
     ...section("Failures", input.failures.map((item) => marked(`${line(item)}: ${item.reason}`, item.override)), "Nothing failed."),
     ...section(
       "Not a match",

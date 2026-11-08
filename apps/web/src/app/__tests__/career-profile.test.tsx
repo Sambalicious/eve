@@ -75,7 +75,7 @@ describe("Career Profile (career-profile.feature)", () => {
 
       await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
 
-      expect(await screen.findByText("Drafting your Career Profile from ada-okafor-resume.pdf…")).toBeVisible()
+      expect(await screen.findByText("Drafting your profile from ada-okafor-resume.pdf…")).toBeVisible()
       expect(api.requestsTo("POST", "/v1/career-profile/resume")).toEqual([
         { method: "POST", path: "/v1/career-profile/resume", body: { file: "ada-okafor-resume.pdf", fields: ["resume"] } },
       ])
@@ -98,7 +98,7 @@ describe("Career Profile (career-profile.feature)", () => {
 
       await user.upload(await waitForFileInput(), resume("Ada Okafor CV.docx"))
 
-      expect(await screen.findByText("Drafting your Career Profile from Ada Okafor CV.docx…")).toBeVisible()
+      expect(await screen.findByText("Drafting your profile from Ada Okafor CV.docx…")).toBeVisible()
       expect(api.state.drafting?.filename).toBe("Ada Okafor CV.docx")
     })
   })
@@ -137,7 +137,7 @@ describe("Career Profile (career-profile.feature)", () => {
       api.failNextDraft("provider_error")
 
       await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
-      await screen.findByText(/^Drafting your Career Profile/)
+      await screen.findByText(/^Drafting your profile/)
       act(() => api.finishDrafting())
       // The next 5 s poll picks up the result.
       await advance(DRAFTING_POLL_MS)
@@ -157,7 +157,7 @@ describe("Career Profile (career-profile.feature)", () => {
       expect(await screen.findByText(PROVIDER_FAILED)).toBeVisible()
       await user.click(screen.getByRole("button", { name: "Try again" }))
       await user.upload(fileInput(), resume("ada-okafor-resume.pdf"))
-      await screen.findByText("Drafting your Career Profile from ada-okafor-resume.pdf…")
+      await screen.findByText("Drafting your profile from ada-okafor-resume.pdf…")
       act(() => api.finishDrafting())
       // The next 5 s poll picks up the result.
       await advance(DRAFTING_POLL_MS)
@@ -172,7 +172,7 @@ describe("Career Profile (career-profile.feature)", () => {
       api.failNextDraft("no_verified_facts")
 
       await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
-      await screen.findByText(/^Drafting your Career Profile/)
+      await screen.findByText(/^Drafting your profile/)
       act(() => api.finishDrafting())
       // The next 5 s poll picks up the result.
       await advance(DRAFTING_POLL_MS)
@@ -331,7 +331,7 @@ describe("Career Profile (career-profile.feature)", () => {
 
       // Once storage works again, the next upload drafts and the error clears.
       await user.upload(fileInput(), resume("ada-okafor-resume.pdf"))
-      expect(await screen.findByText("Drafting your Career Profile from ada-okafor-resume.pdf…")).toBeVisible()
+      expect(await screen.findByText("Drafting your profile from ada-okafor-resume.pdf…")).toBeVisible()
       expect(screen.queryByText(STORAGE_FAILED)).not.toBeInTheDocument()
     })
 
@@ -450,7 +450,7 @@ describe("Career Profile (career-profile.feature)", () => {
       api.draftNextWith([quotedSection()], 1)
 
       await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
-      await screen.findByText(/^Drafting your Career Profile/)
+      await screen.findByText(/^Drafting your profile/)
       act(() => api.finishDrafting())
       // The next 5 s poll picks up the result.
       await advance(DRAFTING_POLL_MS)
@@ -528,7 +528,7 @@ describe("Career Profile (career-profile.feature)", () => {
 
       await user.upload(await waitForFileInput(), resume("ada-okafor-resume.pdf"))
 
-      expect(await screen.findByText("Drafting your Career Profile from cv-2026.pdf…")).toBeVisible()
+      expect(await screen.findByText("Drafting your profile from cv-2026.pdf…")).toBeVisible()
     })
 
     it("409 career_profile_draft_exists shows C-PROFILE-15 with \"Go to the draft\"", async () => {

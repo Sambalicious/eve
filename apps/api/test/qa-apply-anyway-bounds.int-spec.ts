@@ -1593,9 +1593,9 @@ const emailWithSubject = (prefix: string) => smtp.received.find((email) => /Subj
 
 describe("AA-4.6 emails mark an override Application", () => {
   it.each([
-    ["weak_core_match", WEAK, "weak core Match"],
+    ["weak_core_match", WEAK, "your profile backing too few of the core responsibilities"],
     ["no_core_responsibilities", NO_CORE, "no core responsibilities found"],
-    ["uncovered_mandatory_prerequisite", CLEARANCE, 'uncovered mandatory prerequisite "Active security clearance"'],
+    ["uncovered_mandatory_prerequisite", CLEARANCE, 'your profile not showing a required prerequisite "Active security clearance"'],
   ] as const)("apply-anyway:829 @AA-4.6 Confirmed email for a %s override carries C-AA-32 right after 'Sent:', in the text and HTML parts", async (_label, decision, reason) => {
     await passGate()
     const q = await queuedOverride({ decision, company: "Acme Payments", requisition: "R-4312" }, decision)
@@ -1620,8 +1620,8 @@ describe("AA-4.6 emails mark an override Application", () => {
     const raw = smtp.received[0]!.raw
     const text = linesOf(plainText(raw))
     const reasonLine = text.findIndex((l) => l.startsWith("Reason:"))
-    expect(text[reasonLine + 1]).toBe(AA_COPY.emailOverrideFact("violated industry rule"))
-    expect(squash(htmlText(raw))).toContain(AA_COPY.emailOverrideFact("violated industry rule"))
+    expect(text[reasonLine + 1]).toBe(AA_COPY.emailOverrideFact("the posting not fitting your industry rule"))
+    expect(squash(htmlText(raw))).toContain(AA_COPY.emailOverrideFact("the posting not fitting your industry rule"))
   })
 
   it("contract 'Notifications': a legacy override gets no Override fact line in the Confirmed email (C-AA-33 reserved)", async () => {
@@ -1660,7 +1660,7 @@ describe("AA-4.6 emails mark an override Application", () => {
     marked("Senior Frontend Engineer at Acme Payments (R-4312")
     marked("Frontend Engineer at Lucky Odds Ltd, submitted")
     marked("Frontend Lead at Initech:")
-    marked("Mobile Engineer at Globex: weak core Match")
+    marked("Mobile Engineer at Globex: your profile backs too few of the core responsibilities")
   })
 
   it("apply-anyway:857 @AA-4.6 @AA-2.4 a queued override dropped at a check is listed under Skipped with C-AA-35, never 'posting closed'", async () => {

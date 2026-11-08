@@ -98,7 +98,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
       verificationBasis: "Reviewed Google Alerts terms; RSS delivery is offered for this use.",
     })
     expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toBeVisible()
-    expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
+    expect(within(feeds).getByText("No alert feeds yet. Add a Google Alerts feed to see posts from your field.")).toBeVisible()
   })
 
   it.each(["Record permitted use", "Update your confirmation for Alert feeds"] as const)(
@@ -630,7 +630,7 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     expect(f.url).toHaveValue(FEED_A)
     expect(f.label).toHaveValue("React posts")
     expect(stack.state.feeds).toEqual([])
-    expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
+    expect(within(feeds).getByText("No alert feeds yet. Add a Google Alerts feed to see posts from your field.")).toBeVisible()
   })
 
   it("@ac-3.3 a not-verified refusal (409) shows the API message verbatim above Add", async () => {
@@ -846,7 +846,7 @@ describe("Alert feeds (alert-feeds.feature)", () => {
     await findToast("Alert feed removed.")
     await waitFor(() => expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toHaveFocus())
     // N-1: the last row fades out for 120ms before the no-feeds line replaces it.
-    expect(await within(feeds).findByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
+    expect(await within(feeds).findByText("No alert feeds yet. Add a Google Alerts feed to see posts from your field.")).toBeVisible()
   })
 
   it.each([

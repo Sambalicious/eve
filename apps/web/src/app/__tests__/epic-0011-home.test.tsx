@@ -136,7 +136,7 @@ describe("Home paste front door (paste-front-door.feature)", () => {
 
   it("FD:AC-1.4 with no applications the section says what will appear", async () => {
     openEve("/dashboard", { me: inviteeMe() })
-    expect(await screen.findByText("Prepared applications appear here after you paste a job.")).toBeVisible()
+    expect(await screen.findByText("Applications Eve prepares appear here after you paste a job.")).toBeVisible()
   })
 
   it("FD:AC-1.5 with Advanced off Home shows no automation cards; with it on, it shows them", async () => {

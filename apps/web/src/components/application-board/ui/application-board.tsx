@@ -23,7 +23,7 @@ const AUTOMATIC_LINK: Record<string, { to: string; label: string }> = {
 }
 
 /** Advanced off (owner decision 2, COPY PROPOSALS): the link names no automation page. */
-const PLAIN_LINK_LABEL = { blocked: "See what needs you", uncertain: "See what Eve is unsure about", sample: "See samples to review" } as const
+const PLAIN_LINK_LABEL = { blocked: "See what needs you", uncertain: "See what Eve is unsure about", sample: "Review applications" } as const
 
 function automaticLink(app: Application, advanced: boolean): { to: string; label: string } | null {
   const kind = app.board?.submissionState === "blocked" ? "blocked" : app.board?.submissionState === "uncertain" ? "uncertain" : app.board?.sampleState === "awaiting_review" ? "sample" : null

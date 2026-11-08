@@ -16,12 +16,12 @@ describe("copy for the D44 rules", () => {
     expect(jobPostingCopy.unverified("employment_type")).toBe("Unverified: employment type")
     expect(jobPostingCopy.unverified("seniority")).toBe("Unverified: seniority")
     expect(jobPostingCopy.unverified("location")).toBe("Unverified: location")
-    expect(skipLine({ skipReason: "violated_rule", skipDetail: "employment_type", applicationSystem: "", coverage: null })).toBe("This job breaks your employment type rule.")
+    expect(skipLine({ skipReason: "violated_rule", skipDetail: "employment_type", applicationSystem: "", coverage: null })).toBe("This job doesn't fit your employment type rule.")
     expect(skipLine({ skipReason: "violated_rule", skipDetail: "pay", applicationSystem: "", coverage: null })).toBe("The pay is below your minimum.")
   })
 
   it("keeps an unknown detail as sent", () => {
-    expect(skipLine({ skipReason: "violated_rule", skipDetail: "visa", applicationSystem: "", coverage: null })).toBe("This job breaks your visa rule.")
+    expect(skipLine({ skipReason: "violated_rule", skipDetail: "visa", applicationSystem: "", coverage: null })).toBe("This job doesn't fit your visa rule.")
   })
 })
 

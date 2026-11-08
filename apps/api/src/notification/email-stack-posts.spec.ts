@@ -50,7 +50,7 @@ const render = (stackPosts: StackPostsSection, overrides: Partial<DailySummaryIn
 describe("Stack posts section placement (AC 8.1, 9.3)", () => {
   it("sits after Not a match and immediately before Spend", () => {
     const { text } = render(section())
-    const headings = ["Submitted", "Needs you", "Uncertain Submissions", "Failures", "Not a match", "Stack posts", "Spend"]
+    const headings = ["Submitted", "Needs you", "Unsure sends", "Failures", "Not a match", "Stack posts", "Spend"]
     const positions = headings.map((heading) => text.indexOf(`\n${heading}\n`) >= 0 ? text.indexOf(`\n${heading}\n`) : text.indexOf(`${heading}\n`))
     expect(positions.every((position) => position >= 0)).toBe(true)
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)

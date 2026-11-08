@@ -148,10 +148,10 @@ describe("storedDecision and overrideReasonShort (copy deck reason mapping, C-AA
   })
 
   it.each([
-    [{ override_skip_reason: "weak_core_match", override_skip_detail: null }, "weak core Match"],
+    [{ override_skip_reason: "weak_core_match", override_skip_detail: null }, "your profile backing too few of the core responsibilities"],
     [{ override_skip_reason: "no_core_responsibilities", override_skip_detail: null }, "no core responsibilities found"],
-    [{ override_skip_reason: "uncovered_mandatory_prerequisite", override_skip_detail: "Active security clearance" }, 'uncovered mandatory prerequisite "Active security clearance"'],
-    [{ override_status: "excluded", override_skip_reason: "violated_rule", override_skip_detail: "industry", override_violated_rules: ["industry"] }, "violated industry rule"],
+    [{ override_skip_reason: "uncovered_mandatory_prerequisite", override_skip_detail: "Active security clearance" }, 'your profile not showing a required prerequisite "Active security clearance"'],
+    [{ override_status: "excluded", override_skip_reason: "violated_rule", override_skip_detail: "industry", override_violated_rules: ["industry"] }, "the posting not fitting your industry rule"],
   ] as const)("%o reads as %s", (columns, reason) => {
     expect(overrideReasonShort(storedDecision(stored(columns as Partial<OverrideColumns>))!)).toBe(reason)
   })

@@ -80,7 +80,7 @@ export const jobPostingCopy = {
   /** C-SKIP-1 to C-SKIP-4a. */
   skip: {
     violated: (rule: string) => violatedRuleLine(rule),
-    uncovered: (prerequisite: string) => `Your profile doesn't back a must-have for this job: "${prerequisite}".`,
+    uncovered: (prerequisite: string) => `Your profile doesn't show a required prerequisite for this job: "${prerequisite}".`,
     /** Copy deck posting.detail.applyOnSite (EXACT). The Application System name is no longer shown. */
     unsupported: () => "You'll apply on the employer's site",
     /** C-SKIP-4: now only the fallback when a weak_core_match row has no numbers. */
@@ -230,7 +230,7 @@ const RULE_LINES: Readonly<Record<string, string>> = {
 }
 
 function violatedRuleLine(rule: string): string {
-  return RULE_LINES[rule.trim().toLowerCase()] ?? `This job breaks your ${ruleInline(rule)} rule.`
+  return RULE_LINES[rule.trim().toLowerCase()] ?? `This job doesn't fit your ${ruleInline(rule)} rule.`
 }
 
 export function skipLine(

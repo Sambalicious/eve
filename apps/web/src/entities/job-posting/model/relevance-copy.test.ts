@@ -31,9 +31,11 @@ function built(key: string): string | undefined {
 const CHECKED_PREFIXES = ["addJobLink.", "family.", "posting.", "postingDetail.", "postings.hidden.", "postings.allHidden.", "postings.checkAgain.", "postings.waitingNotice.", "api.error."]
 // Composition rules and inline-API slots, not literal strings.
 const NOT_LITERAL = new Set(["postings.hidden.join", "postings.checkAgain.dialog.errorApi", "postings.announce.queued", "postings.announce.waiting"])
+// EPIC-0011 copy-review-full D14 replaces "Job Source" with "job board" on this line; the approved EPIC-0006 deck keeps the old text.
+const CHANGED_BY_EPIC_0011 = new Set(["postings.allHidden.bodyUndated"])
 
 describe("relevance copy follows copy-deck.r1", () => {
-  const rows = [...deckRows()].filter(([key]) => CHECKED_PREFIXES.some((prefix) => key.startsWith(prefix)) && !NOT_LITERAL.has(key))
+  const rows = [...deckRows()].filter(([key]) => CHECKED_PREFIXES.some((prefix) => key.startsWith(prefix)) && !NOT_LITERAL.has(key) && !CHANGED_BY_EPIC_0011.has(key))
 
   it("reads the deck's rows", () => {
     expect(rows.length).toBeGreaterThan(50)

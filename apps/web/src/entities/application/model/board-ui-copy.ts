@@ -9,7 +9,7 @@ export const boardUiCopy = {
   empty: "Applications appear here once you prepare one. Paste a job on Home to start.",
   emptyAction: "Go to Home",
   columnEmpty: {
-    draft: "Prepared applications land here.",
+    draft: "Applications Eve prepares land here.",
     applied: "Move a card here when you apply.",
     interview: "Applications with an interview appear here.",
     offer: "Offers appear here.",
@@ -33,7 +33,7 @@ export const boardUiCopy = {
     needsYou: "Needs you",
     noDraft: "Can't go back to Draft. A record that you applied can't be undone.",
     /** PROPOSAL, no deck slot: a Closed card placed by a submission state, not by an Outcome you recorded. */
-    noReopen: "Can't reopen. Eve closed this one, so there's no Outcome to change.",
+    noReopen: "Eve closed this one, so you can't move it by hand.",
     noTargetSending: "Sending is set by Eve. You can't move cards there.",
     noTargetNeedsYou: "Needs you is set by Eve. You can't move cards there.",
     automaticSending: "Eve is sending this one. You can't move it by hand.",

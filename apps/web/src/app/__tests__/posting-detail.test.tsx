@@ -155,7 +155,7 @@ describe("Job Posting detail (F4)", () => {
         'Weak because a mandatory requirement isn\'t met: "Professional Kotlin Android experience". No fact in your Career Profile covers it.'
       )
     ).toBeVisible()
-    expect(screen.getByText("Your profile doesn't back a must-have for this job: \"Professional Kotlin Android experience\".")).toBeVisible()
+    expect(screen.getByText("Your profile doesn't show a required prerequisite for this job: \"Professional Kotlin Android experience\".")).toBeVisible()
   })
 
   it("Himalayas posting: no Manual Application badge, the employer-site line, via Himalayas credit, and Open employer page goes to its applicationLink", async () => {

@@ -48,7 +48,7 @@ export const homeCopy = {
   recent: {
     heading: "Recent applications",
     viewAll: "See all on the board",
-    empty: "Prepared applications appear here after you paste a job.",
+    empty: "Applications Eve prepares appear here after you paste a job.",
   },
   improve: {
     heading: "Improve your results",

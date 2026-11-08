@@ -64,7 +64,7 @@ describe("Job Postings list (F4)", () => {
     const region = await table()
     for (const text of [
       "This job needs a location that doesn't fit your criteria.",
-      "Your profile doesn't back a must-have for this job: \"Professional Kotlin Android experience\".",
+      "Your profile doesn't show a required prerequisite for this job: \"Professional Kotlin Android experience\".",
       "Your profile doesn't back enough of the core responsibilities.",
       "Eve found no core responsibilities in this job, so it can't check the match.",
       "You'll apply on the employer's site",

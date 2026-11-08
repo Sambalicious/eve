@@ -204,7 +204,7 @@ describe("Sample review (/activation/:applicationId)", () => {
     openSample()
     expect(await screen.findByRole("heading", { level: 1, name: "Senior Frontend Engineer at Acme Payments" })).toBeVisible()
     expect(screen.getByText("R-1042")).toBeVisible()
-    expect(screen.getByText("Career Profile version 1")).toBeVisible()
+    expect(screen.getByText("Profile version 1")).toBeVisible()
     expect(await screen.findByText("Application System")).toBeVisible()
     expect(screen.getByRole("tab", { name: "Resume" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "Cover letter" })).toBeVisible()

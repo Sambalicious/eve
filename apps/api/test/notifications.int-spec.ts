@@ -508,7 +508,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
     await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
     await send()
     const text = texts()[0]!
-    for (const line of ["No jobs were ruled out.", "Nothing failed.", "No Uncertain Submissions."]) expect(text).toContain(line)
+    for (const line of ["No jobs were ruled out.", "Nothing failed.", "No unsure sends."]) expect(text).toContain(line)
   })
 })
 

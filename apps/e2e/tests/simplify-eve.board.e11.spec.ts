@@ -21,7 +21,7 @@ async function openBoard(page: Page, { empty = false }: { empty?: boolean } = {}
   await page.goto("/applications")
   await expect(page.getByRole("heading", { level: 1, name: "Applications" })).toBeVisible()
   // BRD:47 allows "each empty column or one empty state": with no Applications the page shows one empty state, no board.
-  if (empty) await expect(page.getByText(/Applications appear here once you prepare one|Prepared applications land here/)).toBeVisible()
+  if (empty) await expect(page.getByText(/Applications appear here once you prepare one|Applications Eve prepares land here/)).toBeVisible()
   else await expect(board(page)).toBeVisible()
 }
 
@@ -99,7 +99,7 @@ test.describe("columns (AC-6.1)", () => {
   test("BRD:47 an empty board says what will appear and offers one action", async ({ page, context }) => {
     await signIn(context, BOLA.email)
     await openBoard(page, { empty: true })
-    await expect(page.getByText(/Applications appear here once you prepare one|Prepared applications land here/)).toBeVisible()
+    await expect(page.getByText(/Applications appear here once you prepare one|Applications Eve prepares land here/)).toBeVisible()
     await expect(page.getByRole("link", { name: /Go to Home|Home/ }).first()).toBeVisible()
   })
 })

@@ -19,7 +19,7 @@ export const uploadCopy = {
   usingProfile: "Saving…",
   editFacts: "Edit facts",
   doneEditing: "Done editing",
-  fullNameHelp: "Your name heads every resume and cover letter.",
+  fullNameHelp: "Your name appears at the top of every resume and cover letter.",
   toastConfirmed: "Profile ready",
   toastConsent: "Approval saved",
   retry: "Try again",

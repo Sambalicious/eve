@@ -111,7 +111,7 @@ describe("AC-3.6 @AC-3.6 @AC-8.4 empty states with hidden postings (board:347-41
   it("board:376 / migration:189 all 2,222 undated: the all-hidden state, the undated body, one link, and a line without a link", async () => {
     openBoard("/postings", { hiddenCounts: counts({ undated: 2222 }) })
     expect(await screen.findByRole("heading", { name: "Every posting Eve found is hidden" })).toBeVisible()
-    expect(screen.getByText("Posted dates fill in the next time Eve reads each Job Source. Your job criteria decide the rest.")).toBeVisible()
+    expect(screen.getByText("Posted dates fill in the next time Eve reads each job board. Your job criteria decide the rest.")).toBeVisible()
     expect(screen.queryByText("No jobs yet")).toBeNull()
     const line = await hiddenLine("2,222 postings hidden: 2,222 with no posted date.")
     expect(within(line).queryByRole("link")).toBeNull()

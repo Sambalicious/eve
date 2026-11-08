@@ -37,7 +37,7 @@ export const SKIP_LABEL: Readonly<Record<string, (detail: string | null) => stri
 }
 
 /** Copy deck C-AA-35: a queued override dropped at a check. */
-const OVERRIDE_DROPPED = "posting no longer matches your override"
+const OVERRIDE_DROPPED = "the posting changed after you chose to prepare it anyway"
 
 /** v1.24.0 drop table, "Daily summary Not a match reason": `closed` and no-override drops stay "posting closed" (C-SKIP-7). */
 export function droppedReason(detail: string | null, override: boolean): string {

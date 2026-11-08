@@ -111,8 +111,8 @@ describe("droppedReason: daily summary Not a match reason by drop detail (contra
     ["closed", false, "posting closed"],
     ["closed", true, "posting closed"],
     ["hidden", false, "posting closed"],
-    ["hidden", true, "posting no longer matches your override"],
-    ["override_mismatch", true, "posting no longer matches your override"],
+    ["hidden", true, "the posting changed after you chose to prepare it anyway"],
+    ["override_mismatch", true, "the posting changed after you chose to prepare it anyway"],
     ["not_ranked", false, "posting closed"],
     [null, false, "posting closed"],
   ] as const)("%s with override %s is %s", (detail, override, reason) => {

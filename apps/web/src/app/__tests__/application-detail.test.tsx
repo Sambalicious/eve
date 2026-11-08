@@ -37,7 +37,7 @@ describe("Application detail: header and evidence (slice 4 parts)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Senior Frontend Engineer at Acme Payments" })).toBeVisible()
     expect(document.title).toBe("Senior Frontend Engineer at Acme Payments · Eve")
     expect(screen.getByText("Prepared for you")).toBeVisible()
-    expect(screen.getByText("Career Profile version 1")).toBeVisible()
+    expect(screen.getByText("Profile version 1")).toBeVisible()
     expect(screen.getByText("R-1042")).toBeVisible()
     expect(await screen.findByText("Direct employment")).toBeVisible()
     expect(screen.getByText("Unverified: hours")).toBeVisible()
@@ -238,7 +238,7 @@ describe("Application detail: generating documents", () => {
     const { user, api } = openDocuments(`/applications/${app.id}`, { applications: [app] }, { fakeTimers: true })
 
     expect(await screen.findByText("Prepared for you")).toBeVisible()
-    expect(screen.queryByText(/Career Profile version/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Profile version/)).not.toBeInTheDocument()
     expect(
       screen.getByText("No documents yet. Generate a resume and cover letter for this posting from your approved Career Profile.")
     ).toBeVisible()
@@ -250,7 +250,7 @@ describe("Application detail: generating documents", () => {
     )
     expect(screen.getByText("Generating")).toBeVisible()
     await advance(5000)
-    expect(await screen.findByText("Career Profile version 1")).toBeVisible()
+    expect(await screen.findByText("Profile version 1")).toBeVisible()
     expect(await screen.findByRole("link", { name: "Download PDF, Resume" })).toBeVisible()
     expect(api.requests).toEqual([{ method: "POST", path: `/v1/applications/${app.id}/documents/generate`, body: null }])
   })

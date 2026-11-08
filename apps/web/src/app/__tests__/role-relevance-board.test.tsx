@@ -129,7 +129,7 @@ describe("All-hidden empty state (AC-3.6, AC-8.4)", () => {
   it("every posting undated: the bodyUndated variant, one link to Job criteria, the line without its link", async () => {
     openDiscovery("/postings?tab=good", { postings: [hidden("undated"), hidden("undated")], extraHiddenCounts: { undated: 2220 } })
     expect(await screen.findByRole("heading", { level: 2, name: "Every posting Eve found is hidden" })).toBeVisible()
-    expect(screen.getByText("Posted dates fill in the next time Eve reads each Job Source. Your job criteria decide the rest.")).toBeVisible()
+    expect(screen.getByText("Posted dates fill in the next time Eve reads each job board. Your job criteria decide the rest.")).toBeVisible()
     expect(screen.getByText("2,222 postings hidden: 2,222 with no posted date.")).toBeVisible()
     expect(screen.queryByText("No jobs yet")).not.toBeInTheDocument()
     expect(settingsLinks()).toHaveLength(1)

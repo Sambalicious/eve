@@ -36,7 +36,7 @@ export const needsCopy = {
     link: "See what needs you",
   },
   sample: {
-    label: (n: number) => (n === 1 ? "1 sample is waiting for your review" : `${n} samples are waiting for your review`),
-    link: "See samples to review",
+    label: (n: number) => (n === 1 ? "1 application is waiting for your review" : `${n} applications are waiting for your review`),
+    link: "Review applications",
   },
 } as const

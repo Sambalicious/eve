@@ -121,11 +121,11 @@ export const stackPostsCopy = {
   /** C-SP-FEEDS-CHANGE-HELP. */
   feedsChangeHelp: "Saved URLs stay hidden. To change one, remove the feed and add the new URL.",
   /** C-SP-FEEDS-NONE. */
-  feedsNone: "None added yet. Create an alert from a query in Search links.",
+  feedsNone: "No alert feeds yet. Add a Google Alerts feed to see posts from your field.",
   /** C-SP-FEED-URL-LABEL, -PLACEHOLDER, -HELP. */
   feedUrlLabel: "Feed URL",
   feedUrlPlaceholder: "https://www.google.com/alerts/feeds/…",
-  feedUrlHelp: "The RSS link from your Google alert. The queries are in Search links.",
+  feedUrlHelp: "The feed link from your Google Alert. The search behind it is in Search links.",
   /** C-SP-FEED-LABEL-LABEL, C-SP-OPTIONAL, C-SP-FEED-LABEL-HELP. */
   feedLabelLabel: "Label",
   optional: "(optional)",

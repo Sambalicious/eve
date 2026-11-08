@@ -24,7 +24,7 @@ export const P3 = {
   verifyErrNet: "Couldn't save your confirmation. Nothing changed. Try again.", // C-HP-VERIFY-ERR-NET
   feedsListTitle: "Your feeds", // C-HP-FEEDS-TITLE
   feedsCount: (n: number) => `${n} of 10`, // C-HP-FEEDS-COUNT
-  feedsNone: "None yet. Create an alert from a query in Hiring search links.", // C-HP-FEEDS-NONE
+  feedsNone: "No hiring alert feeds yet. Add one to see hiring posts.", // C-HP-FEEDS-NONE
   feedAdd: "Add feed", // C-HP-FEED-ADD
   feedErrLimit: "The limit is 10 Hiring alert feeds. Remove one to add another.", // C-HP-FEED-ERR-LIMIT
   feedErrOtherList: "This feed is already one of your other alert feeds. Remove it there to add it here.", // C-HP-FEED-ERR-OTHER-LIST

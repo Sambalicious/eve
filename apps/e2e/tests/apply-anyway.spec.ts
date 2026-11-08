@@ -34,7 +34,7 @@ const COPY = {
   // so the weak core Match row is the "Match null" form, C-SKIP-4; "weak core Match" is only the short form.
   // EPIC-0011 R4 reworded the reason lines (no "Skipped:" / "Excluded:" prefix; copy deck status.reason.notMatch.*).
   weakReason: "Your profile doesn't back enough of the core responsibilities.",
-  industryReason: "This job breaks your industry rule.",
+  industryReason: "This job doesn't fit your industry rule.",
   autoSend: /^Eve may send this Application automatically\./, // C-AA-5
   scope: "This covers only the reason above. If the posting's decision changes, Eve won't send it automatically.", // C-AA-6
   confirm: "Prepare anyway", // C-AA-7
