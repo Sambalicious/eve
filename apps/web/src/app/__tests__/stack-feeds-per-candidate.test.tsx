@@ -28,26 +28,26 @@ import { loadedFeeds, loadedPosts, openStackPosts, region, toggleHeaderPause } f
  * stack-feed-migration, SFCU stack-feed-copy-and-unchanged. Deck strings are
  * quoted so a copy change fails here.
  */
-const MISSING_TITLE = "You haven't recorded permitted use"
-const MISSING_BODY =
-  "Eve reads your Alert feeds only after you record that reading them is permitted. Then you can add feeds. Search links still work."
+// R5: one "Confirm you may use these feeds" step at the top of Set up alerts replaces the per-list panels.
+const MISSING_TITLE = "Confirm you may use these feeds"
+const MISSING_BODY = "Eve reads these feeds for you. Confirm that you are allowed to use them."
 const HASFEEDS_1 =
-  "Your 1 saved feed is kept, but Eve doesn't read it until you record that reading it is permitted. Search links still work."
+  "Your 1 saved feed is kept, but Eve doesn't read it until you confirm you may use these feeds. Search links still work."
 const hasFeedsN = (n: number) =>
-  `Your ${n} saved feeds are kept, but Eve doesn't read them until you record that reading them is permitted. Search links still work.`
+  `Your ${n} saved feeds are kept, but Eve doesn't read them until you confirm you may use these feeds. Search links still work.`
 const RECORD = "Record permitted use"
-const UPDATE_SR = "Update permitted use for your Alert feeds"
-const DIALOG_TITLE = "Permitted use for your Alert feeds"
+const UPDATE_SR = "Update your confirmation for Alert feeds"
+const DIALOG_TITLE = "Confirm you may use these feeds"
 const DIALOG_HELP =
-  "This record is yours and covers only your Stack posts Alert feeds. Eve reads them only after it's saved. Only you see the basis."
-const SAVE = "Save permitted use"
-const SAVED = "Permitted use saved."
-const ERR_NET = "Couldn't save permitted use. Nothing changed. Try again."
+  "Eve reads these feeds for you. Confirm that you are allowed to use them. Only you see the basis."
+const SAVE = "I confirm"
+const SAVED = "Confirmation saved."
+const ERR_NET = "Couldn't save your confirmation. Nothing changed. Try again."
 const PAUSED =
   "Scheduled reads are paused. Your changes here still save. Reads restart at the next scheduled time after automation resumes."
-const POSTS_NOTE = "No new posts until you record permitted use. These posts stay until they age out."
-const POSTS_EMPTY_TITLE = "Posts start after you record permitted use"
-const POSTS_EMPTY_BODY = "Eve reads no Alert feed until then. Search links still work."
+const POSTS_NOTE = "No new posts until you confirm you may use these feeds. These posts stay until they age out."
+const POSTS_EMPTY_TITLE = "Posts from your field appear here once you set up job alerts."
+const POSTS_EMPTY_BODY = "Set up alerts"
 const CHANGE_HELP = "Saved URLs stay hidden. To change one, remove the feed and add the new URL."
 const NOT_VERIFIED_MSG = "Record the permitted-use verification for Google Alerts feeds before registering a feed."
 /** The six retired EPIC-0005 slots, as built (C-SP-VERIFY-SOURCE, -NONE, -DONE, -WHY, -RECORD, -ACTION). */
@@ -70,13 +70,15 @@ type User = ReturnType<typeof openStackPosts>["user"]
 
 async function openDialog(user: User, button: typeof RECORD | typeof UPDATE_SR) {
   const feeds = await loadedFeeds()
-  await user.click(within(feeds).getByRole("button", { name: button }))
+  // The first confirmation is the one "I confirm" step at the top of Set up alerts.
+  if (button === RECORD) await user.click(screen.getByRole("button", { name: SAVE }))
+  else await user.click(within(feeds).getByRole("button", { name: button }))
   const dialog = await screen.findByRole("dialog", { name: DIALOG_TITLE })
   return {
     feeds,
     dialog,
     date: within(dialog).getByLabelText(/Verification date/) as HTMLInputElement,
-    basis: within(dialog).getByLabelText(/Basis for permitted use/) as HTMLTextAreaElement,
+    basis: within(dialog).getByLabelText(/Basis for your confirmation/) as HTMLTextAreaElement,
     save: () => user.click(within(dialog).getByRole("button", { name: SAVE })),
   }
 }
@@ -98,21 +100,22 @@ function legacyFeeds(n: number) {
   )
 }
 
-describe("The not-recorded panel (SFOR:129, SFRG:68, SFCU:81, SFCU:110)", () => {
+describe("The not-recorded state: one confirm step (SFOR:129, SFRG:68, SFCU:81, SFCU:110)", () => {
   it.each([
     ["no other record exists", {}],
     ["she has her own Hiring record", { hiringVerification: ownRecord21Oct }],
   ])(
-    "SFOR:129 / SFRG:68 / SFCU:81 with no own record (%s): title, body, filled Record button, no list and no form",
+    "SFOR:129 / SFRG:68 / SFCU:81 with no own record (%s): the confirm step, no panel, no list and no form",
     async (_, extra) => {
       openStackPosts({ stack: extra })
       const feeds = await loadedFeeds()
-      expect(within(feeds).getByRole("heading", { level: 3, name: MISSING_TITLE })).toBeVisible()
-      expect(within(feeds).getByText(MISSING_BODY)).toBeVisible()
-      const record = within(feeds).getByRole("button", { name: RECORD })
+      expect(screen.getByRole("heading", { level: 3, name: MISSING_TITLE })).toBeVisible()
+      expect(screen.getByText(MISSING_BODY)).toBeVisible()
+      const record = screen.getByRole("button", { name: SAVE })
       expect(record).toBeEnabled()
       expect(record).not.toHaveAttribute("aria-disabled")
       expect(record).toHaveClass("bg-primary")
+      expect(within(feeds).queryByRole("button", { name: SAVE })).not.toBeInTheDocument()
       expect(within(feeds).queryByRole("textbox", { name: "Feed URL" })).not.toBeInTheDocument()
       expect(within(feeds).queryByRole("button", { name: "Add feed" })).not.toBeInTheDocument()
       expect(within(feeds).queryByText("Your feeds")).not.toBeInTheDocument()
@@ -126,20 +129,23 @@ describe("The not-recorded panel (SFOR:129, SFRG:68, SFCU:81, SFCU:110)", () => 
     const first = openStackPosts()
     const a = await loadedFeeds()
     const textA = a.textContent
-    const buttonsA = within(a).getAllByRole("button").map((b) => b.textContent)
+    const buttonsA = within(a).queryAllByRole("button").map((b) => b.textContent)
+    const stepA = screen.getByRole("group", { name: MISSING_TITLE }).textContent
     first.unmount()
     openStackPosts()
     const b = await loadedFeeds()
     expect(b.textContent).toBe(textA)
-    expect(within(b).getAllByRole("button").map((x) => x.textContent)).toEqual(buttonsA)
-    expect(buttonsA).toEqual([RECORD])
+    expect(within(b).queryAllByRole("button").map((x) => x.textContent)).toEqual(buttonsA)
+    expect(screen.getByRole("group", { name: MISSING_TITLE }).textContent).toBe(stepA)
+    expect(buttonsA).toEqual([])
   })
 
-  it("SFCU:72 no control in the section links to the Hiring view or offers to ask anyone", async () => {
+  it("SFCU:72 no control in the section or the step links to the Hiring view or offers to ask anyone", async () => {
     openStackPosts()
     const feeds = await loadedFeeds()
     expect(within(feeds).queryAllByRole("link")).toEqual([])
-    for (const button of within(feeds).getAllByRole("button")) expect(button).not.toHaveTextContent(/ask|notify|request|hiring/i)
+    const step = screen.getByRole("group", { name: MISSING_TITLE })
+    for (const button of within(step).getAllByRole("button")) expect(button).not.toHaveTextContent(/ask|notify|request|hiring/i)
   })
 })
 
@@ -173,14 +179,16 @@ describe("Record and update her own Stack posts check (SFOR)", () => {
       expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH).map((r) => r.body)).toEqual([
         { verifiedOn: "2026-10-27", verificationBasis: "Read Google's Alerts RSS terms on 27 Oct." },
       ])
-      expect(await within(feeds).findByText("Permitted use recorded 27 Oct 2026")).toBeVisible()
+      expect(await within(feeds).findByText("Confirmed on 27 Oct 2026")).toBeVisible()
       expect(within(feeds).getByRole("button", { name: UPDATE_SR })).toHaveTextContent(/^Update$/)
       await waitFor(() => expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toHaveFocus())
       expect(within(feeds).queryByText(MISSING_TITLE)).not.toBeInTheDocument()
       expect(feeds).not.toHaveTextContent("Read Google's Alerts RSS terms on 27 Oct.")
-      // AC 6.2: the Hiring record is a separate save; this one never touches it.
-      expect(stack.requestsTo("PUT", HIRING_FEED_VERIFICATION_PATH)).toEqual([])
-      expect(stack.state.hiringVerification).toBeNull()
+      // R5: one confirmation records both lists, with the same two requests as before.
+      expect(stack.requestsTo("PUT", HIRING_FEED_VERIFICATION_PATH).map((r) => r.body)).toEqual([
+        { verifiedOn: "2026-10-27", verificationBasis: "Read Google's Alerts RSS terms on 27 Oct." },
+      ])
+      expect(stack.state.hiringVerification).not.toBeNull()
     }
   )
 
@@ -191,7 +199,7 @@ describe("Record and update her own Stack posts check (SFOR)", () => {
     notifyManager.setScheduler((callback) => setTimeout(callback, 40))
     try {
       await save()
-      expect(await within(feeds).findByText(/^Permitted use recorded/)).toBeVisible()
+      expect(await within(feeds).findByText(/^Confirmed on/)).toBeVisible()
       await waitFor(() => expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toHaveFocus())
       await new Promise((resolve) => setTimeout(resolve, 400))
       expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toHaveFocus()
@@ -203,7 +211,7 @@ describe("Record and update her own Stack posts check (SFOR)", () => {
   it("SFOR:73 with her own record: the date line, Update with its accessible name, the form; the basis is not on the page", async () => {
     openStackPosts({ stack: { verification: bola21Oct } })
     const feeds = await loadedFeeds()
-    expect(within(feeds).getByText("Permitted use recorded 21 Oct 2026")).toBeVisible()
+    expect(within(feeds).getByText("Confirmed on 21 Oct 2026")).toBeVisible()
     const update = within(feeds).getByRole("button", { name: UPDATE_SR })
     expect(update).toHaveTextContent(/^Update$/)
     expect(update).toHaveClass("border-border", "bg-background")
@@ -254,10 +262,10 @@ describe("Record and update her own Stack posts check (SFOR)", () => {
 
   it("SFOR:113 Escape on a first record returns focus to 'Record permitted use'", async () => {
     const { user } = openStackPosts()
-    const { feeds, dialog } = await openDialog(user, RECORD)
+    const { dialog } = await openDialog(user, RECORD)
     await user.keyboard("{Escape}")
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
-    await waitFor(() => expect(within(feeds).getByRole("button", { name: RECORD })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole("button", { name: SAVE })).toHaveFocus())
   })
 
   it("SFOR:342 neither the page nor the Update dialog offers to delete or clear the record", async () => {
@@ -272,8 +280,8 @@ describe("Dialog validation and failures for every Candidate (SFOR:201, :220, :2
   it.each([
     ["(empty)", "Read Google's terms.", "date", "Enter the verification date."],
     ["tomorrow", "Read Google's terms.", "date", "Enter today or an earlier date."],
-    ["2026-10-21", "", "basis", "Enter the basis for permitted use."],
-    ["2026-10-21", "   ", "basis", "Enter the basis for permitted use."],
+    ["2026-10-21", "", "basis", "Enter the basis for your confirmation."],
+    ["2026-10-21", "   ", "basis", "Enter the basis for your confirmation."],
     ["2026-10-21", "a".repeat(501), "basis", "Use 500 characters or fewer."],
     ["2026-10-21", "Read\u202Eterms", "basis", "The basis has hidden characters Eve can't save. Type it again or paste it as plain text."],
   ])("SFOR:201 date %s, basis %j: the %s field shows %j, input kept, nothing saved", async (d, b, field, message) => {
@@ -303,7 +311,7 @@ describe("Dialog validation and failures for every Candidate (SFOR:201, :220, :2
     await user.type(basis, "   ")
     await save()
     expect(within(dialog).getByText("Enter today or an earlier date.")).toBeVisible()
-    expect(within(dialog).getByText("Enter the basis for permitted use.")).toBeVisible()
+    expect(within(dialog).getByText("Enter the basis for your confirmation.")).toBeVisible()
   })
 
   it("SFOR:229 a server verifiedOn/invalid on an update keeps the typed input and her earlier record", async () => {
@@ -359,7 +367,7 @@ describe("Dialog validation and failures for every Candidate (SFOR:201, :220, :2
     expect(await findToast(SAVED)).toBeInTheDocument()
   })
 
-  it("SFOR:393 the toast reads 'Permitted use saved.' and never contains the basis", async () => {
+  it("SFOR:393 the toast reads 'Confirmation saved.' and never contains the basis", async () => {
     const { user } = openStackPosts()
     const { basis, save } = await openDialog(user, RECORD)
     await user.type(basis, "Toast-marker-55e0")
@@ -415,9 +423,9 @@ describe("Saved feeds without a record (SFM:133 to SFM:177)", () => {
       },
     })
     const feeds = await loadedFeeds()
-    expect(within(feeds).getByRole("heading", { level: 3, name: MISSING_TITLE })).toBeVisible()
+    expect(screen.getByRole("heading", { level: 3, name: MISSING_TITLE })).toBeVisible()
     expect(within(feeds).getByText(hasFeedsN(2))).toBeVisible()
-    expect(within(feeds).getByRole("button", { name: RECORD })).toHaveClass("bg-primary")
+    expect(screen.getByRole("button", { name: SAVE })).toHaveClass("bg-primary")
     expect(within(feeds).getByText("Your feeds")).toBeVisible()
     expect(within(feeds).getByText("2 of 10")).toBeVisible()
     const react = within(feeds).getByRole("listitem", { name: /^Bola React/ })
@@ -453,8 +461,8 @@ describe("Saved feeds without a record (SFM:133 to SFM:177)", () => {
     expect(await findToast("Alert feed removed.")).toBeInTheDocument()
     expect(stack.requestsTo("DELETE", ALERT_FEEDS_PATH)).toHaveLength(1)
     await waitFor(() => expect(within(feeds).queryByText("Your feeds")).not.toBeInTheDocument())
-    expect(within(feeds).getByText(MISSING_BODY)).toBeVisible()
-    await waitFor(() => expect(within(feeds).getByRole("button", { name: RECORD })).toHaveFocus())
+    expect(screen.getByText(MISSING_BODY)).toBeVisible()
+    await waitFor(() => expect(screen.getByRole("button", { name: SAVE })).toHaveFocus())
   })
 
   it("SFM:155 removing one of two legacy feeds keeps the read-only list and moves focus to the other Remove", async () => {
@@ -473,19 +481,19 @@ describe("Saved feeds without a record (SFM:133 to SFM:177)", () => {
     await user.type(basis, "Read terms.")
     await save()
     await findToast(SAVED)
-    expect(await within(feeds).findByText(/^Permitted use recorded/)).toBeVisible()
+    expect(await within(feeds).findByText(/^Confirmed on/)).toBeVisible()
     expect(within(feeds).getByRole("button", { name: UPDATE_SR })).toBeVisible()
     expect(within(feeds).getByRole("listitem", { name: /^Bola React/ })).toBeVisible()
     expect(within(feeds).getByText(CHANGE_HELP)).toBeVisible()
     await waitFor(() => expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toHaveFocus())
   })
 
-  it("SFM:170 legacy posts without a record: the note and link above the rows on every page; the link focuses Alert feeds", async () => {
+  it("SFM:170 legacy posts without a record: the note and link above the rows on every page; the link focuses Set up alerts", async () => {
     const posts = Array.from({ length: 60 }, (_, i) =>
       storedPost({ title: `Post ${i}`, canonicalUrl: `https://www.linkedin.com/posts/p-${i}`, date: new Date(Date.UTC(2026, 9, 1, i)).toISOString() })
     )
     const { user } = openStackPosts({ stack: { feeds: [storedFeed()], posts } })
-    const feeds = await loadedFeeds()
+    await loadedFeeds()
     for (const page of [1, 2]) {
       const list = await loadedPosts()
       await within(list).findByText(`Page ${page} of 2`)
@@ -495,8 +503,8 @@ describe("Saved feeds without a record (SFM:133 to SFM:177)", () => {
       expect(within(list).getAllByText(POSTS_NOTE)).toHaveLength(1)
       if (page === 1) await user.click(within(list).getByRole("link", { name: "Next" }))
       else {
-        await user.click(within(list).getByRole("link", { name: "Go to Alert feeds" }))
-        await waitFor(() => expect(within(feeds).getByRole("heading", { name: "Alert feeds" })).toHaveFocus())
+        await user.click(within(list).getByRole("link", { name: "Set up alerts" }))
+        await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Set up alerts" })).toHaveFocus())
       }
     }
   })
@@ -529,24 +537,23 @@ describe("Registration gate on the page (SFRG:27, SFRG:76)", () => {
     await user.click(within(feeds).getByRole("button", { name: "Add feed" }))
     expect(await within(feeds).findByText(NOT_VERIFIED_MSG)).toBeVisible()
     expect(url).toHaveValue(FEED_A)
-    expect(await within(feeds).findByText(MISSING_TITLE)).toBeVisible()
+    expect(await screen.findByRole("heading", { name: MISSING_TITLE })).toBeVisible()
     expect(within(feeds).queryByRole("textbox", { name: "Feed URL" })).not.toBeInTheDocument()
     expect(stack.requestsTo("GET", ALERT_FEEDS_PATH).length).toBeGreaterThanOrEqual(2)
   })
 })
 
 describe("Wording and empty states (SFCU)", () => {
-  it("SFCU:91 Posts empty before her own record: title, body without 'then add a feed', link to Alert feeds, one Record control", async () => {
+  it("SFCU:91 Posts empty before her own record: title, body without 'then add a feed', link to Set up alerts, one confirm control", async () => {
     const { user } = openStackPosts()
-    const feeds = await loadedFeeds()
+    await loadedFeeds()
     const posts = await loadedPosts()
     expect(within(posts).getByRole("heading", { level: 3, name: POSTS_EMPTY_TITLE })).toBeVisible()
-    expect(within(posts).getByText(POSTS_EMPTY_BODY)).toBeVisible()
     expect(posts).not.toHaveTextContent("then add a feed")
     expect(within(posts).queryByText(POSTS_NOTE)).not.toBeInTheDocument()
-    expect(within(feeds).getAllByRole("button", { name: RECORD })).toHaveLength(1)
-    await user.click(within(posts).getByRole("link", { name: "Go to Alert feeds" }))
-    await waitFor(() => expect(within(feeds).getByRole("heading", { name: "Alert feeds" })).toHaveFocus())
+    expect(screen.getAllByRole("button", { name: SAVE })).toHaveLength(1)
+    await user.click(within(posts).getByRole("link", { name: POSTS_EMPTY_BODY }))
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Set up alerts" })).toHaveFocus())
   })
 
   it("SFOR:129 the not-recorded empty state shows with saved feeds too (it comes before the waiting state)", async () => {
@@ -591,7 +598,7 @@ describe("Wording and empty states (SFCU)", () => {
     await save()
     const toast = await findToast(SAVED)
     expect(toast?.textContent ?? "").not.toMatch(BANNED)
-    expect(await within(main).findByText(/^Permitted use recorded/)).toBeVisible()
+    expect((await within(main).findAllByText(/^Confirmed on/)).length).toBeGreaterThan(0)
     expect(surfaceText(main)).not.toMatch(BANNED)
 
     const update = await openDialog(user, UPDATE_SR)
@@ -635,50 +642,51 @@ describe("Wording and empty states (SFCU)", () => {
   })
 })
 
-describe("Each list follows only its own record (SFOR:401, :409, :416, :430)", () => {
+describe("Each section follows its own record; one confirmation covers both (SFOR:401, :409, :416, :430)", () => {
   it.each([
     [bola21Oct, ownRecord21Oct, true, true],
     [bola21Oct, null, true, false],
     [null, ownRecord21Oct, false, true],
     [null, null, false, false],
-  ] as const)("SFOR:430 stack %j / hiring %j: each section's state follows its own record", async (stackRecord, hiringRecord, stackRecorded, hiringRecorded) => {
+  ] as const)("SFOR:430 stack %j / hiring %j: each section's state follows its own record, the step shows while any is missing", async (stackRecord, hiringRecord, stackRecorded, hiringRecorded) => {
     openHiring({ path: "/find-jobs#set-up-alerts", stack: { verification: stackRecord, hiringVerification: hiringRecord } })
     const feeds = await loadedFeeds()
-    expect(within(feeds).queryByText(/^Permitted use recorded/) !== null).toBe(stackRecorded)
-    expect(within(feeds).queryByText(MISSING_TITLE) !== null).toBe(!stackRecorded)
+    expect(within(feeds).queryByText(/^Confirmed on/) !== null).toBe(stackRecorded)
+    expect(within(feeds).queryByText(/Confirm above to add feeds\./) !== null).toBe(!stackRecorded)
     expect(within(feeds).queryByRole("textbox", { name: "Feed URL" }) !== null).toBe(stackRecorded)
 
-    const hiring = await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    const hiring = await screen.findByRole("region", { name: "Hiring alert feeds" })
     await waitFor(() =>
-      expect(within(hiring).queryByText(MISSING_TITLE) ?? within(hiring).queryByText(/^Permitted use recorded/)).not.toBeNull()
+      expect(within(hiring).queryByText(/Confirm above to add feeds\./) ?? within(hiring).queryByText(/^Confirmed on/)).not.toBeNull()
     )
-    expect(within(hiring).queryByText(/^Permitted use recorded/) !== null).toBe(hiringRecorded)
+    expect(within(hiring).queryByText(/^Confirmed on/) !== null).toBe(hiringRecorded)
     expect(within(hiring).queryByRole("textbox", { name: "Feed URL" }) !== null).toBe(hiringRecorded)
+    expect(screen.queryByRole("group", { name: MISSING_TITLE }) !== null).toBe(!(stackRecorded && hiringRecorded))
   })
 
-  it("SFOR:401 / SFOR:409 saving her Stack posts record leaves the Hiring view as it was", async () => {
+  it("SFOR:401 / SFOR:409 one confirmation records both lists: the same two PUTs, both sections recorded, the step gone", async () => {
     const { user, stack } = openHiring({ path: "/find-jobs#set-up-alerts" })
+    const { basis, save } = await openDialog(user, RECORD)
+    await user.type(basis, "One basis")
+    await save()
+    await findToast(SAVED)
+    expect(stack.state.hiringVerification).not.toBeNull()
+    expect(stack.state.verification).not.toBeNull()
+    const hiring = await screen.findByRole("region", { name: "Hiring alert feeds" })
+    expect(await within(hiring).findByText(/^Confirmed on/)).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole("group", { name: MISSING_TITLE })).not.toBeInTheDocument())
+  })
+
+  it("SFOR:416 with only the Hiring list confirmed, the step still asks, and confirming adds the Alert feeds one", async () => {
+    const { user, stack } = openHiring({ path: "/find-jobs#set-up-alerts", stack: { hiringVerification: ownRecord21Oct } })
+    const feeds = await region("Alert feeds")
+    expect(await within(feeds).findByText(/Confirm above to add feeds\./)).toBeVisible()
     const { basis, save } = await openDialog(user, RECORD)
     await user.type(basis, "Stack basis")
     await save()
     await findToast(SAVED)
-    expect(stack.state.hiringVerification).toBeNull()
-    const hiring = await screen.findByRole("region", { name: "Hiring Alert feeds" })
-    expect(await within(hiring).findByText(MISSING_TITLE)).toBeVisible()
-  })
-
-  it("SFOR:416 saving her Hiring record leaves the Stack posts section not recorded", async () => {
-    const { user, stack } = openHiring()
-    const hiring = await screen.findByRole("region", { name: "Hiring Alert feeds" })
-    await user.click(await within(hiring).findByRole("button", { name: RECORD }))
-    const dialog = await screen.findByRole("dialog", { name: "Permitted use for Hiring Alert feeds" })
-    await user.type(within(dialog).getByLabelText(/Basis for permitted use/), "Hiring basis")
-    await user.click(within(dialog).getByRole("button", { name: SAVE }))
-    await findToast(SAVED)
-    expect(stack.state.verification).toBeNull()
-    const feeds = await region("Alert feeds")
-    expect(await within(feeds).findByText(MISSING_TITLE)).toBeVisible()
-    expect(within(feeds).getByRole("button", { name: RECORD })).toBeVisible()
+    expect(stack.state.verification).not.toBeNull()
+    expect(await within(feeds).findByText(/^Confirmed on/)).toBeVisible()
   })
 
   it("SFOR:416 R5: the page requests the Stack posts endpoints for its sections", async () => {
@@ -703,8 +711,8 @@ describe("OWN-1: the pause notes read globalPaused from the feeds responses", ()
       return HttpResponse.json(body, { status: 409 })
     })
   const hiringRegion = async () => {
-    const region = await screen.findByRole("region", { name: "Hiring Alert feeds" })
-    await waitFor(() => expect(within(region).queryByText(/Permitted use recorded/) ?? within(region).queryByText(/^You haven't recorded/)).not.toBeNull())
+    const region = await screen.findByRole("region", { name: "Hiring alert feeds" })
+    await waitFor(() => expect(within(region).queryByText(/^Confirmed on/) ?? within(region).queryByText(/Confirm above to add feeds\./)).not.toBeNull())
     return region
   }
 
@@ -721,7 +729,7 @@ describe("OWN-1: the pause notes read globalPaused from the feeds responses", ()
   it.each([
     ["the Operator (GET /v1/controls 200, paused)", false],
     ["an invitee (GET /v1/controls 409)", true],
-  ])("Hiring Alert feeds: %s sees the pause note", async (_, invitee) => {
+  ])("Hiring alert feeds: %s sees the pause note", async (_, invitee) => {
     openHiring({ controls: { globalPaused: true }, stack: { hiringVerification: ownRecord21Oct } })
     if (invitee) server.use(inviteeControls())
     const region = await hiringRegion()
@@ -755,7 +763,7 @@ describe("OWN-1: the pause notes read globalPaused from the feeds responses", ()
     await save()
     expect(await findToast(SAVED)).toBeInTheDocument()
     const feeds = await loadedFeeds()
-    await within(feeds).findByText(/^Permitted use recorded/)
+    await within(feeds).findByText(/^Confirmed on/)
     expect(within(feeds).getByText(PAUSED)).toBeVisible()
   })
 })
@@ -769,8 +777,8 @@ describe("SFCU:110 r2 the pause notes follow the header pause control without a 
   const HIRING_PAUSED =
     "Scheduled reads are paused. You can still add feeds. Reads restart at the next scheduled time after automation resumes."
   const hiringRegion = async () => {
-    const region = await screen.findByRole("region", { name: "Hiring Alert feeds" })
-    await waitFor(() => expect(within(region).queryByText(/Permitted use recorded/)).not.toBeNull())
+    const region = await screen.findByRole("region", { name: "Hiring alert feeds" })
+    await waitFor(() => expect(within(region).queryByText(/^Confirmed on/)).not.toBeNull())
     return region
   }
   const headerControl = () => screen.getByRole("banner").querySelector("button[aria-label$='automation']")
@@ -778,8 +786,8 @@ describe("SFCU:110 r2 the pause notes follow the header pause control without a 
   it.each([
     ["Stack posts view", "pause", "Alert feeds", PAUSED],
     ["Stack posts view", "resume", "Alert feeds", PAUSED],
-    ["Hiring view", "pause", "Hiring Alert feeds", HIRING_PAUSED],
-    ["Hiring view", "resume", "Hiring Alert feeds", HIRING_PAUSED],
+    ["Hiring view", "pause", "Hiring alert feeds", HIRING_PAUSED],
+    ["Hiring view", "resume", "Hiring alert feeds", HIRING_PAUSED],
   ] as const)("on the %s, she %ss from the header: the %s note follows", async (view, action, _section, note) => {
     const startPaused = action === "resume"
     const stack = { verification: bola21Oct, hiringVerification: ownRecord21Oct }

@@ -89,7 +89,7 @@ describe("Stack posts page frame (stack-posts-page.feature)", () => {
     expect(await within(posts).findByText("Couldn't load this page.", {}, { timeout: 8000 })).toBeVisible()
     expect(within(posts).getByRole("button", { name: "Try again" })).toBeVisible()
     expect(within(await region("Search links")).getAllByRole("link", { name: /LinkedIn posts for React/ })).toHaveLength(1)
-    expect(within(await loadedFeeds()).getByText("Permitted use recorded 20 Oct 2026")).toBeVisible()
+    expect(within(await loadedFeeds()).getByText("Confirmed on 20 Oct 2026")).toBeVisible()
   }, 15000)
 
   it("Search links shows its load error without hiding the other sections", async () => {
@@ -411,8 +411,8 @@ describe("External links and names (stack-posts-page.feature @ac-1.3 @ac-1.4)", 
     expect(at(/^LinkedIn posts for/)).toBeLessThan(at(/^Google Alerts queries for/))
     // R5: the posts come before Set up alerts, so the feeds' controls follow the posts' paging.
     expect(at(/^Google Alerts queries for/)).toBeLessThan(at(/^Post 50/))
-    expect(at(/^Post 50/)).toBeLessThan(at(/^Update permitted use for your Alert feeds/))
-    expect(at(/^Update permitted use for your Alert feeds/)).toBeLessThan(at(/^Remove React posts/))
+    expect(at(/^Post 50/)).toBeLessThan(at(/^Update your confirmation for Alert feeds/))
+    expect(at(/^Update your confirmation for Alert feeds/)).toBeLessThan(at(/^Remove React posts/))
     expect(at(/^Remove React posts/)).toBeLessThan(at(/^Add feed/))
     expect(at(/Next/)).toBeGreaterThan(at(/^Post 1\b/))
     // F-QA-E5-06: 90 tab presses over a full page and the hiring sections before it.

@@ -268,11 +268,11 @@ describe("Posts list (posts-list.feature)", () => {
     }
   })
 
-  it("@ac-7.3 verified, no feeds, no posts: exactly one empty state, No Alert feeds yet", async () => {
+  it("@ac-7.3 confirmed, no feeds, no posts: exactly one empty state, find.stack.empty with Set up alerts", async () => {
     openStackPosts({ stack: { verification: verifiedOn20Oct } })
     const posts = await loadedPosts()
-    expect(within(posts).getByText("No Alert feeds yet")).toBeVisible()
-    expect(within(posts).getByText("Create an alert from a query in Search links, then add its feed URL under Alert feeds.")).toBeVisible()
+    expect(within(posts).getByText("Posts from your field appear here once you set up job alerts.")).toBeVisible()
+    expect(within(posts).getByRole("link", { name: "Set up alerts" })).toBeVisible()
     expect(within(posts).queryByText("Posts start after verification")).not.toBeInTheDocument()
     expect(within(posts).queryByText("No posts yet")).not.toBeInTheDocument()
     expect(within(posts).getAllByRole("heading", { level: 3 })).toHaveLength(1)

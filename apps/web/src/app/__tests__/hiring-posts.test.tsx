@@ -28,7 +28,7 @@ const LI_WARN =
   "Eve can't read LinkedIn, so this link will be saved as not supported. Paste the employer's application link if the post has one, or add the job description."
 const GREENHOUSE = "https://boards.greenhouse.io/acme/jobs/4012345"
 const POSTS_DESC =
-  "LinkedIn posts and articles from your Hiring Alert feeds, newest first. Eve hasn't vetted them. To check a job from one, use Check this job."
+  "LinkedIn posts and articles from your Hiring alert feeds, newest first. Eve hasn't vetted them. To check a job from one, use Check this job."
 
 type StackState = NonNullable<NonNullable<Parameters<typeof openHiring>[0]>["stack"]>
 
@@ -198,7 +198,7 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
     expect(meta).toHaveTextContent(new RegExp(`^Posted \\d+ \\w+ 2026.*React.*GraphQL.*\\+2.*from ${label}$`))
   })
 
-  it("HP:271 a post from a removed feed shows 'Removed feed'; an unlabelled feed shows 'Hiring Alert feed …123456'", async () => {
+  it("HP:271 a post from a removed feed shows 'Removed feed'; an unlabelled feed shows 'Hiring alert feed …123456'", async () => {
     const unlabelled = storedFeed({ url: HFEED_A, label: null })
     withRecord({
       hiringFeeds: [unlabelled],
@@ -206,7 +206,7 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
     })
     const region = await postsRegion()
     expect(within(region).getByText("Removed feed")).toBeVisible()
-    expect(within(region).getByText("from Hiring Alert feed …123456")).toBeVisible()
+    expect(within(region).getByText("from Hiring alert feed …123456")).toBeVisible()
   })
 
   it("HP:221 / HP:227 newest first by date, ties by first-seen", async () => {
@@ -295,40 +295,36 @@ describe("Hiring posts empty states (hiring-posts.feature, AC 7.5)", () => {
   it.each([
     ["the shared EPIC-0005 record is recorded", verifiedOn20Oct],
     ["the shared EPIC-0005 record is not recorded", null],
-  ])("HP:357 / HP:388 no own record (%s): the not-recorded empty state with 'Go to Hiring Alert feeds'", async (_, shared) => {
+  ])("HP:357 / HP:388 no own record (%s): find.hiring.empty with 'Set up alerts'", async (_, shared) => {
     openHiring({ stack: { verification: shared } })
     const region = await postsRegion()
-    expect(within(region).getByRole("heading", { name: "Hiring posts start after you record permitted use" })).toBeVisible()
-    expect(within(region).getByText("Until then, you can't add Hiring Alert feeds. Hiring search links still work.")).toBeVisible()
-    expect(within(region).getByRole("link", { name: "Go to Hiring Alert feeds" })).toHaveAttribute("href", "#hiring-alert-feeds")
+    expect(within(region).getByRole("heading", { name: "Hiring posts appear here once you set up job alerts. You can also use the search links above." })).toBeVisible()
+    expect(within(region).getByRole("link", { name: "Set up alerts" })).toHaveAttribute("href", "#set-up-alerts")
     expect(within(region).queryByText(POSTS_DESC)).not.toBeInTheDocument()
   })
 
-  it("HP:373 'Go to Hiring Alert feeds' moves focus to that heading, whose section holds 'Record permitted use'; the URL keeps view=hiring", async () => {
-    const { user, currentPath } = openHiring()
+  it("HP:373 'Set up alerts' opens that section and moves focus to its heading, where the one confirm step waits; the URL keeps view=hiring", async () => {
+    const { user, currentPath } = openHiring({ path: "/find-jobs?view=hiring" })
     const region = await postsRegion()
-    await user.click(within(region).getByRole("link", { name: "Go to Hiring Alert feeds" }))
-    const heading = screen.getByRole("heading", { name: "Hiring Alert feeds" })
-    await waitFor(() => expect(heading).toHaveFocus())
-    const feeds = screen.getByRole("region", { name: "Hiring Alert feeds" })
-    expect(within(feeds).getByRole("button", { name: "Record permitted use" })).toBeVisible()
-    expect(currentPath()).toBe("/find-jobs?view=hiring#set-up-alerts")
+    await user.click(within(region).getByRole("link", { name: "Set up alerts" }))
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Set up alerts" })).toHaveFocus())
+    expect(await screen.findByRole("button", { name: "I confirm" })).toBeVisible()
+    expect(currentPath()).toBe("/find-jobs?view=hiring")
   })
 
-  it("HP:395 own record, no feeds: 'No Hiring Alert feeds yet' and 'Go to hiring queries' moves to Hiring search links", async () => {
+  it("HP:395 own record, no feeds: find.hiring.empty with one action, 'Set up alerts'", async () => {
     const { user } = withRecord({})
     const region = await postsRegion()
-    expect(within(region).getByRole("heading", { name: "No Hiring Alert feeds yet" })).toBeVisible()
-    expect(within(region).getByText("Create an alert from a hiring query, then add its feed URL under Hiring Alert feeds.")).toBeVisible()
-    await user.click(within(region).getByRole("link", { name: "Go to hiring queries" }))
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Hiring search links" })).toHaveFocus())
+    expect(within(region).getByRole("heading", { name: "Hiring posts appear here once you set up job alerts. You can also use the search links above." })).toBeVisible()
+    await user.click(within(region).getByRole("link", { name: "Set up alerts" }))
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Set up alerts" })).toHaveFocus())
   })
 
-  it("HP:424 with only Other targeted the no-feeds link still goes to Hiring search links, which shows its own next step", async () => {
+  it("HP:424 with only Other targeted the no-feeds action is still Set up alerts, and Hiring search links shows its own next step", async () => {
     const { user } = openHiring({ criteria: { targetRoleFamilies: ["other"] }, stack: { hiringVerification: ownRecord21Oct } })
     const region = await postsRegion()
-    await user.click(within(region).getByRole("link", { name: "Go to hiring queries" }))
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Hiring search links" })).toHaveFocus())
+    await user.click(within(region).getByRole("link", { name: "Set up alerts" }))
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Set up alerts" })).toHaveFocus())
     const links = screen.getByRole("region", { name: "Hiring search links" })
     expect(within(links).getByText("No role family to search for")).toBeVisible()
     expect(within(links).getByRole("link", { name: "Choose role families" })).toBeVisible()
@@ -340,7 +336,7 @@ describe("Hiring posts empty states (hiring-posts.feature, AC 7.5)", () => {
     expect(within(region).getByRole("heading", { name: "No Hiring posts yet" })).toBeVisible()
     expect(
       within(region).getByText(
-        "Eve reads your Hiring Alert feeds at 02:00, 08:00, 14:00 and 20:00 WAT and keeps only LinkedIn posts and articles."
+        "Eve reads your Hiring alert feeds at 02:00, 08:00, 14:00 and 20:00 WAT and keeps only LinkedIn posts and articles."
       )
     ).toBeVisible()
     expect(within(region).queryByRole("link")).not.toBeInTheDocument()
@@ -357,7 +353,7 @@ describe("Hiring posts empty states (hiring-posts.feature, AC 7.5)", () => {
     openHiring({ stack: { hiringFeeds: [storedFeed({ url: HFEED_A })] } })
     const region = await postsRegion()
     expect(within(region).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Hiring posts start after you record permitted use",
+      "Hiring posts appear here once you set up job alerts. You can also use the search links above.",
     ])
   })
 })

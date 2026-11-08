@@ -16,15 +16,17 @@ const FULL_URL_DIGITS = "01234567890123456789/9876543210987654321"
 const todayWat = () => new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10)
 const tomorrowWat = () => new Date(Date.now() + 25 * 60 * 60 * 1000).toISOString().slice(0, 10)
 
-async function openDialog(user: ReturnType<typeof openStackPosts>["user"], button: "Record permitted use" | "Update permitted use for your Alert feeds") {
+async function openDialog(user: ReturnType<typeof openStackPosts>["user"], button: "Record permitted use" | "Update your confirmation for Alert feeds") {
   const feeds = await loadedFeeds()
-  await user.click(within(feeds).getByRole("button", { name: button }))
-  const dialog = await screen.findByRole("dialog", { name: "Permitted use for your Alert feeds" })
+  // "Record permitted use" is the first confirmation: the one "I confirm" step at the top of Set up alerts.
+  if (button === "Record permitted use") await user.click(screen.getByRole("button", { name: "I confirm" }))
+  else await user.click(within(feeds).getByRole("button", { name: button }))
+  const dialog = await screen.findByRole("dialog", { name: "Confirm you may use these feeds" })
   return {
     dialog,
     date: within(dialog).getByLabelText(/Verification date/) as HTMLInputElement,
-    basis: within(dialog).getByLabelText(/Basis for permitted use/) as HTMLTextAreaElement,
-    submit: () => user.click(within(dialog).getByRole("button", { name: "Save permitted use" })),
+    basis: within(dialog).getByLabelText(/Basis for your confirmation/) as HTMLTextAreaElement,
+    submit: () => user.click(within(dialog).getByRole("button", { name: "I confirm" })),
   }
 }
 
@@ -49,23 +51,21 @@ async function register(user: ReturnType<typeof openStackPosts>["user"], feeds: 
 describe("Alert feed verification (alert-feed-verification.feature)", () => {
   // EPIC-0008 rewrite (stack-feed-copy-and-unchanged:81, design-spec S1 step 4): the EPIC-0005 badge and
   // C-SP-VERIFY-WHY are retired; the not-recorded panel and the changed Posts empty state replace them.
-  it("@ac-3.1 @ac-3.3 not recorded: panel title, body, filled Record button, no registration form; Posts points to Alert feeds", async () => {
+  it("@ac-3.1 @ac-3.3 not recorded: the one confirm step, no registration form; Posts points to Set up alerts", async () => {
     const { user } = openStackPosts()
     const feeds = await loadedFeeds()
-    expect(within(feeds).getByRole("heading", { level: 3, name: "You haven't recorded permitted use" })).toBeVisible()
-    expect(
-      within(feeds).getByText(
-        "Eve reads your Alert feeds only after you record that reading them is permitted. Then you can add feeds. Search links still work."
-      )
-    ).toBeVisible()
+    const step = screen.getByRole("group", { name: "Confirm you may use these feeds" })
+    expect(within(step).getByText("Eve reads these feeds for you. Confirm that you are allowed to use them.")).toBeVisible()
+    expect(within(step).getByRole("button", { name: "I confirm" })).toBeVisible()
+    expect(within(feeds).queryByRole("button", { name: /I confirm|Record/ })).not.toBeInTheDocument()
+    expect(within(feeds).getByText(/No alert feeds yet\. Add a Google Alerts feed to see posts from your field\./)).toBeVisible()
     expect(within(feeds).queryByRole("textbox", { name: "Feed URL" })).not.toBeInTheDocument()
     expect(within(feeds).queryByRole("button", { name: "Add feed" })).not.toBeInTheDocument()
 
     const posts = await loadedPosts()
-    expect(within(posts).getByText("Posts start after you record permitted use")).toBeVisible()
-    expect(within(posts).getByText("Eve reads no Alert feed until then. Search links still work.")).toBeVisible()
-    await user.click(within(posts).getByRole("link", { name: "Go to Alert feeds" }))
-    await waitFor(() => expect(within(feeds).getByRole("heading", { name: "Alert feeds" })).toHaveFocus())
+    expect(within(posts).getByText("Posts from your field appear here once you set up job alerts.")).toBeVisible()
+    await user.click(within(posts).getByRole("link", { name: "Set up alerts" }))
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Set up alerts" })).toHaveFocus())
   })
 
   it("@ac-3.1 the dialog has a date field (default today WAT, max today) and a basis field", async () => {
@@ -86,11 +86,11 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     await user.type(basis, "   Reviewed Google Alerts terms; RSS delivery is offered for this use.   ")
     await submit()
 
-    expect(await findToast("Permitted use saved.")).toBeInTheDocument()
+    expect(await findToast("Confirmation saved.")).toBeInTheDocument()
     const feeds = await loadedFeeds()
     // EPIC-0008 rewrite (design-spec S1 step 6, S2 step 6): the recorded line shows the date only, and a
     // first record moves focus to Feed URL, the next step (was: "Verified {date}: {basis}" and focus to Update).
-    expect(await within(feeds).findByText("Permitted use recorded 20 Oct 2026")).toBeVisible()
+    expect(await within(feeds).findByText("Confirmed on 20 Oct 2026")).toBeVisible()
     expect(feeds).not.toHaveTextContent("RSS delivery is offered for this use.")
     await waitFor(() => expect(within(feeds).getByRole("textbox", { name: "Feed URL" })).toHaveFocus())
     expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)[0].body).toEqual({
@@ -101,10 +101,10 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     expect(within(feeds).getByText("None added yet. Create an alert from a query in Search links.")).toBeVisible()
   })
 
-  it.each(["Record permitted use", "Update permitted use for your Alert feeds"] as const)(
+  it.each(["Record permitted use", "Update your confirmation for Alert feeds"] as const)(
     "P3-B-1 EPIC-0005 F3 focus rule kept after the OverlayHeader swap: '%s' opens with focus on the date field",
     async (button) => {
-      const { user } = openStackPosts(button === "Update permitted use for your Alert feeds" ? { stack: { verification: verifiedOn20Oct } } : {})
+      const { user } = openStackPosts(button === "Update your confirmation for Alert feeds" ? { stack: { verification: verifiedOn20Oct } } : {})
       const { dialog, date } = await openDialog(user, button)
       await waitFor(() => expect(date).toHaveFocus())
       expect(within(dialog).getByRole("button", { name: "Close" })).not.toHaveFocus()
@@ -115,10 +115,10 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     const { user, stack } = openStackPosts({ stack: { verification: { ...verifiedOn20Oct, verifiedOn: "2026-10-15" } } })
     const feeds = await loadedFeeds()
     // EPIC-0008 rewrite (design-spec S1 step 6): date only on the page; the basis is in the dialog.
-    expect(within(feeds).getByText("Permitted use recorded 15 Oct 2026")).toBeVisible()
+    expect(within(feeds).getByText("Confirmed on 15 Oct 2026")).toBeVisible()
     expect(feeds).not.toHaveTextContent("Reviewed Google Alerts terms.")
     expect(within(feeds).queryByRole("button", { name: /remove verification/i })).not.toBeInTheDocument()
-    const { date, basis, submit } = await openDialog(user, "Update permitted use for your Alert feeds")
+    const { date, basis, submit } = await openDialog(user, "Update your confirmation for Alert feeds")
     expect(date).toHaveValue("2026-10-15")
     expect(basis).toHaveValue("Reviewed Google Alerts terms.")
     await user.clear(date)
@@ -126,13 +126,13 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     await user.clear(basis)
     await user.type(basis, "Re-read Google Alerts terms after their October update.")
     await submit()
-    expect(await findToast("Permitted use saved.")).toBeInTheDocument()
+    expect(await findToast("Confirmation saved.")).toBeInTheDocument()
     expect(stack.state.verification).toMatchObject({ verifiedOn: "2026-10-20", verificationBasis: "Re-read Google Alerts terms after their October update." })
   })
 
   it.each([
-    ["2026-10-20", "", "basis", "Enter the basis for permitted use."],
-    ["2026-10-20", "   ", "basis", "Enter the basis for permitted use."],
+    ["2026-10-20", "", "basis", "Enter the basis for your confirmation."],
+    ["2026-10-20", "   ", "basis", "Enter the basis for your confirmation."],
     ["", "Reviewed Google Alerts terms.", "date", "Enter the verification date."],
   ])("@ac-3.1 @ac-1.3 date %j and basis %j: the %s field shows %j, linked and announced, nothing sent", async (d, b, fieldName, error) => {
     const { user, stack } = openStackPosts()
@@ -174,7 +174,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     await user.clear(basis)
     await user.paste(`     ${"a".repeat(500)}     `)
     await submit()
-    expect(await findToast("Permitted use saved.")).toBeInTheDocument()
+    expect(await findToast("Confirmation saved.")).toBeInTheDocument()
   })
 
   it("@ac-3.1 @ac-3.2 CR-E5-01 the date and basis errors show together after one submit", async () => {
@@ -185,9 +185,9 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     await user.type(basis, "   ")
     await submit()
     expect(within(dialog).getByText("Enter today or an earlier date.")).toBeVisible()
-    expect(within(dialog).getByText("Enter the basis for permitted use.")).toBeVisible()
+    expect(within(dialog).getByText("Enter the basis for your confirmation.")).toBeVisible()
     expect(date).toHaveAccessibleDescription("Enter today or an earlier date.")
-    expect(basis).toHaveAccessibleDescription(expect.stringContaining("Enter the basis for permitted use."))
+    expect(basis).toHaveAccessibleDescription(expect.stringContaining("Enter the basis for your confirmation."))
     expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)).toEqual([])
   })
 
@@ -253,7 +253,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     await user.click(basis)
     await user.paste(typed)
     await submit()
-    expect(await findToast("Permitted use saved.")).toBeInTheDocument()
+    expect(await findToast("Confirmation saved.")).toBeInTheDocument()
     expect(stack.state.verification?.verificationBasis).toBe(typed)
   })
 
@@ -263,7 +263,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     await user.click(basis)
     await user.paste("\n\tReviewed\tGoogle\r\nAlerts terms.\r\n")
     await submit()
-    expect(await findToast("Permitted use saved.")).toBeInTheDocument()
+    expect(await findToast("Confirmation saved.")).toBeInTheDocument()
     expect(stack.requestsTo("PUT", ALERT_FEED_VERIFICATION_PATH)[0]?.body).toEqual({
       verifiedOn: todayWat(),
       // A textarea's value normalises CRLF to LF (HTML spec), in browsers as in jsdom.
@@ -284,7 +284,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
     await user.paste("😀".repeat(500))
     expect(within(dialog).getByText("500 of 500")).toBeVisible()
     await submit()
-    expect(await findToast("Permitted use saved.")).toBeInTheDocument()
+    expect(await findToast("Confirmation saved.")).toBeInTheDocument()
   })
 
   it("@ac-1.2 a server field error on the date shows on the date field and keeps the typed date and basis", async () => {
@@ -327,7 +327,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
       const [header, body, footer] = rows as HTMLElement[]
 
       expect(header).toHaveClass("flex-none")
-      expect(within(header).getByRole("heading", { name: "Permitted use for your Alert feeds" })).toBeInTheDocument()
+      expect(within(header).getByRole("heading", { name: "Confirm you may use these feeds" })).toBeInTheDocument()
       expect(within(header).getByRole("button", { name: "Close" })).toBeInTheDocument()
       expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "-mx-6", "px-6", "py-1")
       expect(body).not.toHaveAttribute("tabindex")
@@ -342,7 +342,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
       const footer = dialog.querySelector('[data-slot="dialog-footer"]') as HTMLElement
       const body = dialog.querySelector('[data-slot="verify-dialog-body"]') as HTMLElement
       const cancel = within(dialog).getByRole("button", { name: "Cancel" })
-      const save = within(dialog).getByRole("button", { name: "Save permitted use" })
+      const save = within(dialog).getByRole("button", { name: "I confirm" })
       expect(footer).toContainElement(cancel)
       expect(footer).toContainElement(save)
       expect(body).not.toContainElement(save)
@@ -354,7 +354,7 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
       await user.click(save)
       const error = within(dialog).getByText("Use 500 characters or fewer.")
       expect(body).toContainElement(error)
-      expect(footer).toContainElement(within(dialog).getByRole("button", { name: "Save permitted use" }))
+      expect(footer).toContainElement(within(dialog).getByRole("button", { name: "I confirm" }))
     })
 
     it("the basis textarea grows from 64px to 192px, then scrolls inside, and keeps wrapping unbroken text", async () => {
@@ -401,9 +401,9 @@ describe("Alert feed verification (alert-feed-verification.feature)", () => {
 
   it.each([
     ["a 4xx with a message", () => apiErrorResponse("csrf_invalid"), "The request is missing a valid CSRF token."],
-    ["a 500", () => apiErrorResponse("internal_error"), "Couldn't save permitted use. Nothing changed. Try again."],
-    ["a 503 service_unavailable (no busy slot on the verification save)", () => apiErrorResponse("service_unavailable"), "Couldn't save permitted use. Nothing changed. Try again."],
-    ["a network failure", () => HttpResponse.error(), "Couldn't save permitted use. Nothing changed. Try again."],
+    ["a 500", () => apiErrorResponse("internal_error"), "Couldn't save your confirmation. Nothing changed. Try again."],
+    ["a 503 service_unavailable (no busy slot on the verification save)", () => apiErrorResponse("service_unavailable"), "Couldn't save your confirmation. Nothing changed. Try again."],
+    ["a network failure", () => HttpResponse.error(), "Couldn't save your confirmation. Nothing changed. Try again."],
   ])("@ac-1.2 %s shows an alert in the dialog and keeps the input", async (_, reply, shown) => {
     const { user } = openStackPosts()
     server.use(http.put(ALERT_FEED_VERIFICATION_PATH, reply))

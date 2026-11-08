@@ -42,7 +42,7 @@ export function VerifyAlertSourceDialog({
   open: boolean
   current: AlertFeedVerification | null
   onClose: (saved: boolean) => void
-  list?: FeedList
+  list?: FeedList | readonly FeedList[]
 }) {
   // Initial focus goes to the date field (design-spec r2 H6b step 1, EPIC-0005 F3), not to
   // the OverlayHeader's Close, which is first in tab order (design-review phase 3 B-1).
@@ -68,10 +68,10 @@ function VerifyForm({
 }: {
   current: AlertFeedVerification | null
   onClose: (saved: boolean) => void
-  list: FeedList
+  list: FeedList | readonly FeedList[]
   dateRef: RefObject<HTMLInputElement | null>
 }) {
-  const copy = FEED_LIST_COPY[list]
+  const copy = FEED_LIST_COPY[typeof list === "string" ? list : list[0]]
   const id = useId()
   const basisRef = useRef<HTMLTextAreaElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)

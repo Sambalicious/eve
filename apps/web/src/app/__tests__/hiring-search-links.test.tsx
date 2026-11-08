@@ -28,7 +28,7 @@ const HELP_SOLO =
   "Eve can't check pay, hours or sponsorship in a LinkedIn post. Paste the employer's application link from the post, not the post link. No link? Add the job description. Eve checks that job with your usual rules."
 const HOWTO = 'Create an alert with this query and set "Deliver to" to "RSS feed".'
 const HOWTO_FEEDS =
-  'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring Alert feeds.'
+  'Create an alert with this query, set "Deliver to" to "RSS feed", then paste the feed URL under Hiring alert feeds.'
 const COPY_ERR = "Couldn't copy. The query is selected, so press Ctrl+C or Cmd+C."
 
 const HIRING = '("we\'re hiring" OR "we are hiring" OR "now hiring" OR "join our team")'
@@ -128,7 +128,7 @@ describe("Hiring search links: PRD example and link shape (HSL, AC 3.2 to 3.6)",
     expect(window.getSelection()?.toString()).toBe(`site:linkedin.com/posts ${HIRING} ${FRONTEND} ("React")`)
   })
 
-  it("HSL:78 @phase3 the disclosure links to Google Alerts with C-HP-ALERTQ-HOWTO-FEEDS; its link moves to Hiring Alert feeds", async () => {
+  it("HSL:78 @phase3 the disclosure links to Google Alerts with C-HP-ALERTQ-HOWTO-FEEDS; its link moves to Hiring alert feeds", async () => {
     const { user } = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
     const [row] = await groupRows()
     await queryOf(row, user)
@@ -137,8 +137,8 @@ describe("Hiring search links: PRD example and link shape (HSL, AC 3.2 to 3.6)",
     const howTo = within(row).getByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").startsWith(`${HOWTO_FEEDS} `))
     expect(howTo).toBeVisible()
     expect(screen.queryByText(HOWTO, { exact: false })).not.toBeInTheDocument()
-    await user.click(within(row).getByRole("link", { name: "Hiring Alert feeds" }))
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Hiring Alert feeds" })).toHaveFocus())
+    await user.click(within(row).getByRole("link", { name: "Hiring alert feeds" }))
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Hiring alert feeds" })).toHaveFocus())
   })
 
   it("HV:228 every LinkedIn, Google and Google Alerts link opens in a new tab with rel noopener noreferrer", async () => {
