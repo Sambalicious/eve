@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Clock, Rss, ShieldQuestionMark } from "lucide-react"
-import { Link, useSearchParams } from "react-router-dom"
+import { ChevronDown, Clock, Rss, ShieldQuestionMark } from "lucide-react"
+import { Link, useLocation, useSearchParams } from "react-router-dom"
 import { buildStackSearchGroups, type RoleFamilyValue } from "@eve/contracts"
 
 import { AppShell } from "@/components/app-shell"
@@ -22,6 +22,12 @@ import {
   type HiringSearchLinksState,
 } from "@/components/stack-search-links"
 import { jobCriteriaQueryOptions } from "@/entities/candidate-settings"
+import { jobSourcesQueryOptions } from "@/entities/job-source"
+import { useViewer } from "@/entities/viewer"
+import { EmployerListCard } from "@/features/approve-employer-list"
+import { RemoteBoardsTable } from "@/features/manage-job-source"
+import { findJobsCopy } from "@/entities/stack-post"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/shared/ui/collapsible"
 import {
   alertFeedsQueryOptions,
   hiringAlertFeedsQueryOptions,
@@ -55,102 +61,157 @@ import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { HelpPopover, HelpPopoverLead } from "@/shared/ui/help-popover"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { QuietEmpty, Section, SectionNote, SectionStack } from "@/shared/ui/section"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 
-type View = "stack" | "hiring"
+/** Section ids. The old ids keep resolving: `#posts` is mapped to `#practitioner-posts` by the `/stack-posts` redirect. */
+export const FIND_JOBS_IDS = {
+  searchLinks: "search-links",
+  hiringPosts: "hiring-posts",
+  practitionerPosts: "practitioner-posts",
+  setUpAlerts: "set-up-alerts",
+  jobSources: "job-sources",
+} as const
 
-/** Only the exact value `hiring` opens the Hiring view; anything else is Stack posts and stays in the URL (H1 step 4). */
-const readView = (raw: string | null): View =>
-  raw === "hiring" ? "hiring" : "stack"
+/** The hash targets that live inside the collapsed Set up alerts: opening one of them opens the section. */
+const ALERT_HASHES: readonly string[] = [FIND_JOBS_IDS.setUpAlerts, FIND_JOBS_IDS.jobSources, ALERT_FEEDS_SECTION_ID, HIRING_ALERT_FEEDS_SECTION_ID, "employer-list"]
 
 /**
- * Stack posts (`/stack-posts`) with two views in line tabs (EPIC-0007
- * design-spec r1 Frame, H1). The view lives in `?view=hiring` (history push, so
- * Back returns); switching drops `page` and `family`. Only the active view is
- * mounted, so each view's queries start when it is shown.
+ * Find jobs (`/find-jobs`, R5): search links, Hiring posts, posts from your field, then Set up alerts,
+ * collapsed. Every section has its own query, skeleton and load error, so one failing never hides the rest.
+ * Hiring posts use `?page`; posts from your field use `?spage`. The Operator also sees the former
+ * Job Sources content, last, as "Job boards" (AC-5.2a).
  */
-export function StackPostsPage() {
-  const [params, setParams] = useSearchParams()
-  const view = readView(params.get("view"))
-  useDocumentTitle(view === "hiring" ? h.docTitle : c.pageTitle)
-
-  const changeView = (next: View) => {
-    if (next === view) return
-    setParams((current) => {
-      const nextParams = new URLSearchParams(current)
-      nextParams.delete("page")
-      nextParams.delete("family")
-      if (next === "hiring") nextParams.set("view", "hiring")
-      else nextParams.delete("view")
-      return nextParams
-    })
-  }
-
+export function FindJobsPage() {
+  useDocumentTitle(findJobsCopy.title)
   return (
-    <AppShell title={c.pageTitle}>
+    <AppShell title={findJobsCopy.title} description={findJobsCopy.description}>
       <div className="flex w-full max-w-[1120px] flex-col px-4 lg:px-6">
-        <Tabs
-          value={view}
-          onValueChange={(next) => changeView(readView(String(next)))}
-          className="gap-6"
-        >
-          <TabsList
-            variant="line"
-            aria-label={h.viewsSr}
-            className="w-full max-w-full justify-start overflow-x-auto"
-          >
-            <TabsTrigger value="stack">{h.viewStack}</TabsTrigger>
-            <TabsTrigger value="hiring">{h.viewHiring}</TabsTrigger>
-          </TabsList>
-          <TabsContent value="stack">
-            {view === "stack" && <StackPostsView />}
-          </TabsContent>
-          <TabsContent value="hiring">
-            {view === "hiring" && <HiringView />}
-          </TabsContent>
-        </Tabs>
+        <FindJobsSections />
       </div>
     </AppShell>
   )
 }
 
-/**
- * The Hiring view (EPIC-0007 design-spec r2 H1 step 6): Hiring search links
- * (Phase 1), Check this job (Phase 2), then Hiring Alert feeds and Hiring
- * posts (Phase 3). Check this job shows C-HP-CHECK-HELP only while the links
- * section renders its C-HP-HINT note. Each section has its own query,
- * skeleton and load error, so a slow posts query never hides the paste field.
- * EPIC-0009: the lead line C-EH-HIRING-LINE and its (i) come first, outside
- * every section, so they show in each links state.
- */
-function HiringView() {
+function FindJobsSections() {
   const links = useHiringSearchLinks()
-  const feeds = useQuery(hiringAlertFeedsQueryOptions())
-  useScrollToHash(feeds.data !== undefined)
+  const hiringFeeds = useQuery(hiringAlertFeedsQueryOptions())
+  const stackFeeds = useQuery(alertFeedsQueryOptions())
+  const criteria = useQuery(jobCriteriaQueryOptions())
+  const groups = useMemo(
+    () => criteria.data && buildStackSearchGroups(criteria.data.frameworks, criteria.data.technologies),
+    [criteria.data]
+  )
+  const { hash } = useLocation()
+  const opensAlerts = ALERT_HASHES.includes(decodeURIComponent(hash.slice(1)))
+  const [alertsOpen, setAlertsOpen] = useState(opensAlerts)
+  // A link to something inside Set up alerts opens it, also when the page is already showing.
+  useEffect(() => {
+    if (opensAlerts) setAlertsOpen(true)
+  }, [opensAlerts])
+  useScrollToHash(hiringFeeds.data !== undefined && stackFeeds.data !== undefined && (!opensAlerts || alertsOpen))
   return (
+    <OpenAlertsContext value={() => setAlertsOpen(true)}>
     <SectionStack>
       <HiringHelp />
       <HiringSearchLinksSection
         state={links.state}
         onFamilyChange={links.changeFamily}
         onHintLink={() => focusSection(CHECK_THIS_JOB_SECTION_ID)}
-        onFeedsLink={() => focusSection(HIRING_ALERT_FEEDS_SECTION_ID)}
+        onFeedsLink={() => {
+          setAlertsOpen(true)
+          requestAnimationFrame(() => focusSection(HIRING_ALERT_FEEDS_SECTION_ID))
+        }}
         loadingBody={<SearchLinksBodySkeleton />}
         errorBody={<LoadErrorAlert onRetry={links.retry} />}
       />
-      <CheckThisJobSection hintShown={links.state.kind === "ready"} />
-      <HiringAlertFeedsSection
-        data={feeds.data}
+      <SearchLinksSection
+        groups={groups}
         content={
-          feeds.isError ? (
-            <LoadErrorAlert onRetry={() => void feeds.refetch()} />
-          ) : (
-            <AlertFeedsBodySkeleton />
-          )
+          criteria.isError ? <LoadErrorAlert onRetry={() => void criteria.refetch()} /> : <SearchLinksBodySkeleton />
         }
       />
-      <HiringPostsSection feeds={feeds.data} />
+      <CheckThisJobSection hintShown={links.state.kind === "ready"} />
+      <HiringPostsSection feeds={hiringFeeds.data} />
+      <StackPostsSection feeds={stackFeeds.data} />
+      <SetUpAlerts open={alertsOpen} onOpenChange={setAlertsOpen} hiringFeeds={hiringFeeds} stackFeeds={stackFeeds} />
     </SectionStack>
+    </OpenAlertsContext>
+  )
+}
+
+/**
+ * Set up alerts (`#set-up-alerts`): collapsed by default. Inside: the Alert feeds and Hiring Alert
+ * feeds with their permitted-use step, then, for the Operator only, "Job boards".
+ */
+function SetUpAlerts({
+  open,
+  onOpenChange,
+  hiringFeeds,
+  stackFeeds,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  hiringFeeds: ReturnType<typeof useQuery<AlertFeeds>>
+  stackFeeds: ReturnType<typeof useQuery<AlertFeeds>>
+}) {
+  const { isOperator } = useViewer()
+  const panelId = useId()
+  const headingId = useId()
+  return (
+    <section id={FIND_JOBS_IDS.setUpAlerts} aria-labelledby={headingId} className="scroll-mt-20 border-t border-border pt-7">
+      <Collapsible open={open} onOpenChange={onOpenChange}>
+        <CollapsibleTrigger
+          aria-controls={panelId}
+          className="group flex w-full cursor-pointer items-start justify-between gap-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+        >
+          <span className="flex min-w-0 flex-col gap-1">
+            <h2 id={headingId} tabIndex={-1} className="text-[0.9375rem] leading-snug font-semibold tracking-[-0.01em] outline-none">
+              {findJobsCopy.alerts.heading}
+            </h2>
+            <span className="max-w-[60ch] text-[0.8125rem] leading-relaxed font-normal text-muted-foreground">{findJobsCopy.alerts.description}</span>
+          </span>
+          <ChevronDown aria-hidden="true" className="mt-1 size-4 shrink-0 transition-transform duration-200 group-data-[panel-open]:rotate-180 motion-reduce:transition-none" />
+        </CollapsibleTrigger>
+        <CollapsibleContent id={panelId} className="pt-5">
+          <SectionStack>
+            <AlertFeedsSection
+              data={stackFeeds.data}
+              content={stackFeeds.isError ? <LoadErrorAlert onRetry={() => void stackFeeds.refetch()} /> : <AlertFeedsBodySkeleton />}
+            />
+            <HiringAlertFeedsSection
+              data={hiringFeeds.data}
+              content={hiringFeeds.isError ? <LoadErrorAlert onRetry={() => void hiringFeeds.refetch()} /> : <AlertFeedsBodySkeleton />}
+            />
+            {isOperator && <JobBoards />}
+          </SectionStack>
+        </CollapsibleContent>
+      </Collapsible>
+    </section>
+  )
+}
+
+/** The former Job Sources content, Operator only: the employer list and the remote boards, under one plain line. */
+function JobBoards() {
+  const sources = useQuery(jobSourcesQueryOptions())
+  const headingId = useId()
+  return (
+    <section id={FIND_JOBS_IDS.jobSources} aria-labelledby={headingId} className="scroll-mt-20 border-t border-border pt-7">
+      <div className="mb-4 flex flex-col gap-1">
+        <h3 id={headingId} tabIndex={-1} className="text-[0.9375rem] leading-snug font-semibold tracking-[-0.01em] outline-none">
+          {findJobsCopy.boards.heading}
+        </h3>
+        <p className="text-[0.8125rem] text-muted-foreground">{findJobsCopy.boards.description}</p>
+      </div>
+      {sources.isError ? (
+        <LoadErrorAlert onRetry={() => void sources.refetch()} />
+      ) : sources.data ? (
+        <div className="flex flex-col gap-7">
+          <EmployerListCard list={sources.data.employerList} />
+          <RemoteBoardsTable boards={sources.data.remoteBoards} />
+        </div>
+      ) : (
+        <SearchLinksBodySkeleton />
+      )}
+    </section>
   )
 }
 
@@ -200,7 +261,7 @@ function HiringPostsEmptyState({ feeds }: { feeds: AlertFeeds }) {
         title={h.postsEmptyUnverifiedTitle}
         description={h.postsEmptyUnverifiedBody}
         action={
-          <SectionLink target={HIRING_ALERT_FEEDS_SECTION_ID}>
+          <SectionLink target={HIRING_ALERT_FEEDS_SECTION_ID} inAlerts>
             {h.postsEmptyUnverifiedAction}
           </SectionLink>
         }
@@ -215,8 +276,8 @@ function HiringPostsEmptyState({ feeds }: { feeds: AlertFeeds }) {
         title={h.postsEmptyNoFeedsTitle}
         description={h.postsEmptyNoFeedsBody}
         action={
-          <SectionLink target={HIRING_SEARCH_LINKS_SECTION_ID}>
-            {h.postsEmptyNoFeedsAction}
+          <SectionLink target={FIND_JOBS_IDS.setUpAlerts} inAlerts>
+            {findJobsCopy.alerts.heading}
           </SectionLink>
         }
       />
@@ -233,13 +294,21 @@ function HiringPostsEmptyState({ feeds }: { feeds: AlertFeeds }) {
 }
 
 /** An in-page link that scrolls to a section and focuses its heading, without touching the URL (`?view=hiring` stays). */
-function SectionLink({ target, children }: { target: string; children: ReactNode }) {
+/** Opens Set up alerts, for links whose target is inside it. */
+const OpenAlertsContext = createContext<() => void>(() => undefined)
+
+function SectionLink({ target, children, inAlerts = false }: { target: string; children: ReactNode; inAlerts?: boolean }) {
+  const openAlerts = useContext(OpenAlertsContext)
+  const before = inAlerts ? openAlerts : undefined
   return (
     <a
       href={`#${target}`}
       onClick={(event) => {
         event.preventDefault()
-        focusSection(target)
+        before?.()
+        // A closed Set up alerts mounts its content on the next frame.
+        if (before) requestAnimationFrame(() => focusSection(target))
+        else focusSection(target)
       }}
       className="text-sm font-medium underline underline-offset-4"
     >
@@ -378,71 +447,32 @@ function focusSection(sectionId: string) {
 }
 
 /**
- * The Stack posts view (EPIC-0005 design-spec r1): Search links, Alert feeds and
- * Posts, each with its own query, skeleton and load error, so a slow posts
- * query never hides the links. The posts page lives in `?page=`.
+ * Posts from your field (`#practitioner-posts`, the former Stack posts): its own page in `?spage=` so it
+ * never fights the Hiring posts' `?page=`.
  */
-function StackPostsView() {
+function StackPostsSection({ feeds }: { feeds: AlertFeeds | undefined }) {
   const [params, setParams] = useSearchParams()
-  const rawPage = params.get("page")
+  const rawPage = params.get(STACK_PAGE_PARAM)
   const page = readPageParam(rawPage)
-
-  const criteria = useQuery(jobCriteriaQueryOptions())
-  const feeds = useQuery(alertFeedsQueryOptions())
   const posts = useQuery(stackPostsQueryOptions(page))
-  useScrollToHash(feeds.data !== undefined)
-
-  const groups = useMemo(
-    () =>
-      criteria.data &&
-      buildStackSearchGroups(
-        criteria.data.frameworks,
-        criteria.data.technologies
-      ),
-    [criteria.data]
-  )
-
-  useCorrectedPage(rawPage, page, posts.isPlaceholderData ? undefined : posts.data?.totalPages, setParams)
-
+  useCorrectedPage(rawPage, page, posts.isPlaceholderData ? undefined : posts.data?.totalPages, setParams, STACK_PAGE_PARAM)
   return (
-    <SectionStack>
-      <SearchLinksSection
-        groups={groups}
-        content={
-          criteria.isError ? (
-            <LoadErrorAlert onRetry={() => void criteria.refetch()} />
-          ) : (
-            <SearchLinksBodySkeleton />
-          )
-        }
-      />
-      <AlertFeedsSection
-        data={feeds.data}
-        content={
-          feeds.isError ? (
-            <LoadErrorAlert onRetry={() => void feeds.refetch()} />
-          ) : (
-            <AlertFeedsBodySkeleton />
-          )
-        }
-      />
-      <PostsSection
-        id="posts"
-        title={c.postsTitle}
-        description={c.postsDesc}
-        page={page}
-        posts={posts.data}
-        isError={posts.isError}
-        isChangingPage={posts.isPlaceholderData}
-        onRetry={() => void posts.refetch()}
-        list={(items) => <StackPostList posts={items} />}
-        pagination={(current, totalPages) => (
-          <StackPostPagination page={current} totalPages={totalPages} />
-        )}
-        empty={feeds.data && <PostsEmptyState feeds={feeds.data} />}
-        note={feeds.data && feeds.data.verification === null && <PostsUnverifiedNote />}
-      />
-    </SectionStack>
+    <PostsSection
+      id={FIND_JOBS_IDS.practitionerPosts}
+      title={findJobsCopy.stack.heading}
+      description={findJobsCopy.stack.helper}
+      page={page}
+      posts={posts.data}
+      isError={posts.isError}
+      isChangingPage={posts.isPlaceholderData}
+      onRetry={() => void posts.refetch()}
+      list={(items) => <StackPostList posts={items} />}
+      pagination={(current, totalPages) => (
+        <StackPostPagination page={current} totalPages={totalPages} pageHref={(n) => `?${withPage(params, n, STACK_PAGE_PARAM).toString()}`} />
+      )}
+      empty={feeds && <PostsEmptyState feeds={feeds} />}
+      note={feeds && feeds.verification === null && <PostsUnverifiedNote />}
+    />
   )
 }
 
@@ -451,24 +481,28 @@ function useCorrectedPage(
   rawPage: string | null,
   page: number,
   totalPages: number | undefined,
-  setParams: ReturnType<typeof useSearchParams>[1]
+  setParams: ReturnType<typeof useSearchParams>[1],
+  key = "page"
 ) {
   useEffect(() => {
     if (rawPage !== null && String(page) !== rawPage) {
-      setParams((current) => withPage(current, null), { replace: true })
+      setParams((current) => withPage(current, null, key), { replace: true })
     } else if (totalPages !== undefined && totalPages > 0 && page > totalPages) {
-      setParams((current) => withPage(current, totalPages), { replace: true })
+      setParams((current) => withPage(current, totalPages, key), { replace: true })
     }
-  }, [page, rawPage, totalPages, setParams])
+  }, [page, rawPage, totalPages, setParams, key])
 }
+
+const STACK_PAGE_PARAM = "spage"
 
 function withPage(
   current: URLSearchParams,
-  page: number | null
+  page: number | null,
+  key = "page"
 ): URLSearchParams {
   const next = new URLSearchParams(current)
-  if (page === null || page === 1) next.delete("page")
-  else next.set("page", String(page))
+  if (page === null || page === 1) next.delete(key)
+  else next.set(key, String(page))
   return next
 }
 
@@ -558,7 +592,7 @@ function PostsUnverifiedNote() {
         <ShieldQuestionMark aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         {c.postsUnverifiedNote}
       </p>
-      <SectionLink target={ALERT_FEEDS_SECTION_ID}>{c.postsEmptyUnverifiedAction}</SectionLink>
+      <SectionLink target={ALERT_FEEDS_SECTION_ID} inAlerts>{c.postsEmptyUnverifiedAction}</SectionLink>
     </SectionNote>
   )
 }

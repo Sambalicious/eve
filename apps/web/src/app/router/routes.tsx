@@ -3,6 +3,7 @@ import { SIGN_IN_PAGE_PATH } from "@eve/contracts"
 import type { RouteObject } from "react-router-dom"
 
 import { RequireSession } from "./require-session"
+import { SourcesRedirect, StackPostsRedirect } from "./legacy-redirects"
 
 /** Code-split page modules, one per route. */
 const pages = {
@@ -14,12 +15,11 @@ const pages = {
   answers: async () => (await import("@/pages/answers")).AnswersPage,
   postings: async () => (await import("@/pages/postings")).PostingsPage,
   postingDetail: async () => (await import("@/pages/posting-detail")).PostingDetailPage,
-  jobSources: async () => (await import("@/pages/job-sources")).JobSourcesPage,
   existingApplications: async () => (await import("@/pages/existing-applications")).ExistingApplicationsPage,
   applications: async () => (await import("@/pages/applications")).ApplicationsPage,
   applicationDetail: async () => (await import("@/pages/application-detail")).ApplicationDetailPage,
   documents: async () => (await import("@/pages/documents")).DocumentsPage,
-  stackPosts: async () => (await import("@/pages/stack-posts")).StackPostsPage,
+  findJobs: async () => (await import("@/pages/find-jobs")).FindJobsPage,
   activation: async () => (await import("@/pages/activation")).ActivationPage,
   sampleReview: async () => (await import("@/pages/sample-review")).SampleReviewPage,
   blocked: async () => (await import("@/pages/blocked")).BlockedPage,
@@ -64,12 +64,13 @@ export const routes: RouteObject[] = [
       { path: "/answers", lazy: page(pages.answers) },
       { path: "/postings", lazy: page(pages.postings) },
       { path: "/postings/:postingId", lazy: page(pages.postingDetail) },
-      { path: "/sources", lazy: page(pages.jobSources) },
+      { path: "/find-jobs", lazy: page(pages.findJobs) },
+      { path: "/sources", element: <SourcesRedirect /> },
       { path: "/existing-applications", lazy: page(pages.existingApplications) },
       { path: "/applications", lazy: page(pages.applications) },
       { path: "/applications/:applicationId", lazy: page(pages.applicationDetail) },
       { path: "/documents", lazy: page(pages.documents) },
-      { path: "/stack-posts", lazy: page(pages.stackPosts) },
+      { path: "/stack-posts", element: <StackPostsRedirect /> },
       { path: "/activation", lazy: page(pages.activation) },
       { path: "/activation/:applicationId", lazy: page(pages.sampleReview) },
       { path: "/blocked", lazy: page(pages.blocked) },
