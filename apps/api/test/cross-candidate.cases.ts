@@ -77,7 +77,7 @@ const B_PREFERENCES = {
   dailyCap: 3,
   emphasisThemes: [],
 }
-const SUBMISSION_ACTIONS = ["sample", "sample/approve", "sample/reject", "queue", "mark-confirmed", "mark-not-submitted", "manual-complete", "same-company/approve", "same-company/decline"] as const
+const SUBMISSION_ACTIONS = ["sample", "sample/approve", "sample/reject", "queue", "mark-confirmed", "mark-not-submitted", "same-company/approve", "same-company/decline"] as const
 const REASON_ACTIONS = new Set<string>(["sample/reject", "same-company/decline"])
 
 export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
@@ -143,6 +143,9 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
 
   // ── EPIC-0002 B1: the session Candidate's Job Preferences (contract v1.25.0, D40) ──
   // No route takes a Candidate ID. B's first save (baseVersion null) creates B's version 1; A's record and history stay byte-equal.
+  // v1.28.0 (EPIC-0011 C2)
+  { method: "PUT", path: "/v1/me/advanced", kind: "own-scope", proof: "writes the caller's own candidate_view_setting row only; A's row is unchanged", send: { enabled: true } },
+  { method: "POST", path: "/v1/me/notes/:note/dismiss", kind: "own-scope", proof: "writes the caller's own row only; A's row is unchanged" },
   { method: "GET", path: "/v1/me/preferences", kind: "own-scope", proof: "B's record or STEP3_DEFAULTS; none of A's values" },
   { method: "PUT", path: "/v1/me/preferences", kind: "own-scope", proof: "B's save writes B's rows only; A's record and versions are byte-equal", send: { baseVersion: null, values: B_PREFERENCES } },
   { method: "GET", path: "/v1/me/preferences/versions", kind: "own-scope", proof: "B's own versions only, newest first" },
@@ -183,6 +186,8 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
       proof: "409 for B before E; A's Application is unchanged",
     })
   ),
+  // v1.28.0 (EPIC-0011 C3, BRD:124): the route lost its guard; ownership answers first, so A's ID is 404 for every caller.
+  { method: "POST", path: "/v1/applications/:id/manual-complete", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; A's Application is unchanged" },
   // v1.24.0 (AA-5, Gherkin apply-anyway.feature:1202): not guarded, so ownership answers first.
   { method: "POST", path: "/v1/applications/:id/remove-from-queue", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; A's Application stays queued" },
   { method: "GET", path: "/v1/existing-applications", kind: "own-scope", proof: "B's existing applications; none of A's" },

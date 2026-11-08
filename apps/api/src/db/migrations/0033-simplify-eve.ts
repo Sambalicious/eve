@@ -42,6 +42,16 @@ async function outcomeTypeConstraint(db: Kysely<unknown>): Promise<string> {
   return found.rows[0]!.name
 }
 
+/** Lifts FORCE RLS on `table` for the owner while `work` runs, then restores it. Same transaction, so nothing else sees the gap. */
+async function withoutForcedRls<T>(db: Kysely<unknown>, table: string, work: () => Promise<T>): Promise<T> {
+  await sql`alter table ${sql.table(table)} no force row level security`.execute(db)
+  try {
+    return await work()
+  } finally {
+    await sql`alter table ${sql.table(table)} force row level security`.execute(db)
+  }
+}
+
 export async function up(db: Kysely<unknown>): Promise<void> {
   await sql`create table candidate_view_setting (
     candidate_id uuid primary key references candidate(id) on delete cascade,
@@ -58,26 +68,16 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     await sql`create policy ${sql.id(`${table}_candidate`)} on ${t} for all using (${admitted}) with check (${admitted})`.execute(db)
   }
 
-  // FORCE RLS binds this owner role too: bind each Candidate (as 0024 does), insert its row, then clear the setting.
-  const seeded = await sql<{ id: string; role: string }>`select id::text as id, role from candidate where role = 'operator' or state = 'active'`.execute(db)
-  for (const candidate of seeded.rows) {
-    const operator = candidate.role === "operator"
-    await sql`select set_config('eve.candidate_id', ${candidate.id}, true), public.bind_candidate(${candidate.id}::uuid)`.execute(db)
+  // A migration is one transaction and `bind_candidate` binds it to one Candidate only, so the set-based seed and
+  // the invariant count lift FORCE RLS on the table they read or write, inside this transaction, and restore it.
+  await withoutForcedRls(db, "candidate_view_setting", async () => {
     await sql`insert into candidate_view_setting (candidate_id, advanced_enabled, simpler_note_due, updated_at)
-      values (${candidate.id}::uuid, ${operator}, ${!operator}, now())
+      select id, role = 'operator', role <> 'operator', now() from candidate where role = 'operator' or state = 'active'
       on conflict (candidate_id) do nothing`.execute(db)
-  }
-  await sql`select set_config('eve.candidate_id', '', true)`.execute(db)
-
-  // Invariant check, log only. Counted without a binding it sees nothing under FORCE RLS, so bind each Candidate that could have it.
-  let strays = 0
-  const withAutomatic = await sql<{ id: string }>`select id::text as id from candidate where role <> 'operator'`.execute(db)
-  for (const candidate of withAutomatic.rows) {
-    await sql`select set_config('eve.candidate_id', ${candidate.id}, true), public.bind_candidate(${candidate.id}::uuid)`.execute(db)
-    const on = await sql<{ n: number }>`select count(*)::int as n from activation_state where candidate_id = ${candidate.id}::uuid and automatic_enabled`.execute(db)
-    strays += on.rows[0]?.n ?? 0
-  }
-  await sql`select set_config('eve.candidate_id', '', true)`.execute(db)
+  })
+  const strays = await withoutForcedRls(db, "activation_state", async () =>
+    (await sql<{ n: number }>`select count(*)::int as n from activation_state a join candidate c on c.id = a.candidate_id where a.automatic_enabled and c.role <> 'operator'`.execute(db)).rows[0]?.n ?? 0
+  )
   await sql`do $$ begin raise notice '0033-simplify-eve: % non-Operator Candidate(s) have automatic submission on (expected 0)', ${sql.raw(String(strays))}; end $$`.execute(db)
 
   const name = await outcomeTypeConstraint(db)
@@ -89,13 +89,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 
 export async function down(db: Kysely<unknown>): Promise<void> {
   await sql`delete from migration_marker where name = ${SIMPLIFY_EVE_MARKER}`.execute(db)
-  // FORCE RLS: an unbound owner sees no outcome rows, so count per bound Candidate.
-  let offers = 0
-  for (const candidate of (await sql<{ id: string }>`select id::text as id from candidate`.execute(db)).rows) {
-    await sql`select set_config('eve.candidate_id', ${candidate.id}, true), public.bind_candidate(${candidate.id}::uuid)`.execute(db)
-    offers += (await sql<{ n: number }>`select count(*)::int as n from outcome where type = 'offer'`.execute(db)).rows[0]?.n ?? 0
-  }
-  await sql`select set_config('eve.candidate_id', '', true)`.execute(db)
+  const offers = await withoutForcedRls(db, "outcome", async () => (await sql<{ n: number }>`select count(*)::int as n from outcome where type = 'offer'`.execute(db)).rows[0]?.n ?? 0)
   if (offers > 0) throw new Error("Cannot roll back 0033-simplify-eve: outcome rows with type 'offer' exist")
   const name = await outcomeTypeConstraint(db)
   await sql`alter table outcome drop constraint ${sql.id(name)}`.execute(db)

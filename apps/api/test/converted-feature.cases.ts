@@ -8,7 +8,7 @@ import type { ConvertedFeature } from "@eve/contracts"
  */
 export type GuardedRoute = Readonly<{ method: "GET" | "PUT" | "POST"; path: string; feature: ConvertedFeature }>
 
-const APPLICATION_SUBMISSION_ACTIONS = ["sample", "sample/approve", "sample/reject", "queue", "mark-confirmed", "mark-not-submitted", "manual-complete", "same-company/approve", "same-company/decline"] as const
+const APPLICATION_SUBMISSION_ACTIONS = ["sample", "sample/approve", "sample/reject", "queue", "mark-confirmed", "mark-not-submitted", "same-company/approve", "same-company/decline"] as const
 
 export const GUARDED_ROUTES: readonly GuardedRoute[] = [
   { method: "GET", path: "/v1/submission/status", feature: "submission" },
