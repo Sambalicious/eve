@@ -4,12 +4,12 @@ Counts cover work routed after the worker tier existed. Earlier EPIC-0011 work r
 
 | metric | value |
 |---|---|
-| worker_tasks | 5 (4 through the digest reviewed; status-word audit pending) |
+| worker_tasks | 5 (all reviewed) |
 | rewrites | 0 |
 | self_fixes | 2 (ADR 0014: three small embellishments; ADR 0015: placement order and schema name aligned to contract) |
 | advisor_calls | 1 (QA gate, Opus: mandatory gate) |
-| advisor_share | 1 / (4 + 2 + 1) = 0.14 |
-| rewrite_rate | 0 / 4 = 0.00 |
+| advisor_share | 1 / (5 + 2 + 1) = 0.13 |
+| rewrite_rate | 0 / 5 = 0.00 |
 
 ## Log
 1. Worker task: read-only audit for leftover old copy in apps/web/src (opencode-go/deepseek-v4.1-flash). Reviewed by the lead: hit counts re-checked by grep (Stack posts 39, Hiring Alert feeds 26, Record permitted use 2, Manual Applications 2, Prepared for you 4: all match), and the "AddJobLink is rendered" classification checked (used on the Postings page). One sloppy row (#84, a pointer to other rows, not a hit). Accepted, no rewrite. Two earlier one-line connectivity tests are not counted.
@@ -17,3 +17,4 @@ Counts cover work routed after the worker tier existed. Earlier EPIC-0011 work r
 3. ADR 0015 draft: followed architecture.md faithfully, but architecture.md is stale against contract v1.28.0 (it said applicationSummarySchema gains the fields and put Outcome before the safety override). Lead aligned the draft to the contract. This is a source defect, not a Flash defect; counted as a self-fix, no rewrite.
 4. Worktree inventory: spot-checked 5 rows (merged state, dirty count, commits ahead of origin/main) against git: all match. It correctly flagged epic-0011-qagate (the QA gate branch). Accepted, no rewrite.
 5. Digest draft: spot-checked heading line numbers (architecture.md) and the ls of listed paths: correct. Accepted. It reflects the pre-repair state (F1 to F3 open); it needs one pass after repair wave 1 before it is committed.
+6. Status-word audit: re-read three key lines in the code (job-posting/model/copy.ts:162 and :134, edit-job-preferences/model/copy.ts:80): all three exist as Flash quoted them. Accepted, no rewrite. Useful result: it found stale tab names no longer in the product.
