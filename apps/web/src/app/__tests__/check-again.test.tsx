@@ -26,7 +26,7 @@ const panelButton = () => screen.findByRole("button", { name: "Check again" })
 
 describe("Check again panel (AC-7.3)", () => {
   it("shows one combined count of visible failed and not-checked postings, above the tabs", async () => {
-    openDiscovery("/postings?tab=ranked", {
+    openDiscovery("/postings?tab=good", {
       postings: [
         failed("not_configured"),
         failed("provider_error"),
@@ -43,13 +43,13 @@ describe("Check again panel (AC-7.3)", () => {
     // Page level: before the tab list in document order, outside the tab section.
     const tablist = screen.getByRole("tablist")
     expect(button.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByRole("region", { name: "Ranked" })).not.toContainElement(button)
+    expect(screen.getByRole("region", { name: "Good matches" })).not.toContainElement(button)
     // A standing fact, not a live region.
     const panel = button.closest("[data-slot=alert]")!
     expect(panel).not.toHaveAttribute("role")
   })
 
-  it.each(["/postings?tab=ranked", "/postings?tab=all&families=mobile", "/postings?tab=all&keyword=zzz"])(
+  it.each(["/postings?tab=good", "/postings?tab=all&families=mobile", "/postings?tab=all&keyword=zzz"])(
     "the count ignores the tab and filter at %s",
     async (path) => {
       openDiscovery(path, { postings: [failed(), failed(), notChecked({ roleFamily: "backend" })] })
@@ -115,7 +115,7 @@ describe("Check again confirmation (AC-7.3, AC-7.5)", () => {
   })
 
   it("a non-Operator's confirm shows the waiting toast, not the queued one, and the invitee notice", async () => {
-    const { user } = openDiscovery("/postings?tab=ranked", {
+    const { user } = openDiscovery("/postings?tab=good", {
       postings: [failed(), failed(), notChecked(), rankedPosting()],
       checkAgainMovesTo: "waiting_to_be_checked",
       waitingReason: "checks_not_enabled",
@@ -221,7 +221,7 @@ describe("Check again confirmation (AC-7.3, AC-7.5)", () => {
   })
 
   it("DP-2 after a successful queue, focus goes to the active tab even while the panel is still on screen", async () => {
-    const { user } = openDiscovery("/postings?tab=skipped", { postings: [failed(), failed()] })
+    const { user } = openDiscovery("/postings?tab=not_a_match", { postings: [failed(), failed()] })
     await user.click(await panelButton())
     const dialog = await findDialog("Check 2 postings again?")
     // Hold the list refetch so the panel is still mounted when the dialog closes.
@@ -232,10 +232,10 @@ describe("Check again confirmation (AC-7.3, AC-7.5)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Check 2 postings" }))
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Skipped by rules" })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Not a match" })).toHaveFocus())
     release()
     await waitFor(() => expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument())
-    expect(screen.getByRole("tab", { name: "Skipped by rules" })).toHaveFocus()
+    expect(screen.getByRole("tab", { name: "Not a match" })).toHaveFocus()
   })
 
   it("DP-2 nothing new keeps the panel, and focus returns to Check again", async () => {

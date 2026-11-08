@@ -70,7 +70,7 @@ export function openHiring(
   )
   const user = userEvent.setup({ delay: null })
   return {
-    ...renderApp(options.path ?? "/stack-posts?view=hiring"),
+    ...renderApp(options.path ?? "/find-jobs?view=hiring"),
     career,
     discovery,
     hints,
@@ -89,3 +89,8 @@ export const checkLink = () =>
 /** Paste requests the Job Postings fake recorded. */
 export const pastes = (discovery: ReturnType<typeof createDiscoveryApi>) =>
   discovery.requests.filter((r) => r.path === "/v1/job-postings/links")
+
+
+/** `openHiring` with Set up alerts open: for tests of the Hiring Alert feeds, which now sit inside that section. */
+export const openHiringFeeds = (options: Parameters<typeof openHiring>[0] = {}) =>
+  openHiring({ path: "/find-jobs?view=hiring#set-up-alerts", ...options })

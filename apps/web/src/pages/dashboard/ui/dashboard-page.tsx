@@ -149,7 +149,7 @@ function DiscoveryLine({ isOn }: { isOn: boolean }) {
         <span>
           {jobSourceCopy.discoveryOff}{" "}
           <Link
-            to="/sources#employer-list"
+            to="/find-jobs#employer-list"
             className="text-foreground underline underline-offset-4"
           >
             {jobSourceCopy.reviewTheList}

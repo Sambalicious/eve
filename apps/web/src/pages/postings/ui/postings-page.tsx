@@ -145,13 +145,14 @@ export function PostingsPage() {
                     withLink={content !== "allHidden"}
                     className="text-[0.8125rem] leading-[1.45] text-muted-foreground tabular-nums"
                   />
-                  {content === "filterEmpty" ? (
+                  {/* Not a match: when the excluded-family section below holds rows, this list's own empty state would contradict it. */}
+                  {excludedShown ? null : content === "filterEmpty" ? (
                     <FilterEmpty onClear={view.clearFilters} />
                   ) : content === "allHidden" ? (
                     <AllHiddenEmpty undated={page.hiddenCounts.undated > 0} />
                   ) : content === "criteriaEmpty" ? (
                     <CriteriaEmptyState />
-                  ) : content === "skippedEmpty" && excludedShown ? null : content === "skippedEmpty" ? (
+                  ) : content === "skippedEmpty" ? (
                     <QuietEmpty icon={<ListChecks />} title={jobPostingCopy.emptySkipped.title} description={jobPostingCopy.emptySkipped.text} />
                   ) : content === "excludedEmpty" ? (
                     <ExcludedFamiliesEmpty anyExcluded={anyExcluded} />

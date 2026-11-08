@@ -75,7 +75,7 @@ describe("Filter controls (8W.1, 8R.7)", () => {
     ["iOS Engineer", "mobile", "Mobile"],
     ["Site Reliability Engineer", "devops_platform", "DevOps and SRE"],
   ] as const)("WEB-03 the list shows %s with the family label %s", async (title, family, label) => {
-    openDiscovery("/postings?tab=ranked", { postings: [rankedPosting({ title, roleFamily: family })] })
+    openDiscovery("/postings?tab=good", { postings: [rankedPosting({ title, roleFamily: family })] })
 
     const row = within(await table()).getAllByRole("row")[1]
     expect(row).toHaveTextContent(title)
@@ -83,7 +83,7 @@ describe("Filter controls (8W.1, 8R.7)", () => {
   })
 
   it("WEB-04 checking Backend and Mobile narrows the list, keeps the panel open, writes the URL and shows the count badge", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked", {
+    const { user, currentPath } = openDiscovery("/postings?tab=good", {
       postings: [
         rankedPosting({ title: "Senior Backend Engineer", roleFamily: "backend", rank: 1 }),
         rankedPosting({ title: "Flutter Developer", roleFamily: "mobile", rank: 2 }),
@@ -99,7 +99,7 @@ describe("Filter controls (8W.1, 8R.7)", () => {
     expect(within(panel).getByRole("checkbox", { name: "Backend" })).toHaveAttribute("aria-checked", "true")
 
     await waitFor(async () => expect(await rowTitles()).toEqual(["Senior Backend Engineer", "Flutter Developer"]))
-    expect(currentPath()).toBe("/postings?tab=ranked&families=backend,mobile")
+    expect(currentPath()).toBe("/postings?tab=good&families=backend,mobile")
     expect(screen.getByRole("dialog", { name: "Role family" })).toBeVisible()
     expect(screen.getByRole("button", { name: "Role family 2 selected" })).toHaveAttribute("aria-haspopup", "dialog")
     await user.keyboard("{Escape}")
@@ -109,12 +109,12 @@ describe("Filter controls (8W.1, 8R.7)", () => {
   })
 
   it("WEB-04b Show all role families unchecks every family", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked&families=backend", { postings: many(3) })
+    const { user, currentPath } = openDiscovery("/postings?tab=good&families=backend", { postings: many(3) })
     await screen.findByRole("search")
 
     const panel = await openFamilyPanel(user)
     await user.click(within(panel).getByRole("button", { name: "Show all role families" }))
-    await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked"))
+    await waitFor(() => expect(currentPath()).toBe("/postings?tab=good"))
     // Design r2 behaviour table: closes the panel and returns focus to the button.
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Role family" })).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Role family" })).toHaveFocus()
@@ -123,7 +123,7 @@ describe("Filter controls (8W.1, 8R.7)", () => {
 
 describe("Role family panel (design r2 B2, D13)", () => {
   it("WEB-46 opens by keyboard on the first checkbox; Space checks and stays open; Escape and Close return focus and keep the selection", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked", { postings: many(3) })
+    const { user, currentPath } = openDiscovery("/postings?tab=good", { postings: many(3) })
     await table()
 
     const trigger = screen.getByRole("button", { name: "Role family" })
@@ -137,7 +137,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
     await waitFor(() => expect(first).toHaveFocus())
 
     await user.keyboard(" ")
-    await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked&families=senior_frontend"))
+    await waitFor(() => expect(currentPath()).toBe("/postings?tab=good&families=senior_frontend"))
     expect(first).toHaveAttribute("aria-checked", "true")
     expect(first).toHaveFocus()
     expect(screen.getByRole("dialog", { name: "Role family" })).toBeVisible()
@@ -145,23 +145,23 @@ describe("Role family panel (design r2 B2, D13)", () => {
     await user.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Role family 1 selected" })).toHaveFocus()
-    expect(currentPath()).toBe("/postings?tab=ranked&families=senior_frontend")
+    expect(currentPath()).toBe("/postings?tab=good&families=senior_frontend")
 
     await user.keyboard("{Enter}")
     const again = await screen.findByRole("dialog", { name: "Role family" })
     await user.click(within(again).getByRole("button", { name: "Close" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Role family 1 selected" })).toHaveFocus()
-    expect(currentPath()).toBe("/postings?tab=ranked&families=senior_frontend")
+    expect(currentPath()).toBe("/postings?tab=good&families=senior_frontend")
   })
 
   it("clicking a row's label toggles its checkbox; Shift+Tab from the first checkbox reaches Close", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked", { postings: many(3) })
+    const { user, currentPath } = openDiscovery("/postings?tab=good", { postings: many(3) })
     await table()
 
     const panel = await openFamilyPanel(user)
     await user.click(within(panel).getByText("Mobile"))
-    await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked&families=mobile"))
+    await waitFor(() => expect(currentPath()).toBe("/postings?tab=good&families=mobile"))
     expect(within(panel).getByRole("checkbox", { name: "Mobile" })).toHaveAttribute("aria-checked", "true")
 
     within(panel).getByRole("checkbox", { name: "Frontend" }).focus()
@@ -170,7 +170,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
   })
 
   it("WEB-48 Shift+Tab from Close closes the panel on the first press and focuses the Role family button", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked&families=mobile", {
+    const { user, currentPath } = openDiscovery("/postings?tab=good&families=mobile", {
       postings: many(3, () => ({ roleFamily: "mobile" })),
     })
     await table()
@@ -187,11 +187,11 @@ describe("Role family panel (design r2 B2, D13)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(trigger).toHaveFocus()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
-    expect(currentPath()).toBe("/postings?tab=ranked&families=mobile")
+    expect(currentPath()).toBe("/postings?tab=good&families=mobile")
   })
 
   it("WEB-48 Tab from Close still moves into the panel", async () => {
-    const { user } = openDiscovery("/postings?tab=ranked", { postings: many(3) })
+    const { user } = openDiscovery("/postings?tab=good", { postings: many(3) })
     await table()
 
     const panel = await openFamilyPanel(user)
@@ -202,7 +202,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
   })
 
   it("an outside click closes the panel and leaves focus where the Candidate clicked", async () => {
-    const { user } = openDiscovery("/postings?tab=ranked", { postings: many(3) })
+    const { user } = openDiscovery("/postings?tab=good", { postings: many(3) })
     await table()
 
     await openFamilyPanel(user)
@@ -212,7 +212,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
   })
 
   it("the checkboxes follow the URL when Back changes it while the panel is open", async () => {
-    const { user, app } = openDiscovery("/postings?tab=ranked", { postings: many(3) })
+    const { user, app } = openDiscovery("/postings?tab=good", { postings: many(3) })
     await table()
     await user.click(screen.getByRole("tab", { name: "All" }))
     await waitFor(() => expect(app.router.state.location.search).toBe("?tab=all"))
@@ -229,7 +229,7 @@ describe("Role family panel (design r2 B2, D13)", () => {
 describe("Title search (8W.2)", () => {
   it("WEB-05 types one character every 100 ms, then requests once, 300 ms after the last keystroke", async () => {
     const { user, api, currentPath } = openDiscovery(
-      "/postings?tab=ranked",
+      "/postings?tab=good",
       { postings: [rankedPosting({ title: "Senior React Engineer", rank: 1 }), rankedPosting({ title: "Senior Backend Engineer", rank: 2 })] },
       { fakeTimers: true }
     )
@@ -245,7 +245,7 @@ describe("Title search (8W.2)", () => {
     await advance(300)
     await waitFor(() => expect(keywordRequests().map((q) => q.get("keyword"))).toEqual(["react"]))
     await waitFor(async () => expect(await rowTitles()).toEqual(["Senior React Engineer"]))
-    expect(currentPath()).toBe("/postings?tab=ranked&keyword=react")
+    expect(currentPath()).toBe("/postings?tab=good&keyword=react")
     // The exact 299 / 300 ms boundary (WEB-06) is in use-title-search.test.ts, on a clock that only moves when told.
   })
 
@@ -261,7 +261,7 @@ describe("Title search (8W.2)", () => {
   })
 
   it("WEB-08 Enter applies the keyword at once", async () => {
-    const { user, api } = openDiscovery("/postings?tab=ranked", { postings: many(3) }, { fakeTimers: true })
+    const { user, api } = openDiscovery("/postings?tab=good", { postings: many(3) }, { fakeTimers: true })
     await table()
 
     await user.type(search(), "react{Enter}")
@@ -271,25 +271,25 @@ describe("Title search (8W.2)", () => {
   })
 
   it("WEB-09 Escape empties the search, removes the keyword and keeps focus", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked&keyword=react", { postings: many(3) })
+    const { user, currentPath } = openDiscovery("/postings?tab=good&keyword=react", { postings: many(3) })
     await screen.findByRole("search")
     expect(search()).toHaveValue("react")
 
     await user.click(search())
     await user.keyboard("{Escape}")
     expect(search()).toHaveValue("")
-    await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked"))
+    await waitFor(() => expect(currentPath()).toBe("/postings?tab=good"))
     expect(search()).toHaveFocus()
   })
 
   it("WEB-09b the clear button empties the search and returns focus to it; it shows only with text", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked&keyword=react", { postings: many(3) })
+    const { user, currentPath } = openDiscovery("/postings?tab=good&keyword=react", { postings: many(3) })
     await screen.findByRole("search")
 
     await user.click(screen.getByRole("button", { name: "Clear title search" }))
     expect(search()).toHaveValue("")
     expect(search()).toHaveFocus()
-    await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked"))
+    await waitFor(() => expect(currentPath()).toBe("/postings?tab=good"))
     expect(screen.queryByRole("button", { name: "Clear title search" })).not.toBeInTheDocument()
   })
 
@@ -315,7 +315,7 @@ describe("Title search (8W.2)", () => {
 
 describe("URL state (8W.3 to 8W.6)", () => {
   it("WEB-11 a filtered link opens the same view", async () => {
-    const { user } = openDiscovery("/postings?tab=ranked&families=backend,mobile&keyword=senior", {
+    const { user } = openDiscovery("/postings?tab=good&families=backend,mobile&keyword=senior", {
       postings: [
         rankedPosting({ title: "Senior iOS Engineer", roleFamily: "mobile", rank: 1 }),
         rankedPosting({ title: "Senior Backend Engineer", roleFamily: "backend", rank: 2 }),
@@ -325,7 +325,7 @@ describe("URL state (8W.3 to 8W.6)", () => {
     })
 
     await waitFor(async () => expect(await rowTitles()).toEqual(["Senior iOS Engineer", "Senior Backend Engineer"]))
-    expect(screen.getByRole("tab", { name: "Ranked" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Good matches" })).toHaveAttribute("aria-selected", "true")
     expect(search()).toHaveValue("senior")
     const panel = await openFamilyPanel(user)
     expect(within(panel).getByRole("checkbox", { name: "Backend" })).toHaveAttribute("aria-checked", "true")
@@ -335,14 +335,14 @@ describe("URL state (8W.3 to 8W.6)", () => {
 
   it("WEB-12/13 Load more never puts a page or cursor in the URL; a fresh visit starts from page 1", async () => {
     const postings = many(60, () => ({ roleFamily: "backend" }))
-    const first = openDiscovery("/postings?tab=ranked&families=backend", { postings })
+    const first = openDiscovery("/postings?tab=good&families=backend", { postings })
     await table()
     await first.user.click(loadMore())
     await waitFor(async () => expect(await rowTitles()).toHaveLength(50))
-    expect(first.currentPath()).toBe("/postings?tab=ranked&families=backend")
+    expect(first.currentPath()).toBe("/postings?tab=good&families=backend")
     first.unmount()
 
-    const refreshed = openDiscovery("/postings?tab=ranked&families=backend", { postings })
+    const refreshed = openDiscovery("/postings?tab=good&families=backend", { postings })
     await waitFor(async () => expect(await rowTitles()).toHaveLength(25))
     expect(refreshed.api.listRequests.every((q) => !q.has("cursor"))).toBe(true)
   })
@@ -351,7 +351,7 @@ describe("URL state (8W.3 to 8W.6)", () => {
     const { user, currentPath } = openDiscovery("/postings", { postings: many(3) })
     await table()
 
-    expect(screen.getByRole("tab", { name: "Ranked" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Good matches" })).toHaveAttribute("aria-selected", "true")
     expect(search()).toHaveValue("")
     expect(currentPath()).toBe("/postings")
     const panel = await openFamilyPanel(user)
@@ -359,7 +359,7 @@ describe("URL state (8W.3 to 8W.6)", () => {
   })
 
   it("WEB-15 the filter is sent only as the list request, never saved in storage", async () => {
-    const { user, api } = openDiscovery("/postings?tab=ranked", { postings: many(3) })
+    const { user, api } = openDiscovery("/postings?tab=good", { postings: many(3) })
     await table()
 
     const panel = await openFamilyPanel(user)
@@ -373,22 +373,22 @@ describe("URL state (8W.3 to 8W.6)", () => {
   })
 
   it.each([
-    ["/postings?tab=ranked&families=robotics", "/postings?tab=ranked", ""],
-    ["/postings?tab=ranked&families=backend,frontend", "/postings?tab=ranked&families=backend", "backend"],
-    ["/postings?tab=ranked&families=Backend", "/postings?tab=ranked", ""],
-    ["/postings?tab=ranked&families=backend,", "/postings?tab=ranked&families=backend", "backend"],
-    [`/postings?tab=ranked&keyword=${"a".repeat(101)}`, "/postings?tab=ranked", ""],
-    [`/postings?tab=ranked&families=mobile&keyword=${"a".repeat(101)}`, "/postings?tab=ranked&families=mobile", "mobile"],
-    ["/postings?tab=ranked&keyword=%20%20", "/postings?tab=ranked", ""],
+    ["/postings?tab=good&families=robotics", "/postings?tab=good", ""],
+    ["/postings?tab=good&families=backend,frontend", "/postings?tab=good&families=backend", "backend"],
+    ["/postings?tab=good&families=Backend", "/postings?tab=good", ""],
+    ["/postings?tab=good&families=backend,", "/postings?tab=good&families=backend", "backend"],
+    [`/postings?tab=good&keyword=${"a".repeat(101)}`, "/postings?tab=good", ""],
+    [`/postings?tab=good&families=mobile&keyword=${"a".repeat(101)}`, "/postings?tab=good&families=mobile", "mobile"],
+    ["/postings?tab=good&keyword=%20%20", "/postings?tab=good", ""],
     // v1.12.1: a control character would get a 400; the keyword is dropped instead (no load error).
     ["/postings?keyword=%00", "/postings", ""],
-    ["/postings?tab=ranked&families=backend&keyword=go%00", "/postings?tab=ranked&families=backend", "backend"],
-    ["/postings?tab=ranked&families=mobile,backend", "/postings?tab=ranked&families=backend,mobile", "backend,mobile"],
+    ["/postings?tab=good&families=backend&keyword=go%00", "/postings?tab=good&families=backend", "backend"],
+    ["/postings?tab=good&families=mobile,backend", "/postings?tab=good&families=backend,mobile", "backend,mobile"],
     // 8d.15: a keyword that folds to empty (only zero-width, format or combining characters) is dropped.
-    ["/postings?tab=ranked&keyword=%E2%80%8B", "/postings?tab=ranked", ""],
-    ["/postings?tab=ranked&keyword=%C2%AD", "/postings?tab=ranked", ""],
-    ["/postings?tab=ranked&keyword=%CC%81", "/postings?tab=ranked", ""],
-    ["/postings?tab=ranked&families=mobile&keyword=%E2%81%A0%E2%80%8B", "/postings?tab=ranked&families=mobile", "mobile"],
+    ["/postings?tab=good&keyword=%E2%80%8B", "/postings?tab=good", ""],
+    ["/postings?tab=good&keyword=%C2%AD", "/postings?tab=good", ""],
+    ["/postings?tab=good&keyword=%CC%81", "/postings?tab=good", ""],
+    ["/postings?tab=good&families=mobile&keyword=%E2%81%A0%E2%80%8B", "/postings?tab=good&families=mobile", "mobile"],
   ])("WEB-16 %s is rewritten in place to %s with no error", async (url, rewritten, families) => {
     const { api, app, currentPath } = openDiscovery(url, {
       postings: [rankedPosting({ roleFamily: "backend", rank: 1 }), rankedPosting({ roleFamily: "mobile", rank: 2 })],
@@ -406,14 +406,14 @@ describe("URL state (8W.3 to 8W.6)", () => {
 
 describe("Tab changes and restarts (8W.4)", () => {
   it("WEB-17 changing the tab keeps the filter and pushes a history entry", async () => {
-    const { user, app, currentPath } = openDiscovery("/postings?tab=ranked&families=backend&keyword=senior", { postings: many(3) })
+    const { user, app, currentPath } = openDiscovery("/postings?tab=good&families=backend&keyword=senior", { postings: many(3) })
     await screen.findByRole("search")
 
-    await user.click(screen.getByRole("tab", { name: "Skipped by rules" }))
-    expect(currentPath()).toBe("/postings?tab=skipped&families=backend&keyword=senior")
+    await user.click(screen.getByRole("tab", { name: "Not a match" }))
+    expect(currentPath()).toBe("/postings?tab=not_a_match&families=backend&keyword=senior")
     expect(search()).toHaveValue("senior")
     await act(() => app.router.navigate(-1))
-    expect(currentPath()).toBe("/postings?tab=ranked&families=backend&keyword=senior")
+    expect(currentPath()).toBe("/postings?tab=good&families=backend&keyword=senior")
   })
 
   it.each([
@@ -421,7 +421,7 @@ describe("Tab changes and restarts (8W.4)", () => {
     ["Backend", "family"],
     ["engineer", "keyword"],
   ])("WEB-18 changing %s after Load more restarts from page 1", async (_, change) => {
-    const { user, api } = openDiscovery("/postings?tab=ranked", { postings: many(80, () => ({ roleFamily: "backend" })) })
+    const { user, api } = openDiscovery("/postings?tab=good", { postings: many(80, () => ({ roleFamily: "backend" })) })
     await table()
     await user.click(loadMore())
     await waitFor(async () => expect(await rowTitles()).toHaveLength(50))
@@ -444,7 +444,7 @@ describe("Tab changes and restarts (8W.4)", () => {
     let release: () => void = () => undefined
     server.use(http.get(JOB_POSTINGS_PATH, () => new Promise<undefined>((resolve) => (release = () => resolve(undefined)))))
 
-    await user.click(screen.getByRole("tab", { name: "Ranked" }))
+    await user.click(screen.getByRole("tab", { name: "Good matches" }))
     expect(await rowTitles()).toHaveLength(25)
     const list = within(await table()).getAllByRole("row")[1].closest(".transition-opacity")!
     expect(list).toHaveClass("opacity-60")
@@ -642,7 +642,7 @@ describe("Client dedupe (8W.9)", () => {
 describe("Global rank and empty states (8W.10 to 8W.13)", () => {
   it("WEB-30 a filtered Ranked list shows global ranks with gaps and the rank hint", async () => {
     const titles = ["React Lead", "Go", "Rust", "React Dev", "Java", "Ruby", "PHP", "C", "React Native", "Elm"]
-    openDiscovery("/postings?tab=ranked&keyword=react", {
+    openDiscovery("/postings?tab=good&keyword=react", {
       postings: titles.map((title, i) => rankedPosting({ title, rank: i + 1 })),
     })
 
@@ -659,7 +659,7 @@ describe("Global rank and empty states (8W.10 to 8W.13)", () => {
   })
 
   it("WEB-31 a filter matching nothing shows C-EMPTY-9, no count line, no Load more and one Clear filters", async () => {
-    openDiscovery("/postings?tab=ranked&families=mobile&keyword=flutter", { postings: many(30) })
+    openDiscovery("/postings?tab=good&families=mobile&keyword=flutter", { postings: many(30) })
 
     expect(await screen.findByRole("heading", { level: 2, name: "No postings match these filters" })).toBeVisible()
     expect(screen.getByText("Try fewer words in the title search or more role families.")).toBeVisible()
@@ -680,12 +680,12 @@ describe("Global rank and empty states (8W.10 to 8W.13)", () => {
   })
 
   it("WEB-32 Clear filters keeps the tab, empties the controls, focuses the search and shows page 1", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=skipped&families=mobile&keyword=flutter", {
+    const { user, currentPath } = openDiscovery("/postings?tab=not_a_match&families=mobile&keyword=flutter", {
       postings: many(30, () => ({ status: "skipped", rank: null, skipReason: "weak_core_match" })),
     })
 
     await user.click(await screen.findByRole("button", { name: "Clear filters" }))
-    expect(currentPath()).toBe("/postings?tab=skipped")
+    expect(currentPath()).toBe("/postings?tab=not_a_match")
     expect(search()).toHaveValue("")
     expect(search()).toHaveFocus()
     await waitFor(async () => expect(await rowTitles()).toHaveLength(25))
@@ -702,27 +702,27 @@ describe("Global rank and empty states (8W.10 to 8W.13)", () => {
   })
 
   it("WEB-33 with no postings at all an active filter shows C-EMPTY-9, not first-run", async () => {
-    openDiscovery("/postings?tab=ranked&keyword=react")
+    openDiscovery("/postings?tab=good&keyword=react")
 
     expect(await screen.findByRole("heading", { name: "No postings match these filters" })).toBeVisible()
-    expect(screen.queryByRole("heading", { name: "No Job Postings yet" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "No jobs yet" })).not.toBeInTheDocument()
   })
 
   it("WEB-34 clearing the filter on an empty installation shows the first-run state", async () => {
-    const { user } = openDiscovery("/postings?tab=ranked&keyword=react")
+    const { user } = openDiscovery("/postings?tab=good&keyword=react")
 
     await user.click(await screen.findByRole("button", { name: "Clear filters" }))
-    expect(await screen.findByRole("heading", { name: "No Job Postings yet" })).toBeVisible()
-    expect(screen.getByRole("link", { name: "Choose Job Sources" })).toBeVisible()
+    expect(await screen.findByRole("heading", { name: "No jobs yet" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Find jobs" })).toBeVisible()
   })
 
   it("WEB-35 only skipped postings and a filter on Ranked: C-EMPTY-9, not Nothing eligible", async () => {
-    openDiscovery("/postings?tab=ranked&families=backend", {
+    openDiscovery("/postings?tab=good&families=backend", {
       postings: many(4, () => ({ status: "skipped", rank: null, skipReason: "weak_core_match" })),
     })
 
     expect(await screen.findByRole("heading", { name: "No postings match these filters" })).toBeVisible()
-    expect(screen.queryByRole("heading", { name: "Nothing eligible right now" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "No good matches yet" })).not.toBeInTheDocument()
   })
 
   it("WEB-36/37/38 first-run reads the unfiltered All-tab totalCount with limit=1", async () => {
@@ -730,13 +730,13 @@ describe("Global rank and empty states (8W.10 to 8W.13)", () => {
       postings: [rankedPosting({ status: "checking", rank: null, eligibility: null })],
     })
 
-    expect(await screen.findByRole("heading", { name: "Nothing eligible right now" })).toBeVisible()
-    expect(screen.queryByRole("heading", { name: "No Job Postings yet" })).not.toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "No good matches yet" })).toBeVisible()
+    expect(screen.queryByRole("heading", { name: "No jobs yet" })).not.toBeInTheDocument()
     expect(api.listRequests.map(String)).toContain("tab=all&limit=1")
   })
 
   it("WEB-39 the waiting notice ignores the filter and its link drops the filter", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked&families=mobile&keyword=flutter", {
+    const { user, currentPath } = openDiscovery("/postings?tab=good&families=mobile&keyword=flutter", {
       waitingToBeCheckedCount: 2,
       postings: many(5),
     })
@@ -759,7 +759,7 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
   // QA repro (qa/scripts/repro-clear.cjs) cases B and E: a family is checked, "engineer" is
   // typed, and Clear filters is used before the 300 ms debounce ends.
   async function filteredByFamily() {
-    const view = openDiscovery("/postings?tab=ranked&families=backend", { postings: many(30, () => ({ roleFamily: "backend" })) }, { fakeTimers: true })
+    const view = openDiscovery("/postings?tab=good&families=backend", { postings: many(30, () => ({ roleFamily: "backend" })) }, { fakeTimers: true })
     await table()
     return view
   }
@@ -770,7 +770,7 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     await advance(1500)
 
-    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(currentPath()).toBe("/postings?tab=good")
     expect(search()).toHaveValue("")
     expect(api.listRequests.some((q) => q.has("keyword"))).toBe(false)
   })
@@ -783,24 +783,24 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
     await user.keyboard("{Enter}")
     await advance(1500)
 
-    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(currentPath()).toBe("/postings?tab=good")
     expect(search()).toHaveValue("")
     expect(api.listRequests.some((q) => q.has("keyword"))).toBe(false)
   })
 
   it("the filter empty state's Clear filters within 300 ms of typing also stays cleared", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked&keyword=flutter", { postings: many(3) }, { fakeTimers: true })
+    const { user, currentPath } = openDiscovery("/postings?tab=good&keyword=flutter", { postings: many(3) }, { fakeTimers: true })
     expect(await screen.findByRole("heading", { name: "No postings match these filters" })).toBeVisible()
     await user.type(search(), "x")
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     await advance(1500)
 
-    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(currentPath()).toBe("/postings?tab=good")
     expect(search()).toHaveValue("")
   })
 
   it("the See them link within 300 ms of typing lands on the All tab with no keyword", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked&keyword=flutter", { waitingToBeCheckedCount: 2, postings: many(3) }, { fakeTimers: true })
+    const { user, currentPath } = openDiscovery("/postings?tab=good&keyword=flutter", { waitingToBeCheckedCount: 2, postings: many(3) }, { fakeTimers: true })
     await screen.findByRole("link", { name: "See them" })
     await user.type(search(), "x")
     await user.click(screen.getByRole("link", { name: "See them" }))
@@ -813,7 +813,7 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
   it("Back within 300 ms of typing shows the earlier keyword, not the typed one", async () => {
     // Filter changes replace the history entry and tab changes push one, so Back here
     // returns from (All, "vue") to (Ranked, "react"): the keyword changes from outside.
-    const { user, app } = openDiscovery("/postings?tab=ranked&keyword=react", { postings: many(3) }, { fakeTimers: true })
+    const { user, app } = openDiscovery("/postings?tab=good&keyword=react", { postings: many(3) }, { fakeTimers: true })
     await screen.findByRole("search")
     await user.click(screen.getByRole("tab", { name: "All" }))
     await user.clear(search())
@@ -828,7 +828,7 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
   })
 
   it("Back that changes only the tab keeps the typed text, like a tab change", async () => {
-    const { user, app } = openDiscovery("/postings?tab=ranked&keyword=react", { postings: many(3) }, { fakeTimers: true })
+    const { user, app } = openDiscovery("/postings?tab=good&keyword=react", { postings: many(3) }, { fakeTimers: true })
     await screen.findByRole("search")
     await user.click(screen.getByRole("tab", { name: "All" }))
     await waitFor(() => expect(app.router.state.location.search).toBe("?tab=all&keyword=react"))
@@ -842,7 +842,7 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
 
   it("a tab change within 300 ms of typing keeps the typed text and applies it on the new tab", async () => {
     // The tab keeps the filter (8W.4), so the keyword is unchanged and the pending keystroke stands.
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked", { postings: many(3) }, { fakeTimers: true })
+    const { user, currentPath } = openDiscovery("/postings?tab=good", { postings: many(3) }, { fakeTimers: true })
     await table()
     await user.type(search(), "engineer")
     await user.click(screen.getByRole("tab", { name: "All" }))
@@ -855,7 +855,7 @@ describe("F-QA8-02: an outside keyword change drops a pending keystroke", () => 
 
 describe("Accessibility (8W.14)", () => {
   it("WEB-41 every control works by keyboard and has its accessible name", async () => {
-    const { user, currentPath } = openDiscovery("/postings?tab=ranked", { postings: many(60, () => ({ roleFamily: "backend" })) })
+    const { user, currentPath } = openDiscovery("/postings?tab=good", { postings: many(60, () => ({ roleFamily: "backend" })) })
     await table()
 
     screen.getByRole("button", { name: "Role family" }).focus()
@@ -868,13 +868,13 @@ describe("Accessibility (8W.14)", () => {
     for (let i = 0; i < 5; i += 1) await user.tab()
     expect(backend).toHaveFocus()
     await user.keyboard(" ")
-    await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked&families=backend"))
+    await waitFor(() => expect(currentPath()).toBe("/postings?tab=good&families=backend"))
     await user.keyboard("{Escape}")
     expect(screen.getByRole("button", { name: "Role family 1 selected" })).toHaveFocus()
 
     search().focus()
     await user.keyboard("engineer{Enter}")
-    await waitFor(() => expect(currentPath()).toBe("/postings?tab=ranked&families=backend&keyword=engineer"))
+    await waitFor(() => expect(currentPath()).toBe("/postings?tab=good&families=backend&keyword=engineer"))
     expect(screen.getByRole("button", { name: "Clear title search" })).toBeVisible()
 
     await waitFor(() => expect(screen.getByText("Showing 25 of 60 matching postings")).toBeVisible())
@@ -884,7 +884,7 @@ describe("Accessibility (8W.14)", () => {
 
     screen.getByRole("button", { name: "Clear filters" }).focus()
     await user.keyboard("{Enter}")
-    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(currentPath()).toBe("/postings?tab=good")
   })
 
   it("WEB-42 a settled filter change announces the new count; polls and the first load do not", async () => {
@@ -931,14 +931,14 @@ describe("Polling with several loaded pages", () => {
 
 describe("Slice 8d: invisible keywords and a cancelled list request", () => {
   it("WEB-47 a keyword of only invisible characters is no keyword, on load and when typed", async () => {
-    const { user, api, currentPath, app } = openDiscovery("/postings?tab=ranked&keyword=%E2%80%8B", {
+    const { user, api, currentPath, app } = openDiscovery("/postings?tab=good&keyword=%E2%80%8B", {
       postings: [rankedPosting({ roleFamily: "backend", rank: 1 }), rankedPosting({ roleFamily: "mobile", rank: 2 })],
     })
     await table()
 
-    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(currentPath()).toBe("/postings?tab=good")
     expect(app.router.state.historyAction).toBe("REPLACE")
-    expect(screen.getByRole("tab", { name: "Ranked" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Good matches" })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByText("2 postings")).toBeVisible()
     expect(screen.queryByText(/matching/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Ranks are positions/)).not.toBeInTheDocument()
@@ -951,7 +951,7 @@ describe("Slice 8d: invisible keywords and a cancelled list request", () => {
     // The raw text is not empty, so the clear button shows and can remove it.
     expect(screen.getByRole("button", { name: "Clear title search" })).toBeVisible()
     await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
-    expect(currentPath()).toBe("/postings?tab=ranked")
+    expect(currentPath()).toBe("/postings?tab=good")
     expect(api.listRequests).toHaveLength(requests)
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument()
 
@@ -961,7 +961,7 @@ describe("Slice 8d: invisible keywords and a cancelled list request", () => {
   })
 
   it("WEB-49 a list request the server cancels (500) shows the existing load error after the retries", async () => {
-    const { user } = openDiscovery("/postings?tab=ranked", { postings: many(3) }, { fakeTimers: true })
+    const { user } = openDiscovery("/postings?tab=good", { postings: many(3) }, { fakeTimers: true })
     let attempts = 0
     server.use(
       http.get(JOB_POSTINGS_PATH, () => {
@@ -988,9 +988,9 @@ describe("Slice 8d: invisible keywords and a cancelled list request", () => {
 describe("Permission (8W.3)", () => {
   it("WEB-45 a filtered link without a session keeps the view in next", async () => {
     const { renderApp } = await import("./test-app")
-    const { currentPath } = renderApp("/postings?tab=ranked&families=backend&keyword=react")
+    const { currentPath } = renderApp("/postings?tab=good&families=backend&keyword=react")
 
     await screen.findByRole("button", { name: "Sign in with Google" })
-    expect(currentPath()).toBe(`/sign-in?${new URLSearchParams({ next: "/postings?tab=ranked&families=backend&keyword=react" })}`)
+    expect(currentPath()).toBe(`/sign-in?${new URLSearchParams({ next: "/postings?tab=good&families=backend&keyword=react" })}`)
   })
 })

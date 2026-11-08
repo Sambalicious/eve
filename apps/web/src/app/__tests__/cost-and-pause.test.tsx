@@ -133,7 +133,7 @@ describe("Cost pause and spend (cost-ceiling.feature, dashboard.feature, F10)", 
     expect((await banner(COST_BANNER)).closest('[role="status"]')).not.toBeNull()
     const card = (await screen.findByRole("heading", { name: "Paused for cost" })).closest('[data-slot="card"]') as HTMLElement
     expect(card).toHaveTextContent("Resumes 00:00 WAT on 1 Nov 2026, or when you raise this month's ceiling.")
-    expect(screen.getByRole("link", { name: "See spend" })).toHaveAttribute("href", "/settings#cost")
+    expect(screen.getByRole("link", { name: "See spend" })).toHaveAttribute("href", "/pause-and-cost#cost")
     await user.click(screen.getByRole("link", { name: "Documents" }))
     await screen.findByRole("heading", { level: 1, name: "Documents" })
     await waitFor(() => expect(screen.getByText(COST_BANNER)).toBeVisible())
@@ -150,7 +150,7 @@ describe("Cost pause and spend (cost-ceiling.feature, dashboard.feature, F10)", 
     expect(card).toHaveTextContent("USD 23.40")
     expect(card).toHaveTextContent("of USD 50.00 this month")
     expect(within(card).getByRole("progressbar", { name: "USD 23.40 of USD 50.00 spent this month" })).toBeInTheDocument()
-    expect(within(card).getByRole("link", { name: "See breakdown" })).toHaveAttribute("href", "/settings#cost")
+    expect(within(card).getByRole("link", { name: "See breakdown" })).toHaveAttribute("href", "/pause-and-cost#cost")
     expect(card).not.toHaveTextContent("You've used")
   })
 
@@ -161,7 +161,7 @@ describe("Cost pause and spend (cost-ceiling.feature, dashboard.feature, F10)", 
   })
 
   it("Settings #cost: C-COST-2, the category breakdown and the ceiling row with C-COST-5 (default)", async () => {
-    open("/settings#cost", { controls: controls({ spend: { spent: "31.25", byCategory: { hosting: "24.00", ai: "6.80", browser: "0.40", discovery: "0.05", email: "0.00" } } }) })
+    open("/pause-and-cost#cost", { controls: controls({ spend: { spent: "31.25", byCategory: { hosting: "24.00", ai: "6.80", browser: "0.40", discovery: "0.05", email: "0.00" } } }) })
     const section = await screen.findByRole("region", { name: "Monthly cost" })
     expect(await within(section).findByText("USD 31.25 of USD 50.00 this month")).toBeVisible()
     const rows = within(section).getAllByRole("row")
@@ -172,7 +172,7 @@ describe("Cost pause and spend (cost-ceiling.feature, dashboard.feature, F10)", 
   })
 
   it("Settings: a raised ceiling says when it returns to the default", async () => {
-    open("/settings", { controls: controls({ spend: { ceiling: "70.00", raised: true } }) })
+    open("/pause-and-cost", { controls: controls({ spend: { ceiling: "70.00", raised: true } }) })
     const section = await screen.findByRole("region", { name: "Monthly cost" })
     expect(await within(section).findByText("Raised for October 2026. It returns to USD 50.00 on 1 Nov 2026.")).toBeVisible()
   })
@@ -180,7 +180,7 @@ describe("Cost pause and spend (cost-ceiling.feature, dashboard.feature, F10)", 
 
 describe("Raise this month's ceiling (cost-ceiling.feature, F10)", () => {
   async function openDialog(initial: Partial<ControlsApiState> = {}) {
-    const view = open("/settings#cost", initial)
+    const view = open("/pause-and-cost#cost", initial)
     const section = await screen.findByRole("region", { name: "Monthly cost" })
     await view.user.click(await within(section).findByRole("button", { name: "Raise this month's ceiling" }))
     const dialog = await screen.findByRole("dialog", { name: "Raise this month's ceiling" })

@@ -24,7 +24,7 @@ describe("Job Postings list (F4)", () => {
     expect(currentPath()).toBe("/postings")
     expect(screen.getByRole("heading", { level: 1, name: "Job Postings" })).toBeVisible()
     expect(document.title).toBe("Job Postings · Eve")
-    expect(screen.getByRole("tab", { name: "Ranked" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Good matches" })).toHaveAttribute("aria-selected", "true")
     const rows = within(await table()).getAllByRole("row").slice(1)
     expect(rows[0]).toHaveTextContent("1Senior Frontend Engineer at Acme")
     expect(rows[0]).toHaveTextContent("Frontend")
@@ -59,14 +59,14 @@ describe("Job Postings list (F4)", () => {
       ],
     })
 
-    await user.click(await screen.findByRole("tab", { name: "Skipped by rules" }))
-    expect(currentPath()).toBe("/postings?tab=skipped")
+    await user.click(await screen.findByRole("tab", { name: "Not a match" }))
+    expect(currentPath()).toBe("/postings?tab=not_a_match")
     const region = await table()
     for (const text of [
-      "Excluded: violated location rule.",
-      'Skipped: uncovered mandatory prerequisite "Professional Kotlin Android experience".',
-      "Skipped: core Match isn't strong enough.",
-      "Skipped: no core responsibilities found in the posting, so the Match can't be checked.",
+      "This job needs a location that doesn't fit your criteria.",
+      "Your profile doesn't back a must-have for this job: \"Professional Kotlin Android experience\".",
+      "Your profile doesn't back enough of the core responsibilities.",
+      "Eve found no core responsibilities in this job, so it can't check the match.",
       "Not submitted automatically: Workday isn't a supported Application System. You can prepare it as a Manual Application.",
     ]) {
       expect(await within(region).findByText(text)).toBeVisible()
@@ -74,7 +74,7 @@ describe("Job Postings list (F4)", () => {
     expect(within(region).getByText("Manual Application")).toBeVisible()
     expect(within(region).getAllByText("Excluded")).toHaveLength(1)
     // An excluded row explains itself with the violated rule, never "All rules met" (break-ui finding 3).
-    const excludedRow = within(region).getByText("Excluded: violated location rule.").closest("tr")!
+    const excludedRow = within(region).getByText("This job needs a location that doesn't fit your criteria.").closest("tr")!
     expect(excludedRow).not.toHaveTextContent("All rules met")
   })
 
@@ -108,17 +108,17 @@ describe("Job Postings list (F4)", () => {
     expect(credit.getAttribute("rel") ?? "").not.toContain("nofollow")
   })
 
-  it("Ranked first run shows C-EMPTY-2 with Choose Job Sources", async () => {
+  it("Ranked first run shows C-EMPTY-2 with Find jobs", async () => {
     openDiscovery("/postings")
 
-    expect(await screen.findByRole("heading", { name: "No Job Postings yet" })).toBeVisible()
-    expect(screen.getByRole("link", { name: "Choose Job Sources" })).toHaveAttribute("href", "/sources")
+    expect(await screen.findByRole("heading", { name: "No jobs yet" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Find jobs" })).toHaveAttribute("href", "/find-jobs")
   })
 
   it("Ranked tab with only skipped postings shows the zero state, not the first-run one", async () => {
     openDiscovery("/postings", { postings: [rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" })] })
 
-    expect(await screen.findByRole("heading", { name: "Nothing eligible right now" })).toBeVisible()
+    expect(await screen.findByRole("heading", { name: "No good matches yet" })).toBeVisible()
   })
 
   it("says how many postings wait for the cost pause, with See them (EPIC-0006 postings.waitingNotice.text)", async () => {

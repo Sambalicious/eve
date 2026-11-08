@@ -147,7 +147,7 @@ describe("Application detail: Documents viewer (F5)", () => {
 
     await within(await documentsRegion()).findByTitle(/^Resume,/)
     expect(URL.revokeObjectURL).not.toHaveBeenCalled()
-    await user.click(screen.getByRole("link", { name: "Job Postings" }))
+    await user.click(screen.getByRole("link", { name: "Jobs" }))
 
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/1"))
   })

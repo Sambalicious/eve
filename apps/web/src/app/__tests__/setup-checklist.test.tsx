@@ -148,15 +148,13 @@ describe("setup checklist on Home (F1)", () => {
 
 describe("navigation", () => {
   // One screen per test: a six-page walk in one test outran the 5 s timeout under load.
+  // EPIC-0011 R3: the six default items; the old Setup and Work items left the nav (navigation.feature NAV:74).
   it.each([
-    ["Job Postings", "/postings"],
-    ["Documents", "/documents"],
-    ["Career Profile", "/profile"],
-    ["Approved Answers", "/answers"],
-    ["Job Sources", "/sources"],
-    ["Existing applications", "/existing-applications"],
+    ["Jobs", "/postings"],
+    ["Find jobs", "/find-jobs"],
+    ["Applications", "/applications"],
+    ["Profile", "/profile"],
     ["Settings", "/settings"],
-    ["Data and privacy", "/privacy"],
   ])("lists %s in the nav and opens it at %s", async (name, path) => {
     const { user, currentPath } = openSignedIn("/dashboard")
 
@@ -165,6 +163,19 @@ describe("navigation", () => {
     expect(await screen.findByRole("heading", { level: 1, name })).toBeVisible()
     expect(currentPath()).toBe(path)
     expect(document.title).toBe(`${name} · Eve`)
+  })
+
+  it("keeps Documents, Job Sources and Data and privacy off the nav; Settings links to Data and privacy", async () => {
+    const { user, currentPath } = openSignedIn("/settings")
+
+    await screen.findByRole("heading", { level: 1, name: "Settings" })
+    const sidebar = document.querySelector('[data-slot="sidebar"]') as HTMLElement
+    for (const name of ["Documents", "Job Sources", "Data and privacy", "Approved Answers"]) {
+      expect(within(sidebar).queryByRole("link", { name })).not.toBeInTheDocument()
+    }
+    await user.click(screen.getByRole("link", { name: "Data and privacy" }))
+    expect(await screen.findByRole("heading", { level: 1, name: "Data and privacy" })).toBeVisible()
+    expect(currentPath()).toBe("/privacy")
   })
 })
 
@@ -176,10 +187,10 @@ describe("Home discovery (F3, C-SRC-8)", () => {
     expect(screen.queryByText("Next discovery: 08:00 WAT")).not.toBeInTheDocument()
     const sources = checklistRows()[4]
     expect(sources).toHaveTextContent("Choose and verify Job Sources, and approve the employer list")
-    expect(within(sources).getByRole("link", { name: /^Start: Choose and verify Job Sources/ })).toHaveAttribute("href", "/sources")
-    expect(screen.getByRole("region", { name: "Add a job link" })).toBeVisible()
+    expect(within(sources).getByRole("link", { name: /^Start: Choose and verify Job Sources/ })).toHaveAttribute("href", "/find-jobs#job-sources")
+    expect(screen.getByRole("region", { name: "Paste a job" })).toBeVisible()
     await user.click(screen.getByRole("link", { name: "Review the list" }))
-    expect(currentPath()).toBe("/sources#employer-list")
+    expect(currentPath()).toBe("/find-jobs#employer-list")
   })
 
   it("once approved: Next discovery: 08:00 WAT, and item 5 is done", async () => {

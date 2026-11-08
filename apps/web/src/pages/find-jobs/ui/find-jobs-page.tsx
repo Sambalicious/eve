@@ -102,10 +102,14 @@ function FindJobsSections() {
   )
   const { hash } = useLocation()
   const opensAlerts = ALERT_HASHES.includes(decodeURIComponent(hash.slice(1)))
-  // A link to something inside Set up alerts opens it; the user's own toggle wins until the hash changes.
-  const [choice, setChoice] = useState<{ hash: string; open: boolean } | null>(null)
-  const alertsOpen = choice !== null && choice.hash === hash ? choice.open : opensAlerts
-  const setAlertsOpen = (open: boolean) => setChoice({ hash, open })
+  // A link to something inside Set up alerts opens it. After that the user's own toggle rules, and a later
+  // navigation without that hash (paging a list, say) leaves it as it is.
+  const [alertsOpen, setAlertsOpen] = useState(opensAlerts)
+  const [seenHash, setSeenHash] = useState(opensAlerts ? hash : null)
+  if (opensAlerts && seenHash !== hash) {
+    setSeenHash(hash)
+    setAlertsOpen(true)
+  }
   useScrollToHash(hiringFeeds.data !== undefined && stackFeeds.data !== undefined && (!opensAlerts || alertsOpen))
   return (
     <OpenAlertsContext value={() => setAlertsOpen(true)}>
@@ -275,8 +279,8 @@ function HiringPostsEmptyState({ feeds }: { feeds: AlertFeeds }) {
         title={h.postsEmptyNoFeedsTitle}
         description={h.postsEmptyNoFeedsBody}
         action={
-          <SectionLink target={FIND_JOBS_IDS.setUpAlerts} inAlerts>
-            {findJobsCopy.alerts.heading}
+          <SectionLink target={HIRING_SEARCH_LINKS_SECTION_ID}>
+            {h.postsEmptyNoFeedsAction}
           </SectionLink>
         }
       />
@@ -326,6 +330,7 @@ function SectionLink({ target, children, inAlerts = false }: { target: string; c
 function HiringHelp() {
   const [open, setOpen] = useState(false)
   const [returnFocus, setReturnFocus] = useState(true)
+  const openAlerts = useContext(OpenAlertsContext)
   const why = h.helpWhy
 
   const changeOpen = (next: boolean) => {
@@ -335,7 +340,10 @@ function HiringHelp() {
   const goTo = (sectionId: string) => {
     setReturnFocus(false)
     setOpen(false)
-    requestAnimationFrame(() => focusSection(sectionId))
+    // The Hiring Alert feeds live in Set up alerts, closed until asked for; its content mounts on the next frame.
+    const inAlerts = sectionId === HIRING_ALERT_FEEDS_SECTION_ID
+    if (inAlerts) openAlerts()
+    requestAnimationFrame(() => (inAlerts ? requestAnimationFrame(() => focusSection(sectionId)) : focusSection(sectionId)))
   }
   const ways = [
     { text: why.links, go: why.linksGo, target: HIRING_SEARCH_LINKS_SECTION_ID },

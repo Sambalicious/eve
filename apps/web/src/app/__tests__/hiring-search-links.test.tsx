@@ -227,17 +227,16 @@ describe("Role family choice (HSL AC 2.2)", () => {
 
   it("HSL:178 / HSL:195 choosing a family replaces the URL (no new history entry), rebuilds every group, announces it and sends no request", async () => {
     const { user, currentPath, app } = openHiring({
-      path: "/stack-posts",
+      path: "/find-jobs?view=hiring",
       criteria: { targetRoleFamilies: ["senior_frontend", "fullstack", "backend"], frameworks: ["A", "B", "C", "D", "E"] },
     })
-    await user.click(await screen.findByRole("tab", { name: "Hiring" }))
     await groupRows()
     const sent: string[] = []
     server.events.on("request:start", ({ request }) => void sent.push(request.url))
 
     await user.selectOptions(familySelect(), "fullstack")
     await user.selectOptions(familySelect(), "backend")
-    expect(currentPath()).toBe("/stack-posts?view=hiring&family=backend")
+    expect(currentPath()).toBe("/find-jobs?view=hiring&family=backend")
     const rows = await groupRows()
     expect(rows).toHaveLength(2)
     for (const row of rows) expect(decoded(linksOf(row).linkedin, "keywords")).toContain(` AND ${BACKEND} AND `)
@@ -246,9 +245,8 @@ describe("Role family choice (HSL AC 2.2)", () => {
     server.events.removeAllListeners("request:start")
     expect(sent).toEqual([])
 
-    // Replace, not push: Back leaves the Hiring view for the page it came from.
-    await app.router.navigate(-1)
-    await waitFor(() => expect(currentPath()).toBe("/stack-posts"))
+    // Replace, not push: the family choice adds no history entry.
+    expect(app.router.state.historyAction).toBe("REPLACE")
   })
 
   it("HSL:187 opening the URL with a valid family shows that family", async () => {
@@ -261,18 +259,13 @@ describe("Role family choice (HSL AC 2.2)", () => {
     expect(decoded(linksOf(row).linkedin, "keywords")).toContain(FULLSTACK)
   })
 
-  it("HSL:203 the choice is not saved: switching views drops it, and nothing is written", async () => {
-    const { user, currentPath, career, stack } = openHiring({
-      path: "/stack-posts?view=hiring&family=backend",
+  it("HSL:203 the choice is not saved: nothing is written, and the URL is the only place it lives", async () => {
+    const { career, stack } = openHiring({
+      path: "/find-jobs?view=hiring&family=backend",
       criteria: { targetRoleFamilies: ["senior_frontend", "backend"], frameworks: ["React"] },
     })
     await groupRows()
     expect(familySelect()).toHaveValue("backend")
-    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
-    await user.click(screen.getByRole("tab", { name: "Hiring" }))
-    expect(currentPath()).toBe("/stack-posts?view=hiring")
-    await groupRows()
-    expect(familySelect()).toHaveValue("senior_frontend")
     expect([...career.requests, ...stack.requests].filter((r) => r.method !== "GET")).toEqual([])
     expect(Object.values(localStorage).join(" ")).not.toContain("backend")
   })
@@ -360,13 +353,12 @@ describe("Technology groups and clauses (HSL AC 2.3 to 3.3)", () => {
   it("HSL:269 Hiring groups hold 4 terms while the Stack posts view keeps 8", async () => {
     const frameworks = Array.from({ length: 20 }, (_, i) => `F${i + 1}`)
     const technologies = Array.from({ length: 5 }, (_, i) => `T${i + 1}`)
-    const { user } = openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks, technologies } })
+    openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks, technologies } })
     const rows = await groupRows()
     expect(rows).toHaveLength(7)
     expect(within(rows[6]).getByText("T5")).toBeVisible()
     expect(within(rows[0]).getByText("Group 1 of 7")).toBeVisible()
 
-    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
     const stackLinks = await screen.findByRole("region", { name: "Search links" })
     await within(stackLinks).findAllByRole("link", { name: /^LinkedIn posts for/ })
     expect(within(stackLinks).getAllByRole("listitem")).toHaveLength(4)

@@ -52,7 +52,7 @@ describe("Job Posting detail (F4)", () => {
     })
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
 
-    expect(await screen.findByText("Excluded: violated location rule.")).toBeVisible()
+    expect(await screen.findByText("This job needs a location that doesn't fit your criteria.")).toBeVisible()
     expect(rule("Location")).toHaveAccessibleName("Location: Violated")
     expect(rule("Location")).toHaveTextContent("Remote, US only")
     expect(rule("Pay")).toHaveAccessibleName("Pay: Unverified")
@@ -108,14 +108,14 @@ describe("Job Posting detail (F4)", () => {
       { coveredCount: 2, totalCount: 3 },
       "Weak because only 66% of the core responsibilities are backed by a fact. It needs 70%.",
       // EPIC-0004 AC 2.6 supersedes C-SKIP-4 for weak_core_match (migration-and-compatibility.feature header).
-      "Skipped: core Match 66% is below your 70%.",
+      "Your profile backs only 66% of the core responsibilities. Your minimum is 70%.",
       "weak_core_match",
     ],
     [
       "no_core_responsibilities",
       { coveredCount: 0, totalCount: 0, coreResponsibilities: [] as [] },
       "Weak because the assistant couldn't find any core responsibilities in this posting, so there's nothing to match against.",
-      "Skipped: no core responsibilities found in the posting, so the Match can't be checked.",
+      "Eve found no core responsibilities in this job, so it can't check the match.",
       "no_core_responsibilities",
     ],
   ] as const)("weak Match (%s) shows its reason line and skip line", async (weakReason, counts, reasonLine, skip, skipReason) => {
@@ -155,7 +155,7 @@ describe("Job Posting detail (F4)", () => {
         'Weak because a mandatory requirement isn\'t met: "Professional Kotlin Android experience". No fact in your Career Profile covers it.'
       )
     ).toBeVisible()
-    expect(screen.getByText('Skipped: uncovered mandatory prerequisite "Professional Kotlin Android experience".')).toBeVisible()
+    expect(screen.getByText("Your profile doesn't back a must-have for this job: \"Professional Kotlin Android experience\".")).toBeVisible()
   })
 
   it("Himalayas posting: Manual Application, via Himalayas credit, and Open employer page goes to its applicationLink", async () => {

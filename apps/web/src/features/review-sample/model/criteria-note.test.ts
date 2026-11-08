@@ -13,15 +13,15 @@ const posting = (o: Partial<CriteriaNotePosting> = {}): CriteriaNotePosting => (
 
 describe("criteriaNoteReason (g9 show rule, posting part)", () => {
   it("weak_core_match with numbers: C-JC-SKIP-WEAK", () => {
-    expect(criteriaNoteReason(posting())).toBe("Skipped: core Match 70% is below your 80%.")
+    expect(criteriaNoteReason(posting())).toBe("Your profile backs only 70% of the core responsibilities. Your minimum is 80%.")
   })
 
   it.each([null, { covered: 0, total: 0, thresholdPercent: 80 }])("weak_core_match with coverage %j: C-SKIP-4", (coverage) => {
-    expect(criteriaNoteReason(posting({ coverage }))).toBe("Skipped: core Match isn't strong enough.")
+    expect(criteriaNoteReason(posting({ coverage }))).toBe("Your profile doesn't back enough of the core responsibilities.")
   })
 
   it("technology_mismatch: C-JC-SKIP-TECH", () => {
-    expect(criteriaNoteReason(posting({ skipReason: "technology_mismatch" }))).toBe("Skipped: doesn't mention your frameworks or technologies.")
+    expect(criteriaNoteReason(posting({ skipReason: "technology_mismatch" }))).toBe("This job doesn't mention the technologies you told Eve to look for.")
   })
 
   it.each<Partial<CriteriaNotePosting>>([
