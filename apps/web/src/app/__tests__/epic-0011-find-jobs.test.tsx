@@ -22,7 +22,7 @@ describe("Find jobs (find-jobs.feature)", () => {
     expect(screen.queryByRole("heading", { name: "Alert feeds" })).not.toBeInTheDocument()
     await user.click(toggle)
     expect(await screen.findByRole("heading", { name: "Alert feeds" })).toBeVisible()
-    expect(screen.getByRole("heading", { name: "Hiring Alert feeds" })).toBeVisible()
+    expect(screen.getByRole("heading", { name: "Hiring alert feeds" })).toBeVisible()
   })
 
   it("FJ:AC-5.2a the Operator sees Job boards with its one plain line; the words Job Sources never show", async () => {
@@ -81,6 +81,23 @@ describe("Find jobs (find-jobs.feature)", () => {
     expect(await screen.findByRole("tab", { name: "Good matches" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "Not a match" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "All" })).toBeVisible()
+  })
+
+  it("R4 the Jobs page help line names no Manual Application and no automatic submission", async () => {
+    openEve("/postings", { me: inviteeMe() })
+    await screen.findByRole("tab", { name: "Good matches" })
+    expect(document.body).not.toHaveTextContent(/Manual Application/)
+    expect(document.body).not.toHaveTextContent(/submitted automatically/)
+  })
+
+  it("F1 Set up alerts has one confirm step and no old wording", async () => {
+    const { user } = openEve("/find-jobs", { me: inviteeMe() })
+    await user.click(await screen.findByRole("button", { name: /Set up alerts/ }))
+    const step = await screen.findByRole("group", { name: "Confirm you may use these feeds" })
+    expect(within(step).getByRole("button", { name: "I confirm" })).toBeVisible()
+    expect(screen.getByRole("heading", { name: "Hiring alert feeds" })).toBeVisible()
+    expect(screen.getAllByRole("button", { name: "I confirm" })).toHaveLength(1)
+    expect(document.body).not.toHaveTextContent(/Record permitted use|Hiring Alert feeds|Stack posts|haven't recorded permitted use/)
   })
 
   it("AC-4.5 the old tab values in a link still open: skipped maps to Not a match", async () => {

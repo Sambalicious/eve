@@ -1,9 +1,8 @@
 import { Section } from "@/shared/ui/section"
 import { PasteJobLinkForm } from "./paste-job-link-form"
 
-/** Help under the field when not paused (copy catalogue, Pasted links). */
-const HELP =
-  "Greenhouse, Lever and Ashby forms can be submitted automatically. Other sites can be prepared as Manual Applications."
+/** Help under the field (copy deck: no slot for this line; proposal, no automation or Manual Application wording). */
+const HELP = "Paste a link to a job. Eve checks how well it fits your profile."
 
 /**
  * "Add a job link" (Home and `/postings`): input group with the Link2 icon and

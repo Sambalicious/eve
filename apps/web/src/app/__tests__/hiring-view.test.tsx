@@ -52,16 +52,16 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
     }
   )
 
-  it("HV:104 @ac-1.2 R5: Find jobs shows Hiring search links, Search links, Check this job, Hiring posts, Posts from your field, Set up alerts and, inside it, Hiring Alert feeds", async () => {
+  it("HV:104 @ac-1.2 R5: Find jobs shows Hiring search links, Search links, Check this job, Hiring posts, Posts from your field, Set up alerts and, inside it, Hiring alert feeds", async () => {
     openHiringFeeds({ criteria: { frameworks: ["React"] } })
     await screen.findByRole("link", { name: /^LinkedIn posts for/ })
-    await screen.findByRole("heading", { name: "Hiring Alert feeds" })
+    await screen.findByRole("heading", { name: "Hiring alert feeds" })
     const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent ?? "")
     expect(
       titles.filter((t) =>
-        ["Hiring search links", "Search links", "Check this job", "Hiring posts", "Posts from your field", "Set up alerts", "Hiring Alert feeds"].includes(t)
+        ["Hiring search links", "Search links", "Check this job", "Hiring posts", "Posts from your field", "Set up alerts", "Hiring alert feeds"].includes(t)
       )
-    ).toEqual(["Hiring search links", "Search links", "Check this job", "Hiring posts", "Posts from your field", "Set up alerts", "Hiring Alert feeds"])
+    ).toEqual(["Hiring search links", "Search links", "Check this job", "Hiring posts", "Posts from your field", "Set up alerts", "Hiring alert feeds"])
     expect(document.body).not.toHaveTextContent(/coming soon/i)
   })
 
@@ -588,7 +588,7 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
     const posts = await screen.findByRole("region", { name: "Hiring posts" })
     await within(posts).findByText("Page 2 of 2")
     const targets = [
-      screen.getByRole("button", { name: "Update permitted use for Hiring Alert feeds" }),
+      screen.getByRole("button", { name: "Update your confirmation for hiring alert feeds" }),
       screen.getByRole("textbox", { name: "Feed URL" }),
       screen.getByRole("button", { name: "Add feed" }),
       screen.getByRole("button", { name: /^Remove Frontend hiring/ }),
@@ -608,7 +608,7 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
     openHiringFeeds({ stack: { hiringVerification: record, hiringFeeds: [feed], hiringPosts: [post] } })
     const posts = await screen.findByRole("region", { name: "Hiring posts" })
     await within(posts).findByRole("button", { name: /^Check this job from / })
-    for (const name of ["Hiring Alert feeds", "Hiring posts"]) {
+    for (const name of ["Hiring alert feeds", "Hiring posts"]) {
       const region = screen.getByRole("region", { name })
       for (const control of [...within(region).getAllByRole("button"), ...within(region).queryAllByRole("link"), ...within(region).queryAllByRole("textbox")])
         expect(control).toHaveAccessibleName()
@@ -623,16 +623,16 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
       if (request.method !== "GET" && url.pathname.startsWith("/v1/stack-posts/hiring-feeds"))
         writes.push({ method: request.method, path: url.pathname, token: request.headers.get("x-csrf-token") })
     })
-    const feeds = await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    const feeds = await screen.findByRole("region", { name: "Hiring alert feeds" })
     await user.type(await within(feeds).findByRole("textbox", { name: "Feed URL" }), FEED.replace("123456", "777888"))
     await user.click(within(feeds).getByRole("button", { name: "Add feed" }))
-    await findToast("Hiring Alert feed added.")
+    await findToast("Hiring alert feed added.")
     await user.click(within(feeds).getByRole("button", { name: /^Remove Frontend hiring/ }))
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove feed" }))
-    await findToast("Hiring Alert feed removed.")
-    await user.click(within(feeds).getByRole("button", { name: "Update permitted use for Hiring Alert feeds" }))
-    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save permitted use" }))
-    await findToast("Permitted use saved.")
+    await findToast("Hiring alert feed removed.")
+    await user.click(within(feeds).getByRole("button", { name: "Update your confirmation for hiring alert feeds" }))
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "I confirm" }))
+    await findToast("Confirmation saved.")
     server.events.removeAllListeners()
     expect(writes.map((w) => w.method)).toEqual(["POST", "DELETE", "PUT"])
     expect(writes.every((w) => w.token === TEST_CSRF_TOKEN)).toBe(true)
@@ -670,7 +670,7 @@ describe("Hiring view with Phase 3 (hiring-view.feature r5, outbound-and-separat
 
   it("H1 step 6 / OUT:115 R5: the page reads the Hiring feeds and Hiring posts, and never LinkedIn or Google", async () => {
     const { stack } = openHiringFeeds({ stack: { hiringVerification: record } })
-    await screen.findByRole("heading", { name: "No Hiring Alert feeds yet" })
+    await screen.findByRole("heading", { name: "Hiring posts appear here once you set up job alerts. You can also use the search links above." })
     const paths = stack.requests.map((r) => r.path.split("?")[0])
     expect(paths).toEqual(expect.arrayContaining(["/v1/stack-posts/hiring-feeds", "/v1/stack-posts/hiring-posts"]))
     expect(paths.every((p) => p.startsWith("/v1/"))).toBe(true)
@@ -729,7 +729,7 @@ const EH_BODY = [
   "Three ways to find them",
   "Hiring search links open LinkedIn and Google searches in your own browser, where you're signed in. Eve doesn't see the results. Go to Hiring search links",
   "Check this job needs the employer's application link from a post, not the post link. Eve checks it with your usual rules. Go to Check this job",
-  "Hiring Alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you record permitted use. They miss some posts, and Eve hasn't vetted them. Go to Hiring Alert feeds",
+  "Hiring alert feeds bring in short previews of posts Google Alerts found. Eve reads them four times a day, only after you confirm you may use these feeds. They miss some posts, and Eve hasn't vetted them. Go to Hiring alert feeds",
 ]
 const HINT_TEXT =
   "Search hints for LinkedIn and Google. Results will include posts that don't fit. Eve can't check pay, hours or sponsorship from a search or post."
@@ -807,10 +807,10 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
     await expectLeadLineFirst()
   })
 
-  it("@ac-9 the unrecorded Hiring posts empty state is unchanged next to the lead line", async () => {
+  it("@ac-9 the unconfirmed Hiring posts empty state (find.hiring.empty) sits next to the lead line", async () => {
     openHiring({ stack: { hiringVerification: null } })
     expect(await screen.findByText(EH_LINE)).toBeVisible()
-    expect(await screen.findByText("Hiring posts start after you record permitted use")).toBeVisible()
+    expect(await screen.findByText("Hiring posts appear here once you set up job alerts. You can also use the search links above.")).toBeVisible()
   })
 
   it("@ac-10 @ac-13 exactly one collapsed (i) after the line; it opens the reason and three ways, in order", async () => {
@@ -849,7 +849,7 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
     await user.keyboard("{Enter}")
     const popover = await screen.findByRole("dialog", { name: EH_TITLE })
     await waitFor(() => expect(popover).toHaveFocus())
-    for (const name of ["Close help", "Go to Hiring search links", "Go to Check this job", "Go to Hiring Alert feeds"]) {
+    for (const name of ["Close help", "Go to Hiring search links", "Go to Check this job", "Go to Hiring alert feeds"]) {
       await user.tab()
       expect(document.activeElement).toHaveAccessibleName(name)
     }
@@ -858,7 +858,7 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
   it.each([
     ["Go to Hiring search links", "Hiring search links"],
     ["Go to Check this job", "Check this job"],
-    ["Go to Hiring Alert feeds", "Hiring Alert feeds"],
+    ["Go to Hiring alert feeds", "Hiring alert feeds"],
   ])("@ac-11 %s closes the popover, focuses the heading and keeps view and family", async (link, heading) => {
     const { user, currentPath } = openHiring({ path: "/find-jobs?view=hiring&family=senior_backend" })
     await screen.findByRole("region", { name: "Hiring search links" })
@@ -905,7 +905,7 @@ describe("EPIC-0009 S3: Hiring view help (hiring-view-help.feature)", () => {
   it("@ac-17 opening the popover, following a link and closing it sends no request, none to linkedin.com or google.com", async () => {
     const { user } = openHiringFeeds({ criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] } })
     await screen.findByText(HINT_TEXT, { exact: false })
-    await screen.findByRole("region", { name: "Hiring Alert feeds" })
+    await screen.findByRole("region", { name: "Hiring alert feeds" })
     await screen.findByRole("region", { name: "Hiring posts" })
     await new Promise((resolve) => setTimeout(resolve, 200))
     const urls: string[] = []

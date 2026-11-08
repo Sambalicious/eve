@@ -15,20 +15,28 @@ type Handlers<T> = { onDone: (result: T) => void; onFailed: (failure: WriteFailu
  * replaces that list's cached feeds, refetches its posts (the empty state moves on)
  * and toasts the list's saved line.
  */
-export function useSaveVerification(list: FeedList = "stack") {
+export function useSaveVerification(list: FeedList | readonly FeedList[] = "stack") {
   const queryClient = useQueryClient()
-  const api = FEED_LIST_API[list]
+  const lists: readonly FeedList[] = typeof list === "string" ? [list] : list
   const mutation = useMutation({
-    mutationFn: async (input: { verifiedOn: string; verificationBasis: string }) =>
-      api.saveVerification(input, await ensureCsrfToken(queryClient)),
-    onSuccess: (feeds) => {
-      queryClient.setQueryData(api.feedsKey, feeds)
-      void queryClient.invalidateQueries({ queryKey: api.feedsKey })
-      void queryClient.invalidateQueries({ queryKey: api.postsKey })
-      toastSuccess(FEED_LIST_COPY[list].verifySaved)
+    mutationFn: async (input: { verifiedOn: string; verificationBasis: string }) => {
+      const csrf = await ensureCsrfToken(queryClient)
+      const saved: [FeedList, AlertFeeds][] = []
+      // One confirmation covers every list that still lacks one: the same two requests as before, sent together.
+      for (const one of lists) saved.push([one, await FEED_LIST_API[one].saveVerification(input, csrf)])
+      return saved
+    },
+    onSuccess: (saved) => {
+      for (const [one, feeds] of saved) {
+        const api = FEED_LIST_API[one]
+        queryClient.setQueryData(api.feedsKey, feeds)
+        void queryClient.invalidateQueries({ queryKey: api.feedsKey })
+        void queryClient.invalidateQueries({ queryKey: api.postsKey })
+      }
+      toastSuccess(FEED_LIST_COPY[lists[0]].verifySaved)
     },
   })
-  const save = (input: { verifiedOn: string; verificationBasis: string }, handlers: Handlers<AlertFeeds>) =>
+  const save = (input: { verifiedOn: string; verificationBasis: string }, handlers: Handlers<unknown>) =>
     mutation.mutate(input, { onSuccess: handlers.onDone, onError: (error) => handlers.onFailed(toWriteFailure(error)) })
   return { save, isSaving: mutation.isPending }
 }

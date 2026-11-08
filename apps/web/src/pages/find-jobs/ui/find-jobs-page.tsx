@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, Clock, Rss, ShieldQuestionMark } from "lucide-react"
-import { Link, useLocation, useSearchParams } from "react-router-dom"
+import { useLocation, useSearchParams } from "react-router-dom"
 import { buildStackSearchGroups, type RoleFamilyValue } from "@eve/contracts"
 
 import { AppShell } from "@/components/app-shell"
@@ -43,6 +43,7 @@ import {
 import {
   ALERT_FEEDS_SECTION_ID,
   AlertFeedsSection,
+  ConfirmFeedsStep,
   HIRING_ALERT_FEEDS_SECTION_ID,
   HiringAlertFeedsSection,
 } from "@/features/manage-alert-feeds"
@@ -157,6 +158,10 @@ function SetUpAlerts({
   stackFeeds: ReturnType<typeof useQuery<AlertFeeds>>
 }) {
   const { isOperator } = useViewer()
+  const pendingLists = [
+    ...(stackFeeds.data && stackFeeds.data.verification === null ? (["stack"] as const) : []),
+    ...(hiringFeeds.data && hiringFeeds.data.verification === null ? (["hiring"] as const) : []),
+  ]
   const panelId = useId()
   const headingId = useId()
   return (
@@ -176,6 +181,11 @@ function SetUpAlerts({
         </CollapsibleTrigger>
         <CollapsibleContent id={panelId} className="pt-5">
           <SectionStack>
+            <ConfirmFeedsStep
+              id="confirm-feeds"
+              pending={pendingLists}
+              onConfirmed={() => focusWhenReady(() => document.getElementById(ALERT_FEEDS_SECTION_ID)?.querySelector<HTMLInputElement>('input[type="url"], input'))}
+            />
             <AlertFeedsSection
               data={stackFeeds.data}
               content={stackFeeds.isError ? <LoadErrorAlert onRetry={() => void stackFeeds.refetch()} /> : <AlertFeedsBodySkeleton />}
@@ -256,31 +266,16 @@ function HiringPostsSection({ feeds }: { feeds: AlertFeeds | undefined }) {
 
 /** Exactly one empty state, in the design's order: not recorded, no feeds, waiting (design-spec r2 H7 step 7). */
 function HiringPostsEmptyState({ feeds }: { feeds: AlertFeeds }) {
-  if (!feeds.verification) {
-    return (
-      <QuietEmpty
-        icon={<ShieldQuestionMark />}
-        titleAs="h3"
-        title={h.postsEmptyUnverifiedTitle}
-        description={h.postsEmptyUnverifiedBody}
-        action={
-          <SectionLink target={HIRING_ALERT_FEEDS_SECTION_ID} inAlerts>
-            {h.postsEmptyUnverifiedAction}
-          </SectionLink>
-        }
-      />
-    )
-  }
-  if (feeds.feeds.length === 0) {
+  // find.hiring.empty: no confirmation yet and no feeds read the same, with one action that opens Set up alerts.
+  if (!feeds.verification || feeds.feeds.length === 0) {
     return (
       <QuietEmpty
         icon={<Rss />}
         titleAs="h3"
-        title={h.postsEmptyNoFeedsTitle}
-        description={h.postsEmptyNoFeedsBody}
+        title={findJobsCopy.hiring.empty}
         action={
-          <SectionLink target={HIRING_SEARCH_LINKS_SECTION_ID}>
-            {h.postsEmptyNoFeedsAction}
+          <SectionLink target={FIND_JOBS_IDS.setUpAlerts} inAlerts>
+            {findJobsCopy.alerts.action}
           </SectionLink>
         }
       />
@@ -444,6 +439,13 @@ function useHiringSearchLinks(): {
   return { state, changeFamily, retry }
 }
 
+/** Focuses the element once it exists: the Alert feeds' form mounts a render after the confirmation saves. */
+function focusWhenReady(find: () => HTMLElement | null | undefined, frames = 90) {
+  const element = find()
+  if (element) return element.focus()
+  if (frames > 0) requestAnimationFrame(() => focusWhenReady(find, frames - 1))
+}
+
 /** Scroll to a section and focus its heading (C-HP-HINT-LINK, the posts empty-state links; design-spec r2 H2, H7). */
 function focusSection(sectionId: string) {
   const section = document.getElementById(sectionId)
@@ -599,38 +601,25 @@ function PostsUnverifiedNote() {
         <ShieldQuestionMark aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         {c.postsUnverifiedNote}
       </p>
-      <SectionLink target={ALERT_FEEDS_SECTION_ID} inAlerts>{c.postsEmptyUnverifiedAction}</SectionLink>
+      <SectionLink target={FIND_JOBS_IDS.setUpAlerts} inAlerts>{findJobsCopy.alerts.action}</SectionLink>
     </SectionNote>
   )
 }
 
 /** Exactly one empty state, in the design's order: not recorded, no feeds, waiting (EPIC-0008 design-spec S3 step 3). */
 function PostsEmptyState({ feeds }: { feeds: AlertFeeds }) {
-  if (!feeds.verification) {
-    return (
-      <QuietEmpty
-        icon={<ShieldQuestionMark />}
-        titleAs="h3"
-        title={c.postsEmptyUnverifiedTitle}
-        description={c.postsEmptyUnverifiedBody}
-        action={
-          <Link
-            to={`#${ALERT_FEEDS_SECTION_ID}`}
-            className="text-sm font-medium underline underline-offset-4"
-          >
-            {c.postsEmptyUnverifiedAction}
-          </Link>
-        }
-      />
-    )
-  }
-  if (feeds.feeds.length === 0) {
+  // find.stack.empty, with the same single action.
+  if (!feeds.verification || feeds.feeds.length === 0) {
     return (
       <QuietEmpty
         icon={<Rss />}
         titleAs="h3"
-        title={c.postsEmptyNoFeedsTitle}
-        description={c.postsEmptyNoFeedsBody}
+        title={findJobsCopy.stackEmpty}
+        action={
+          <SectionLink target={FIND_JOBS_IDS.setUpAlerts} inAlerts>
+            {findJobsCopy.alerts.action}
+          </SectionLink>
+        }
       />
     )
   }

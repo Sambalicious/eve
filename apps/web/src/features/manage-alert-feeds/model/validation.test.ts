@@ -29,12 +29,12 @@ describe("checkVerification (AFV)", () => {
     expect(checkVerification({ date: "2026-10-22", basis }, new Date("2026-10-21T22:59:59Z")).date).toBe("Enter today or an earlier date.")
   })
   it.each(["", "   ", "\t\n "])("basis %j is blank", (b) => {
-    expect(checkVerification({ date: "2026-10-20", basis: b }, NOW).basis).toBe("Enter the basis for permitted use.")
+    expect(checkVerification({ date: "2026-10-20", basis: b }, NOW).basis).toBe("Enter the basis for your confirmation.")
   })
   it("all failing fields are reported together (CR-E5-01)", () => {
     expect(checkVerification({ date: "2026-10-22", basis: "   " }, NOW)).toEqual({
       date: "Enter today or an earlier date.",
-      basis: "Enter the basis for permitted use.",
+      basis: "Enter the basis for your confirmation.",
     })
   })
   const CHARS = "The basis has hidden characters Eve can't save. Type it again or paste it as plain text."

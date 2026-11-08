@@ -67,7 +67,7 @@ describe("E5.1 the Retention rule (C-RET-1 replaces C-DATA-1)", () => {
     const region = await retentionRegion()
     expect(
       within(region).getByText(
-        "Eve deletes Stack posts and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each."
+        "Eve deletes posts from your field and Hiring posts 90 days after it first finds them, and keeps no more than your newest 2,000 of each."
       )
     ).toBeVisible()
     expect(within(region).getByText(RULE)).toBeVisible()

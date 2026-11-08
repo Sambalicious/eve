@@ -57,7 +57,7 @@ export async function loadedFeeds() {
   const feeds = await feedsRegion()
   await waitFor(() =>
     expect(
-      within(feeds).queryByText("You haven't recorded permitted use") ?? within(feeds).queryByText(/^Permitted use recorded/)
+      within(feeds).queryByText(/Confirm above to add feeds\./) ?? within(feeds).queryByText(/^Confirmed on/)
     ).not.toBeNull()
   )
   return feeds

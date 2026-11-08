@@ -1,9 +1,9 @@
 import type { ReactNode } from "react"
-import { CirclePause, ShieldCheck, ShieldQuestionMark } from "lucide-react"
+import { CirclePause, ShieldCheck } from "lucide-react"
 
-import { hiringCopy as h, type AlertFeeds } from "@/entities/stack-post"
+import { findJobsCopy, hiringCopy as h, type AlertFeeds } from "@/entities/stack-post"
 import { Button } from "@/shared/ui/button"
-import { QuietEmpty, Section, SectionNote } from "@/shared/ui/section"
+import { Section, SectionNote } from "@/shared/ui/section"
 import { usePermittedUseDialog } from "../model/use-permitted-use-dialog"
 import { FeedsList } from "./feeds-list"
 import { VerifyAlertSourceDialog } from "./verify-alert-source-dialog"
@@ -41,7 +41,7 @@ export function HiringAlertFeedsSection({
 }
 
 function HiringFeedsBody({ data }: { data: AlertFeeds }) {
-  const { dialog, open, close, recordRef, updateRef, formRef } = usePermittedUseDialog(data.verification !== null)
+  const { dialog, open, close, updateRef, formRef } = usePermittedUseDialog(data.verification !== null)
 
   return (
     <div className="flex flex-col gap-4">
@@ -65,18 +65,10 @@ function HiringFeedsBody({ data }: { data: AlertFeeds }) {
           <FeedsList feeds={data.feeds} list="hiring" formRef={formRef} />
         </>
       ) : (
-        <QuietEmpty
-          icon={<ShieldQuestionMark />}
-          titleAs="h3"
-          title={h.verifyMissingTitle}
-          description={h.verifyMissingBody}
-          action={
-            <Button ref={recordRef} variant="outline" className="w-full sm:w-auto" onClick={() => open("record")}>
-              {h.verifyMissingAction}
-            </Button>
-          }
-          className="[&>div:last-child]:w-full sm:[&>div:last-child]:w-auto"
-        />
+        // Unconfirmed: the one step at the top of Set up alerts asks first; no panel and no Record button here.
+        <p className="text-sm text-muted-foreground">
+          <span>{findJobsCopy.alerts.hiringFeedsEmpty}</span> <span>{findJobsCopy.alerts.unconfirmedHint}</span>
+        </p>
       )}
       <VerifyAlertSourceDialog
         list="hiring"
