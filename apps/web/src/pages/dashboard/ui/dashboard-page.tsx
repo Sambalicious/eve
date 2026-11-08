@@ -74,8 +74,8 @@ export function DashboardPage() {
   // Unknown counts are not zero.
   const nothingNeedsYou =
     summary.data !== undefined && blocked + uncertain + awaitingSamples === 0 && notifyFailure === null
-  // AC-2.1: nothing uploaded yet means the Upload screen. A draft or a drafting resume keeps Home, with the link back.
-  if (profile.data && !profile.data.inUse && !profile.data.draft && !profile.data.drafting) return <Navigate to="/welcome" replace />
+  // AC-2.1: nothing uploaded yet means the Upload screen (a user with Advanced on is an existing user and stays). A draft or a drafting resume keeps Home, with the link back.
+  if (!advanced && profile.data && !profile.data.inUse && !profile.data.draft && !profile.data.drafting) return <Navigate to="/welcome" replace />
   return (
     <AppShell title={homeCopy.title} description={homeCopy.description}>
       <div className="flex max-w-[760px] flex-col gap-7 px-4 lg:px-6">

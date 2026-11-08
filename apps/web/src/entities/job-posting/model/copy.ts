@@ -105,18 +105,21 @@ export const jobPostingCopy = {
   requisitionLabel: "Requisition ID",
   /** C-EMPTY-2. */
   emptyFirstRun: {
-    title: "No Job Postings yet",
-    text: "Discovery runs every day at 08:00 WAT across your enabled Job Sources. You can also paste a job link.",
-    action: "Choose Job Sources",
+    title: "No jobs yet",
+    /** Copy deck jobs.empty.all (PROPOSAL). */
+    text: "Every job Eve finds or you paste appears here. Paste one on Home to start.",
+    action: "Find jobs",
   },
   /** Ranked tab empty, later. */
   emptyRanked: {
-    title: "Nothing eligible right now",
-    text: "No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped by rules and Excluded families tabs.",
+    title: "No good matches yet",
+    /** Copy deck jobs.empty.good (PROPOSAL). */
+    text: "Jobs that fit your profile appear here. Paste one on Home or set up alerts.",
   },
   /** copy-b1 keys 69 to 75 (EPIC-0002 B1, F18a). */
   emptySkipped: {
     title: "Nothing ruled out",
+    /** Copy deck jobs.empty.notMatch (PROPOSAL). */
     text: "Jobs Eve rules out appear here, with the reason.",
   },
   emptyExcludedNone: {

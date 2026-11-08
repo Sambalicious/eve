@@ -12,6 +12,8 @@ export function viewerQueryOptions() {
     queryFn: fetchViewer,
     staleTime: 5 * 60 * 1000,
     retry: false,
+    // A failed read stays failed (safe view) until a reload: a refetch on every mount would flip the shell back to its loading state.
+    retryOnMount: false,
   })
 }
 

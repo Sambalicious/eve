@@ -32,6 +32,7 @@ export {
 export {
   applicationId,
   createDocumentsApi,
+  linkOutcomes,
   readyApplication,
   tailoredDocument,
   TINY_PDF,

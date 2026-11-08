@@ -376,7 +376,7 @@ function EmptyState({ first }: { first: boolean }) {
       icon={<BriefcaseBusiness />}
       title={copy.title}
       description={copy.text}
-      action={first && <ButtonLink to="/sources">{postingsCopy.firstRun.action}</ButtonLink>}
+      action={first && <ButtonLink to="/find-jobs">{postingsCopy.firstRun.action}</ButtonLink>}
     />
   )
 }

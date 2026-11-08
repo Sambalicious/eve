@@ -189,11 +189,9 @@ function Card({
         <MoveMenu title={title} options={card.options} busy={pending} onPick={(option) => onPick(card, option)} />
       </div>
       {app.company && app.roleTitle && <p className="truncate text-[0.8125rem] text-muted-foreground">{app.company}</p>}
-      {detail && <p className="truncate text-[0.8125rem] text-muted-foreground" title={detail}>{detail}</p>}
-      {placement.employerAsked && <p className="truncate text-[0.8125rem] text-muted-foreground">{boardReasonCopy.employerAsked}</p>}
-      {placement.automatic && (
+      {placement.automatic ? (
         <p className="text-[0.8125rem] text-muted-foreground">
-          {placement.column === "sending" ? c.move.automaticSending : c.move.automaticNeedsYou}
+          {placement.reason}
           {link && (
             <>
               {" "}
@@ -203,7 +201,14 @@ function Card({
             </>
           )}
         </p>
+      ) : (
+        detail && (
+          <p className="truncate text-[0.8125rem] text-muted-foreground" title={detail}>
+            {detail}
+          </p>
+        )
       )}
+      {placement.employerAsked && <p className="truncate text-[0.8125rem] text-muted-foreground">{boardReasonCopy.employerAsked}</p>}
     </div>
   )
 }

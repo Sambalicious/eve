@@ -46,7 +46,7 @@ const container = (width: string, children: ReactNode, gap = "gap-7") => (
  */
 const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
   ["/dashboard", () => ({ title: "Home", description: "Paste a job. Eve checks how well it fits your profile, then prepares a resume and cover letter.", content: <DashboardSkeleton /> })],
-  ["/profile", () => ({ title: "Career Profile", content: container("max-w-[960px]", <ProfileSkeleton />) })],
+  ["/profile", () => ({ title: "Profile", description: "The facts Eve may use. Every resume and cover letter it writes comes from these and nothing else.", content: container("max-w-[960px]", <ProfileSkeleton />) })],
   ["/answers", () => ({ title: "Form answers", content: container("max-w-[760px]", <AnswersSkeleton />) })],
   ["/postings", () => ({ title: "Jobs", description: "Jobs Eve found and jobs you pasted, with how well each fits your profile.", content: <PostingsSkeleton /> })],
   [

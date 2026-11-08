@@ -1,6 +1,7 @@
-import type { ApplicationDetail, JobPostingDetail, Submission } from "@eve/contracts"
+import type { ApplicationDetail, JobPostingDetail, MeResponse, Submission } from "@eve/contracts"
+import { inviteeMe, operatorMe } from "@/shared/testing/me-api"
 
-import { approvedState, defaultJobCriteria, type CareerSetupState } from "@/shared/testing/career-setup-api"
+import { approvedState, defaultJobCriteria, version, type CareerSetupState } from "@/shared/testing/career-setup-api"
 import { storedOverride } from "@/shared/testing/apply-anyway-fake"
 import { dated, pastedPosting, rankedPosting, strongMatch, UNDATED, type DiscoveryState } from "@/shared/testing/discovery-api"
 import { preferencesRecord, type PreferencesApiState } from "@/shared/testing/preferences-api"
@@ -16,6 +17,10 @@ import { FEED_A, FEED_B, HFEED_A, HFEED_B, storedFeed, storedPost, verifiedOn20O
  */
 export interface PreviewScenario {
   readonly description: string
+  /** EPIC-0011: the `GET /v1/me` body (default: the Operator with Advanced on). */
+  readonly me?: MeResponse
+  /** EPIC-0011: Outcomes seeded by Application id, oldest first, so the board has cards in every column. */
+  readonly outcomes?: readonly { applicationId: string; type: "confirmation" | "rejection" | "interview_invitation" | "request_for_action" | "offer" }[]
   readonly discovery: Partial<DiscoveryState>
   readonly career?: Partial<CareerSetupState>
   /** EPIC-0007 Phase 3: Stack posts and Hiring feeds, record and posts. */
@@ -290,7 +295,65 @@ function rowCases(list: "hiring" | "stack") {
 const stackRows = rowCases("stack")
 const hiringRows = rowCases("hiring")
 
+const E11 = {
+  draft: "e1100000-0000-4000-8000-000000000001",
+  applied: "e1100000-0000-4000-8000-000000000002",
+  interview: "e1100000-0000-4000-8000-000000000003",
+  offer: "e1100000-0000-4000-8000-000000000004",
+  closed: "e1100000-0000-4000-8000-000000000005",
+  blocked: "e1100000-0000-4000-8000-000000000006",
+  queued: "e1100000-0000-4000-8000-000000000007",
+  employerAsked: "e1100000-0000-4000-8000-000000000008",
+} as const
+
+/** EPIC-0011: one Application per board column, plus a blocked and a queued one. */
+function e11Applications(): { app: ApplicationDetail; submission: Submission }[] {
+  const app = (id: string, roleTitle: string, company: string, o: Partial<ApplicationDetail> = {}) =>
+    readyApplication({ id, jobPostingId: id.replace("e1100000", "e1200000"), roleTitle, company, requisitionId: `R-${id.slice(-3)}`, ...o })
+  return [
+    { app: app(E11.draft, "Senior Frontend Engineer", "Acme Payments"), submission: submission() },
+    { app: app(E11.applied, "Staff Engineer", "Initech", { createdAt: "2026-11-05T09:00:00.000Z" }), submission: submission({ state: "manual", manualCompletedAt: "2026-11-05T10:00:00.000Z" }) },
+    { app: app(E11.interview, "Frontend Lead", "Globex", { createdAt: "2026-11-04T09:00:00.000Z" }), submission: submission() },
+    { app: app(E11.offer, "Platform Engineer", "Hooli", { createdAt: "2026-11-03T09:00:00.000Z" }), submission: submission() },
+    { app: app(E11.closed, "Mobile Engineer", "Umbrella", { createdAt: "2026-11-02T09:00:00.000Z" }), submission: submission() },
+    {
+      app: app(E11.blocked, "Frontend Engineer", "Contoso", { createdAt: "2026-11-01T09:00:00.000Z" }),
+      submission: submission({ state: "blocked", kind: "automatic", blockedReason: "captcha", blockedAt: "2026-11-05T10:00:00.000Z" }),
+    },
+    { app: app(E11.queued, "Full Stack Engineer", "Wayne Enterprises", { createdAt: "2026-10-31T09:00:00.000Z" }), submission: submission({ state: "queued", kind: "automatic" }) },
+    { app: app(E11.employerAsked, "Design Engineer", "Stark Industries", { createdAt: "2026-10-30T09:00:00.000Z" }), submission: submission({ state: "manual", manualCompletedAt: "2026-11-01T10:00:00.000Z" }) },
+  ]
+}
+
+const e11Outcomes = [
+  { applicationId: E11.interview, type: "interview_invitation" },
+  { applicationId: E11.offer, type: "offer" },
+  { applicationId: E11.closed, type: "rejection" },
+  { applicationId: E11.employerAsked, type: "interview_invitation" },
+  { applicationId: E11.employerAsked, type: "request_for_action" },
+] as const
+
 export const scenarios = {
+  simple: {
+    description: "EPIC-0011: invited non-Operator, Advanced off, the simpler note due, a board in every column. Open /dashboard, /applications, /find-jobs, /settings",
+    me: inviteeMe(),
+    discovery: { postings: board(), waitingToBeCheckedCount: 2, waitingReason: "checks_not_enabled" as const, checkAgainMovesTo: "waiting_to_be_checked" as const },
+    applications: e11Applications(),
+    outcomes: e11Outcomes,
+  },
+  advanced: {
+    description: "EPIC-0011: the Operator with Advanced on and a board in every column plus Sending and Needs you. Open /dashboard, /applications, /settings",
+    me: operatorMe(),
+    discovery: { postings: board() },
+    applications: e11Applications(),
+    outcomes: e11Outcomes,
+  },
+  newcomer: {
+    description: "EPIC-0011: a new invitee with no resume. Home goes to /welcome",
+    me: inviteeMe({ simplerNoteDue: false }),
+    discovery: { postings: [] },
+    career: { approval: null, versions: [] } as Partial<CareerSetupState>,
+  },
   board: {
     description: "Operator board: rows aged 31-60, Not checked yet, failure lines, hidden line (1,293), Check again (4) queues checks",
     discovery: {
@@ -535,6 +598,7 @@ export type ScenarioName = keyof typeof scenarios
 /** Approved provider plus Job criteria that fill the Stack posts and Hiring search links (EPIC-0007 Phase 1 preview). */
 export const previewCareer: Partial<CareerSetupState> = {
   ...approvedState(),
+  versions: [version(1, "approved")],
   jobCriteria: {
     ...defaultJobCriteria(),
     frameworks: ["React", "Next.js", "NestJS"],

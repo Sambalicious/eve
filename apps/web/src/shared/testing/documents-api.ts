@@ -48,6 +48,8 @@ export interface DocumentsState {
    * `submissionOf` (state and kind) or is null/false.
    */
   board: Record<string, Partial<BoardFields>>
+  /** The Application's Outcomes, oldest first (v1.28.0 C4 derives `latestOutcome` and `requestForAction`); `linkOutcomes` points it at the controls fake. */
+  outcomesOf: (applicationId: string) => readonly { id: string; type: string; createdAt: string }[]
   /** What a generation turns the Application into once it runs. */
   nextGeneration: (app: ApplicationDetail) => ApplicationDetail
   /**
@@ -152,6 +154,10 @@ function listItemOf(app: ApplicationDetail, state: DocumentsState): ApplicationL
     latestOutcome: null,
     requestForAction: false,
   }
+  const outcomes = state.outcomesOf(app.id)
+  const placing = outcomes.filter((o) => o.type !== "request_for_action").at(-1)
+  if (placing) base.latestOutcome = { id: placing.id, type: placing.type as NonNullable<BoardFields["latestOutcome"]>["type"], createdAt: placing.createdAt }
+  base.requestForAction = outcomes.at(-1)?.type === "request_for_action"
   return { ...summaryOf(app), ...base, ...state.board[app.id] }
 }
 
@@ -163,6 +169,7 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
     postingOf: () => undefined,
     submissionOf: () => ({ state: null, isSample: false }),
     board: {},
+    outcomesOf: () => [],
     nextGeneration: (app) => readyApplication({ ...app, state: "documents_ready", careerProfileVersion: 1, documents: [tailoredDocument(app.id, "resume"), tailoredDocument(app.id, "cover_letter")] }),
     retention: { today: "2026-10-20", waiting: [] },
     ...initial,
@@ -335,3 +342,8 @@ export type DocumentsApi = ReturnType<typeof createDocumentsApi>
 
 /** Read-only defaults: a contact with a name, no Applications. */
 export const freshDocumentsHandlers = createDocumentsApi().handlers.filter((_, i) => i === 0 || i === 2 || i === 7)
+
+/** Points the Applications list's `latestOutcome` and `requestForAction` at the Outcomes the controls fake holds. */
+export function linkOutcomes(documents: { state: DocumentsState }, controls: { state: { outcomes: readonly { id: string; applicationId: string; type: string; createdAt: string }[] } }) {
+  documents.state.outcomesOf = (id) => controls.state.outcomes.filter((o) => o.applicationId === id)
+}

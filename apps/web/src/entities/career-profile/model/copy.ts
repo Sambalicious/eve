@@ -3,7 +3,9 @@ const countFormat = new Intl.NumberFormat("en-US")
 
 /** Career Profile copy from design-spec.r3.md, copy catalogue. Exact strings. */
 export const careerProfileCopy = {
-  pageTitle: "Career Profile",
+  pageTitle: "Profile",
+  /** AC-8.1. No copy deck slot yet: PROPOSAL, raised as BLOCKER[copywriter]. */
+  pageDescription: "The facts Eve may use. Every resume and cover letter it writes comes from these and nothing else.",
   uploadDisabled: "Approve Anthropic before uploading your resume.", // C-PROFILE-1
   reviewAndApprove: "Review and approve", // C-PROFILE-1 action
   chooseResume: "Choose resume", // C-PROFILE-UP-1
