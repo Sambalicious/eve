@@ -63,7 +63,7 @@ import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
 import { QuietEmpty, Section, SectionNote, SectionStack } from "@/shared/ui/section"
 
 /** Section ids. The old ids keep resolving: `#posts` is mapped to `#practitioner-posts` by the `/stack-posts` redirect. */
-export const FIND_JOBS_IDS = {
+const FIND_JOBS_IDS = {
   searchLinks: "search-links",
   hiringPosts: "hiring-posts",
   practitionerPosts: "practitioner-posts",
@@ -102,11 +102,10 @@ function FindJobsSections() {
   )
   const { hash } = useLocation()
   const opensAlerts = ALERT_HASHES.includes(decodeURIComponent(hash.slice(1)))
-  const [alertsOpen, setAlertsOpen] = useState(opensAlerts)
-  // A link to something inside Set up alerts opens it, also when the page is already showing.
-  useEffect(() => {
-    if (opensAlerts) setAlertsOpen(true)
-  }, [opensAlerts])
+  // A link to something inside Set up alerts opens it; the user's own toggle wins until the hash changes.
+  const [choice, setChoice] = useState<{ hash: string; open: boolean } | null>(null)
+  const alertsOpen = choice !== null && choice.hash === hash ? choice.open : opensAlerts
+  const setAlertsOpen = (open: boolean) => setChoice({ hash, open })
   useScrollToHash(hiringFeeds.data !== undefined && stackFeeds.data !== undefined && (!opensAlerts || alertsOpen))
   return (
     <OpenAlertsContext value={() => setAlertsOpen(true)}>
