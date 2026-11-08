@@ -93,7 +93,7 @@ test.describe("columns (AC-6.1)", () => {
     await signIn(context, ADA.email)
     await openBoard(page)
     await expect(card(page, "Needs you", "Safety")).toBeVisible()
-    await expect(card(page, "Needs you", "Safety").getByRole("link", { name: /blocked/i })).toHaveAttribute("href", /\/blocked/)
+    await expect(card(page, "Needs you", "Safety").getByRole("link", { name: E11.seeNeedsYou })).toHaveAttribute("href", /\/blocked/)
   })
 
   test("BRD:47 an empty board says what will appear and offers one action", async ({ page, context }) => {
@@ -255,7 +255,8 @@ test.describe("moves (AC-6.3 to AC-6.6)", () => {
     await openBoard(page)
     await card(page, "Draft", "Detail").getByRole("link").first().click()
     await expect(page).toHaveURL(new RegExp(`/applications/${app.id}$`))
-    await expect(page.getByRole("link", { name: /document|resume|cover letter/i }).first()).toBeVisible()
+    // Wave 3: the detail holds its tailored documents in a "Documents" region (the breadcrumb link is Applications).
+    await expect(page.getByRole("region", { name: E11.documentsRegion })).toBeVisible()
     const documents = await page.goto("/documents")
     expect(documents?.status()).toBeLessThan(400)
   })

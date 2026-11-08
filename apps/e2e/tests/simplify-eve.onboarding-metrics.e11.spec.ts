@@ -190,7 +190,7 @@ test.describe("baseline metrics (prd.r1.md Success metrics)", () => {
     page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname) })
     await page.goto("/dashboard")
     await page.getByRole("link", { name: /open the application|Metric Prepared/i }).first().click()
-    await expect(page.getByRole("link", { name: /resume|document|cover letter/i }).first()).toBeVisible()
+    await expect(page.getByRole("region", { name: E11.documentsRegion })).toBeVisible()
     const distinct = [...new Set(visited)]
     writeFileSync(path.join(E2E_DIR, "test-results", "epic-0011-metrics-screens.json"), JSON.stringify({ visited: distinct }, null, 2))
     expect(distinct.length).toBeLessThanOrEqual(3)

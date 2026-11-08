@@ -15,6 +15,9 @@ export const E11 = {
   navPauseCost: "Pause and cost",
   navRemoved: ["Documents", "Job Sources", "Stack posts", "Approved Answers", "Existing applications"] as const,
   needsYou: "Needs you",
+  seeNeedsYou: "See what needs you", // board card link on a Needs you card (FE wave 3; PROPOSAL)
+  notAvailable: "Automatic applying isn't available on your account yet.", // single not-available note on automation pages for a non-Operator (F-02 decision; PROPOSAL)
+  documentsRegion: "Documents", // Application detail: the region that holds the tailored documents
   // Advanced switch (settings.advanced.*, hidden.*)
   advancedHeading: "Advanced: automatic applying", // EXACT
   switchLabel: "Show automatic applying", // PROPOSAL

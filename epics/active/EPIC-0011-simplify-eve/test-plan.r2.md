@@ -40,3 +40,9 @@ Made deterministic. It now registers waits for both list reads that Not a match 
 ## Not chased (Frontend fixing in parallel)
 
 NAV:89 / NAV:88 account-menu Data and privacy, ADV:141, copy audit F-03, and stale tab-name and old-submission-words copy. Strings stay in the shared copy files.
+
+## After FE waves 2 and 3 (candidate `75defa94`)
+
+Selectors and strings updated in the shared copy file (`support/epic-0011-copy.ts`): the Needs you card link is "See what needs you" (BRD:41); the Application detail holds its documents in a "Documents" region and the breadcrumb link is Applications (BRD:249, M4); a non-Operator on an automation page after Turn on Advanced sees the single note "Automatic applying isn't available on your account yet." (ADV:141 now has an Operator variant that asserts the page content and a non-Operator variant that asserts the note and no load error; this is the F-02 decision). NAV:88 now passes without edits.
+
+Full e2e run on this candidate before the four fixes above: 619 passed, 8 skipped (5 `wizard-step3.b1`, skipped on main as well, and the 3 superseded scenarios), 4 failed (the four above, all test defects); after the fixes the 121 EPIC-0011 journeys pass (120 + the Operator variant rerun). API int `qa-epic-0011-*` 98/98. ST:202 (`qa-epic-0011-st202-summary-words.spec.ts`, 2 tests) is still red: the daily summary email still renders "Skipped" and "N skipped". The copy audit (`pnpm --filter @eve/e2e test`) was not rerun for this final state.
