@@ -112,7 +112,7 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
     await hiring.submit(ASHBY_JOB_URL)
     const status = hiring.resultStatus()
     await expect(status.getByText(COPY.created, { exact: true })).toBeVisible()
-    await expect(status.getByText(/^(Checking|Waiting to be checked|Skipped|Excluded|Ranked)$/)).toBeVisible()
+    await expect(status.getByText(/^(Checking|Good match|Not a match|Couldn't check|Hidden)$/)).toBeVisible()
     const stored = await postingsWithUrl(ASHBY_JOB_URL)
     expect(stored).toHaveLength(1)
     await expect(status.getByRole("link", { name: COPY.view, exact: true })).toHaveAttribute("href", `/postings/${stored[0]!.id}`)

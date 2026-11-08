@@ -56,7 +56,6 @@ test.describe("the description panel in every paste form (PD-1.1, PD-1.3)", () =
   })
 
   for (const [label, open] of [
-    ['"Add a job link" on Home', async (page: Page) => { await page.goto("/dashboard"); return addJobLink(page) }],
     ['"Add a job link" on Job Postings', async (page: Page) => { await page.goto("/postings"); return addJobLink(page) }],
     ['"Check this job" in the Hiring view', async (page: Page) => { const hiring = new HiringPage(page); await hiring.open(); return hiring.checkSection() }],
   ] as const) {
@@ -73,8 +72,26 @@ test.describe("the description panel in every paste form (PD-1.1, PD-1.3)", () =
     })
   }
 
-  test("PD:167 30,001 characters: C-PD-22 shows, send is unavailable and no request is sent", async ({ page }) => {
+  // EPIC-0011 R1: Home's "Add a job link" form is replaced by one paste box (link or description in the same field).
+  test("PD:44 (Home, EPIC-0011) the one paste box takes a pasted description: Job title and Company appear for text, and the request carries description, title and company", async ({ page }) => {
+    const company = `${PD_PREFIX} Home Box`
     await page.goto("/dashboard")
+    const box = page.getByRole("textbox", { name: "Job link or description" })
+    await expect(box).toBeVisible()
+    await expect(page.getByRole("textbox", { name: "Job title", exact: true })).toHaveCount(0)
+    await box.fill(description("QA-E2E-PD-HOME"))
+    await page.getByRole("textbox", { name: "Job title", exact: true }).fill(TITLE)
+    await page.getByRole("textbox", { name: "Company", exact: true }).fill(company)
+    const pasted = page.waitForResponse(isPaste)
+    await page.getByRole("button", { name: "Check this job", exact: true }).click()
+    const response = await pasted
+    expect(response.status()).toBe(201)
+    expect(response.request().postDataJSON()).toMatchObject({ description: description("QA-E2E-PD-HOME"), title: TITLE, company })
+    expect(await response.json()).toMatchObject({ descriptionOutcome: "stored", posting: { origin: "pasted_description" } })
+  })
+
+  test("PD:167 30,001 characters: C-PD-22 shows, send is unavailable and no request is sent", async ({ page }) => {
+    await page.goto("/postings")
     const form = addJobLink(page)
     await form.getByRole("textbox").first().fill("https://careers.flutterwave.com/jobs/senior-frontend-42")
     await openPanel(form)
@@ -97,10 +114,10 @@ test.describe("journey: paste a description → evaluated → Prepare documents 
     await signIn(context, ADA.email)
   })
 
-  test("PD:58 / EV:182 / DOC:25 / MO:75 / DOC:146 description only from Home, through to the ATS card, never offering queue or sample", async ({ page }) => {
+  test("PD:58 / EV:182 / DOC:25 / MO:75 / DOC:146 description only from Job Postings (Home's form became the in-place paste box, see PD:44 Home), through to the ATS card, never offering queue or sample", async ({ page }) => {
     const company = `${PD_PREFIX} Paystack`
     const text = description("QA-E2E-PD-F1")
-    await page.goto("/dashboard")
+    await page.goto("/postings")
     const form = addJobLink(page)
     await openPanel(form)
     await fillDescription(form, text, TITLE, company)
