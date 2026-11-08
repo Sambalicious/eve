@@ -178,3 +178,18 @@ Security verdict: **PASS** on `4a5f9ea5` (same code as the QA r3 candidate `8ff5
 - B-01 (invitees without settings rows get 500s) is an availability problem that fails closed and leaks nothing. It is not a security issue. If it is fixed with defaults, those defaults must be the narrowest ones.
 
 Four Low items are worth fixing but do not block: `/find-jobs#%` crashes the page, the Advanced switch looks changeable when `/v1/me` fails, a failed migration can report the wrong error, and some threat-model regression tests are missing. The QA gate is still NOT VERIFIED on B-02 (commit structure), and this review does not clear that. Nothing here authorizes merge or deployment.
+
+## Delta check: 9b0427d6 (CR-01), reviewed at HEAD 48b67b51
+
+Scope: `git diff 4a5f9ea5 48b67b51 -- apps packages`. The only product change is `apps/web/src/features/enable-automatic-submission/model/use-enable-automatic.ts`, which gains 4 lines. Everything else is test-only: the `submission-api.ts` MSW fake (linked to the `/v1/me` fixture state), the `epic-0011-helpers.tsx` wiring, the `epic-0011-cr01.test.tsx` web test and the `simplify-eve.cr01.e11.spec.ts` e2e spec. Nothing changed under `apps/api` or `packages`.
+
+| Question | Finding |
+|---|---|
+| New request? | No new endpoint. `onSuccess` of `PUT /v1/submission/automatic` calls `invalidateQueries({ queryKey: viewerQueryKey })`. That refetches the existing `GET /v1/me` (session cookie, no body, no Candidate id), only after a successful, user-confirmed, CSRF-carrying write |
+| New data in the cache? | No. The refetch fills the same `["viewer"]` entry from the strict `meResponseSchema` parse, giving the caller's own five flags. The cache is still cleared on sign-out |
+| Auth or CSRF change? | None. The mutation's `ensureCsrfToken` path and the server guards are unchanged |
+| Fail-open display? | No. The change moves the display toward the server state (Advanced on and locked), and it is the fix for a stale "off and unlocked" view. If the refetch fails, TanStack Query keeps the previous data, so `useViewer` does not drop to `SAFE_VIEWER`. The view stays at its pre-enable value, which is the pre-fix behaviour and no worse. SEC-C-02 is unchanged. Even then, the server refuses turning Advanced off with `409 advanced_locked` |
+| Server-side lock? | Unchanged. No `apps/api` diff. D4 lock order and the `automatic ⇒ advanced` invariant stay as reviewed |
+| Test code | The e2e spec uses the existing `signIn`/db support helpers against the real stack and adds no bypass to product code. The MSW fake change is test-only |
+
+Delta verdict: **PASS**. The change opens nothing, and the earlier verdict and Low findings carry over unchanged. It does not authorize merge or deployment.
