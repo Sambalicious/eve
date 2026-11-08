@@ -52,7 +52,7 @@ describe("Job Posting detail (F4)", () => {
     })
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
 
-    expect(await screen.findByText("Excluded: violated location rule.")).toBeVisible()
+    expect(await screen.findByText("This job needs a location that doesn't fit your criteria.")).toBeVisible()
     expect(rule("Location")).toHaveAccessibleName("Location: Violated")
     expect(rule("Location")).toHaveTextContent("Remote, US only")
     expect(rule("Pay")).toHaveAccessibleName("Pay: Unverified")
@@ -108,14 +108,14 @@ describe("Job Posting detail (F4)", () => {
       { coveredCount: 2, totalCount: 3 },
       "Weak because only 66% of the core responsibilities are backed by a fact. It needs 70%.",
       // EPIC-0004 AC 2.6 supersedes C-SKIP-4 for weak_core_match (migration-and-compatibility.feature header).
-      "Skipped: core Match 66% is below your 70%.",
+      "Your profile backs only 66% of the core responsibilities. Your minimum is 70%.",
       "weak_core_match",
     ],
     [
       "no_core_responsibilities",
       { coveredCount: 0, totalCount: 0, coreResponsibilities: [] as [] },
       "Weak because the assistant couldn't find any core responsibilities in this posting, so there's nothing to match against.",
-      "Skipped: no core responsibilities found in the posting, so the Match can't be checked.",
+      "Eve found no core responsibilities in this job, so it can't check the match.",
       "no_core_responsibilities",
     ],
   ] as const)("weak Match (%s) shows its reason line and skip line", async (weakReason, counts, reasonLine, skip, skipReason) => {
@@ -155,10 +155,10 @@ describe("Job Posting detail (F4)", () => {
         'Weak because a mandatory requirement isn\'t met: "Professional Kotlin Android experience". No fact in your Career Profile covers it.'
       )
     ).toBeVisible()
-    expect(screen.getByText('Skipped: uncovered mandatory prerequisite "Professional Kotlin Android experience".')).toBeVisible()
+    expect(screen.getByText("Your profile doesn't back a must-have for this job: \"Professional Kotlin Android experience\".")).toBeVisible()
   })
 
-  it("Himalayas posting: Manual Application, via Himalayas credit, and Open employer page goes to its applicationLink", async () => {
+  it("Himalayas posting: no Manual Application badge, the employer-site line, via Himalayas credit, and Open employer page goes to its applicationLink", async () => {
     const posting = rankedPosting({
       origin: "remote_board",
       applicationSystem: "Himalayas",
@@ -173,15 +173,14 @@ describe("Job Posting detail (F4)", () => {
     })
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
 
-    expect(await screen.findByText("Manual Application")).toBeVisible()
+    expect(await screen.findByRole("link", { name: /via Himalayas/ })).toBeVisible()
+    expect(screen.queryByText("Manual Application")).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: /via Himalayas/ })).toHaveAttribute("href", "https://himalayas.app")
     expect(screen.getByRole("link", { name: /Open employer page/ })).toHaveAttribute(
       "href",
       "https://himalayas.app/companies/acme/jobs/frontend/apply"
     )
-    expect(
-      screen.getByText("Not submitted automatically: Himalayas isn't a supported Application System. You can prepare it as a Manual Application.")
-    ).toBeVisible()
+    expect(screen.getByText("You'll apply on the employer's site")).toBeVisible()
   })
 
   it("Checking shows the status and skeletons, not empty panels", async () => {
@@ -192,7 +191,7 @@ describe("Job Posting detail (F4)", () => {
     expect(screen.queryByRole("region", { name: "Eligibility" })).not.toBeInTheDocument()
   })
 
-  it("a link saved during the cost pause shows Waiting to be checked, C-LINK-10, the link, and no panels", async () => {
+  it("a link saved during the cost pause shows Checking, C-LINK-10, the link, and no panels", async () => {
     const posting = rankedPosting({
       status: "waiting_to_be_checked",
       rank: null,
@@ -207,7 +206,7 @@ describe("Job Posting detail (F4)", () => {
     openDiscovery(`/postings/${posting.id}`, { postings: [posting] })
 
     expect(await screen.findByRole("heading", { level: 1, name: "https://jobs.lever.co/globex/abc-123" })).toBeVisible()
-    expect(screen.getByText("Waiting to be checked")).toBeVisible()
+    expect(screen.getByText("Checking")).toBeVisible()
     expect(screen.getByText(/^Saved on 19 Oct 2026 while paid automation was paused for cost\./)).toBeVisible()
     expect(screen.getByRole("link", { name: /Open employer page/ })).toBeVisible()
     expect(screen.queryByRole("region", { name: "Eligibility" })).not.toBeInTheDocument()

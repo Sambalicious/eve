@@ -76,7 +76,7 @@ export function SampleReviewPage() {
       : null
 
   return (
-    <AppShell>
+    <AppShell advancedOnly>
       <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 px-4 lg:px-6">
         <Breadcrumb>
           <BreadcrumbList>

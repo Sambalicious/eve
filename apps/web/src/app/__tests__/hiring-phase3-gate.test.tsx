@@ -4,7 +4,7 @@ import type { RoleFamilyValue } from "@eve/contracts"
 
 import { ownRecord21Oct, rankedPosting, storedPost } from "@/shared/testing"
 import { openDocuments } from "./documents-helpers"
-import { checkRegion, openHiring } from "./hiring-view-helpers"
+import { checkRegion, openHiringFeeds as openHiring } from "./hiring-view-helpers"
 
 /**
  * EPIC-0007 Phase 3 QA gate: component tests for @phase3 scenarios in Gherkin r6 that

@@ -47,7 +47,7 @@ export function ProfilePage() {
   const aiProvider = useQuery(aiProviderQueryOptions())
 
   return (
-    <AppShell title={careerProfileCopy.pageTitle}>
+    <AppShell title={careerProfileCopy.pageTitle} description={careerProfileCopy.pageDescription}>
       <div className="flex w-full max-w-[960px] flex-col gap-7 px-4 lg:px-6">
         {profile.isError || aiProvider.isError ? (
           <LoadErrorAlert

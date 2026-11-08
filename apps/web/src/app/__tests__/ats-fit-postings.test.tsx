@@ -6,7 +6,7 @@ import { openDiscovery } from "./discovery-helpers"
 
 describe("ATS fit on Job Postings", () => {
   it("shows a ranked posting's ATS fit next to its Match, and nothing for a posting scored before ATS", async () => {
-    openDiscovery("/postings?tab=ranked", {
+    openDiscovery("/postings?tab=good", {
       postings: [
         rankedPosting({ title: "Staff Frontend Engineer", match: { ...strongMatch(), atsFit: 67 } }),
         rankedPosting({ title: "Senior Frontend Engineer", match: strongMatch(), rank: 2 }),

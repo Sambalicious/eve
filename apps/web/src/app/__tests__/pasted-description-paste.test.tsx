@@ -469,7 +469,7 @@ describe("PD-6.3, PD-6.4 waiting results (SAFE:152, SAFE:195)", () => {
     expect(line).toHaveTextContent(
       /^Saved\. Eve checks it when paid automation resumes on \d{1,2} [A-Z][a-z]{2} \d{4}, or sooner if the ceiling is raised\./
     )
-    expect(within(line).getByText("Waiting to be checked")).toBeVisible()
+    expect(within(line).getByText("Checking")).toBeVisible()
     expect(within(line).getByRole("link", { name: "View it" })).toBeVisible()
   })
 

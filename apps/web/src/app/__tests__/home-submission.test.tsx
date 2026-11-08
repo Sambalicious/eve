@@ -37,7 +37,7 @@ describe("Home: automation status, today's cap and Needs you", () => {
     expect(await within(list).findByRole("link", { name: "Samples awaiting review, 1" })).toHaveAttribute("href", "/activation")
     expect(within(list).getByRole("link", { name: "Blocked Applications, 2" })).toHaveAttribute("href", "/blocked")
     expect(within(list).getByRole("link", { name: "Uncertain Submissions, 1" })).toHaveAttribute("href", "/uncertain")
-    expect(await screen.findByRole("link", { name: "Activation Gate, 1" })).toBeVisible()
+    expect(await screen.findByRole("link", { name: "Check first sends, 1" })).toBeVisible()
   })
 
   it("after the gate passed the samples row is gone; on shows C-GATE-4", async () => {
@@ -52,7 +52,7 @@ describe("Home: automation status, today's cap and Needs you", () => {
     const cap = await capCard()
     expect(cap).toHaveTextContent("Today's cap is reached. Automatic submission resumes at 00:00 WAT.")
     expect(cap).toHaveTextContent("2 Job Posting(s) queued for tomorrow.")
-    expect(within(cap).getByRole("link", { name: "See them" })).toHaveAttribute("href", "/postings?tab=ranked")
+    expect(within(cap).getByRole("link", { name: "See them" })).toHaveAttribute("href", "/postings?tab=good")
     expect(within(cap).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "5")
   })
 

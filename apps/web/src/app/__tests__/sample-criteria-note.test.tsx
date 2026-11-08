@@ -14,9 +14,9 @@ import { entry, openSubmission } from "./submission-helpers"
  */
 const TITLE = "This posting no longer meets your job criteria."
 const BODY = "You can still approve or reject this sample."
-const WEAK_LINE = "Skipped: core Match 70% is below your 80%."
-const WEAK_FALLBACK = "Skipped: core Match isn't strong enough."
-const TECH_LINE = "Skipped: doesn't mention your frameworks or technologies."
+const WEAK_LINE = "Your profile backs only 70% of the core responsibilities. Your minimum is 80%."
+const WEAK_FALLBACK = "Your profile doesn't back enough of the core responsibilities."
+const TECH_LINE = "This job doesn't mention the technologies you told Eve to look for."
 const C_SAMPLE_8 = 'This form has a required question with no Approved Answer: "Years of Vue.js?". Approving will block the Application instead of submitting it.'
 const SUBMITTING = "Submitting…"
 const CONFIRMED = "Submitted to Acme Payments. Confirmed by Confirmation page. 3 of 5 samples approved."
@@ -130,7 +130,7 @@ describe("Sample review: criteria note shows (checks 2 to 4, 12, 15)", () => {
 
   it("worst case: 99 of 100 at 100% reads 99%, not 100%", async () => {
     open(skippedWeak({ match: weakMatch(99, 100, 100) }))
-    expect(await findNote()).toHaveTextContent("Skipped: core Match 99% is below your 100%.")
+    expect(await findNote()).toHaveTextContent("Your profile backs only 99% of the core responsibilities. Your minimum is 100%.")
   })
 
   it("check 12: role note, not a live region, icon hidden, text wraps", async () => {

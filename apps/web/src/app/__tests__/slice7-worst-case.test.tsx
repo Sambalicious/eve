@@ -33,7 +33,7 @@ describe("Slice 7 worst case (break-ui)", () => {
     const card = (await screen.findByRole("heading", { name: "Spend" })).closest('[data-slot="card"]') as HTMLElement
     expect(within(card).getByRole("progressbar", { name: "USD 100.00 of USD 100.00 spent this month" })).toHaveAttribute("aria-valuenow", "100")
     expect(card).toHaveTextContent("You've used 250% of this month's ceiling.")
-    expect(screen.getByText(/would have taken this month's spend over USD 100\.00\./)).toBeVisible()
+    expect(screen.getByText(/^Eve has paused checks until/)).toBeVisible()
   })
 
   it("100 minimal records with null, one-letter and long companies, long URLs and IDs, and an unknown final status", async () => {

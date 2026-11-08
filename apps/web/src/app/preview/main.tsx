@@ -13,12 +13,13 @@ import { apiErrorResponse, logoutEndpoint, signedInSession } from "@/shared/test
 import { createCareerSetupApi } from "@/shared/testing/career-setup-api"
 import { createControlsApi } from "@/shared/testing/controls-api"
 import { createDiscoveryApi } from "@/shared/testing/discovery-api"
-import { createDocumentsApi } from "@/shared/testing/documents-api"
+import { createDocumentsApi, linkOutcomes } from "@/shared/testing/documents-api"
 import { linkFakes } from "@/shared/testing/apply-anyway-fake"
 import { createHiringSearchInputsApi, OPERATOR_PREFERENCES } from "@/shared/testing/hiring-search-inputs-api"
 import { createStackPostsApi } from "@/shared/testing/stack-posts-api"
 import { freshNotificationHandlers } from "@/shared/testing/notifications-api"
 import { createSubmissionApi } from "@/shared/testing/submission-api"
+import { createMeApi, operatorMe } from "@/shared/testing/me-api"
 import { createPreferencesApi } from "@/shared/testing/preferences-api"
 import { previewCareer, scenarios, type ScenarioName } from "./scenarios"
 
@@ -53,6 +54,19 @@ async function start() {
   const seeded = "applications" in scenario ? scenario.applications : []
   const documents = createDocumentsApi({ applications: seeded.map((e) => ({ ...e.app })) })
   linkFakes(discovery, documents)
+  const controls = createControlsApi()
+  controls.state.outcomes.push(
+    ...("outcomes" in scenario ? scenario.outcomes : []).map((o, i) => ({
+      id: `e1300000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      applicationId: o.applicationId,
+      type: o.type,
+      source: "candidate" as const,
+      excerpt: null,
+      createdAt: "2026-11-05T10:00:00.000Z",
+      updatedAt: "2026-11-05T10:00:00.000Z",
+    }))
+  )
+  linkOutcomes(documents, controls)
   const submissions = Object.fromEntries(seeded.map((e) => [e.app.id, { ...e.submission }]))
   // One-shot scenario handlers go first: MSW uses the first matching handler, and documents.handlers also serves POST /v1/applications.
   const worker = setupWorker(
@@ -60,7 +74,8 @@ async function start() {
     signedInSession,
     logoutEndpoint,
     ...createCareerSetupApi({ ...previewCareer, ...("career" in scenario ? scenario.career : {}) }).handlers,
-    ...createControlsApi().handlers,
+    ...controls.handlers,
+    ...createMeApi("me" in scenario && scenario.me ? scenario.me : operatorMe()).handlers,
     ...discovery.handlers,
     ...documents.handlers,
     ...createSubmissionApi(documents, { submissions }).handlers,

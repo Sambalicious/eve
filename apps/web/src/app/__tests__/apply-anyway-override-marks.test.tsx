@@ -164,7 +164,7 @@ describe("AA-4.4: every list that shows Applications marks an override after its
     const a = entry(queued(), { roleTitle: "Queued role", override })
     const b = entry(submission({ state: "confirmed", kind: "automatic" }), { roleTitle: "Confirmed role", override: storedOverride() })
     const c = entry(submission(), { roleTitle: "Plain role", override: null })
-    openSubmission("/applications", [a, b, c])
+    openSubmission("/applications?view=list", [a, b, c])
     const table = await screen.findByRole("table")
     const row = (name: string) => within(table).getByRole("link", { name: new RegExp(name) }).closest("tr")!
     expect(within(row("Queued role")).getByText("Override")).toBeVisible()

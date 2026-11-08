@@ -14,7 +14,7 @@ import {
   type StoredPost,
 } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
-import { openHiring, pastes } from "./hiring-view-helpers"
+import { openHiringFeeds as openHiring, pastes } from "./hiring-view-helpers"
 
 /**
  * EPIC-0007 Phase 3 web: Hiring posts (design-spec r2 B4, H7) and Check this
@@ -232,7 +232,7 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
     expect(stack.requestsTo("GET", HIRING_POSTS_PATH).at(-1)?.path).toBe(`${HIRING_POSTS_PATH}?page=1`)
 
     await user.click(within(nav).getByRole("link", { name: "Next" }))
-    await waitFor(() => expect(currentPath()).toBe("/stack-posts?view=hiring&page=2"))
+    await waitFor(() => expect(currentPath()).toBe("/find-jobs?view=hiring&page=2"))
     region = await screen.findByRole("region", { name: "Hiring posts" })
     await waitFor(() => expect(rows(region)[0]).toHaveAttribute("aria-label", "Hiring post 51"))
     expect(within(region).getByText("Page 2 of 3")).toBeVisible()
@@ -242,7 +242,7 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
     await waitFor(() => expect(rows(region)[0]).toHaveAttribute("aria-label", "Hiring post 101"))
     expect(rows(region)).toHaveLength(20)
     expect(within(region).getByRole("link", { name: "Next" })).toHaveAttribute("aria-disabled", "true")
-    expect(screen.getByRole("tab", { name: "Hiring" })).toHaveAttribute("aria-selected", "true")
+    expect(currentPath()).toContain("view=hiring&page=3")
   })
 
   it("HP:289 exactly 50 posts: one page, no pagination", async () => {
@@ -253,11 +253,11 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
   })
 
   it.each([
-    ["0", "/stack-posts?view=hiring"],
-    ["abc", "/stack-posts?view=hiring"],
-    ["3", "/stack-posts?view=hiring&page=2"],
+    ["0", "/find-jobs?view=hiring"],
+    ["abc", "/find-jobs?view=hiring"],
+    ["3", "/find-jobs?view=hiring&page=2"],
   ])("HP:315 page=%s is corrected (malformed to page 1, past the last to the last) and never errors", async (page, expected) => {
-    const { currentPath } = withRecord({ hiringPosts: many(60) }, `/stack-posts?view=hiring&page=${page}`)
+    const { currentPath } = withRecord({ hiringPosts: many(60) }, `/find-jobs?view=hiring&page=${page}`)
     await waitFor(() => expect(currentPath()).toBe(expected))
     const region = await postsRegion()
     expect(rows(region).length).toBeGreaterThan(0)
@@ -265,7 +265,7 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
   })
 
   it("HP:328 new posts stored while on page 2 appear only after reload (no polling)", async () => {
-    const { stack } = withRecord({ hiringPosts: many(80) }, "/stack-posts?view=hiring&page=2")
+    const { stack } = withRecord({ hiringPosts: many(80) }, "/find-jobs?view=hiring&page=2")
     const region = await postsRegion()
     const before = rows(region).map((r) => r.getAttribute("aria-label"))
     const reads = stack.requestsTo("GET", HIRING_POSTS_PATH).length
@@ -275,22 +275,17 @@ describe("Hiring posts list (hiring-posts.feature, AC 7.4)", () => {
     expect(stack.requestsTo("GET", HIRING_POSTS_PATH)).toHaveLength(reads)
   })
 
-  it("HP:348 the Stack posts list shows Stack posts only, and the Hiring list Hiring posts only", async () => {
-    const { user, stack } = withRecord(
-      {
-        verification: verifiedOn20Oct,
-        posts: [storedPost({ canonicalUrl: POST_2, title: "A Stack post" })],
-        hiringPosts: [storedPost({ canonicalUrl: POST_1, title: "A Hiring post" })],
-      },
-      "/stack-posts"
-    )
-    const stackPosts = await screen.findByRole("region", { name: "Posts" })
+  it("HP:348 R5: both lists share one page: posts from your field show Stack posts only, Hiring posts show Hiring posts only", async () => {
+    const { stack } = withRecord({
+      verification: verifiedOn20Oct,
+      posts: [storedPost({ canonicalUrl: POST_2, title: "A Stack post" })],
+      hiringPosts: [storedPost({ canonicalUrl: POST_1, title: "A Hiring post" })],
+    })
+    const stackPosts = await screen.findByRole("region", { name: "Posts from your field" })
     expect(await within(stackPosts).findByText("A Stack post")).toBeVisible()
     expect(within(stackPosts).queryByText("A Hiring post")).not.toBeInTheDocument()
-    expect(stack.requestsTo("GET", HIRING_POSTS_PATH)).toEqual([])
-    await user.click(screen.getByRole("tab", { name: "Hiring" }))
     const region = await postsRegion()
-    expect(within(region).getByText("A Hiring post")).toBeVisible()
+    expect(await within(region).findByText("A Hiring post")).toBeVisible()
     expect(within(region).queryByText("A Stack post")).not.toBeInTheDocument()
     expect(stack.requestsTo("GET", STACK_POSTS_PATH).filter((r) => r.path.startsWith(`${STACK_POSTS_PATH}?`))).toHaveLength(1)
   })
@@ -317,7 +312,7 @@ describe("Hiring posts empty states (hiring-posts.feature, AC 7.5)", () => {
     await waitFor(() => expect(heading).toHaveFocus())
     const feeds = screen.getByRole("region", { name: "Hiring Alert feeds" })
     expect(within(feeds).getByRole("button", { name: "Record permitted use" })).toBeVisible()
-    expect(currentPath()).toBe("/stack-posts?view=hiring")
+    expect(currentPath()).toBe("/find-jobs?view=hiring#set-up-alerts")
   })
 
   it("HP:395 own record, no feeds: 'No Hiring Alert feeds yet' and 'Go to hiring queries' moves to Hiring search links", async () => {

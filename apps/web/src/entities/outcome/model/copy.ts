@@ -18,6 +18,7 @@ export const outcomeCopy = {
     rejection: "Rejection",
     interview_invitation: "Interview invitation",
     request_for_action: "Request for action",
+    offer: "Offer",
   } satisfies Record<OutcomeType, string>,
   /** Select options (Record Outcome dialog). */
   option: {
@@ -25,5 +26,6 @@ export const outcomeCopy = {
     rejection: "Rejection",
     interview_invitation: "Interview invitation",
     request_for_action: "Request for action",
+    offer: "Offer",
   } satisfies Record<OutcomeType, string>,
 } as const

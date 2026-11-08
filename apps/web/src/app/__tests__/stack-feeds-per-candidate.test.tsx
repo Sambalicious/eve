@@ -18,7 +18,7 @@ import {
   storedPost,
 } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
-import { openHiring } from "./hiring-view-helpers"
+import { openHiringFeeds as openHiring } from "./hiring-view-helpers"
 import { loadedFeeds, loadedPosts, openStackPosts, region, toggleHeaderPause } from "./stack-posts-helpers"
 
 /**
@@ -544,7 +544,7 @@ describe("Wording and empty states (SFCU)", () => {
     expect(within(posts).getByText(POSTS_EMPTY_BODY)).toBeVisible()
     expect(posts).not.toHaveTextContent("then add a feed")
     expect(within(posts).queryByText(POSTS_NOTE)).not.toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: RECORD })).toHaveLength(1)
+    expect(within(feeds).getAllByRole("button", { name: RECORD })).toHaveLength(1)
     await user.click(within(posts).getByRole("link", { name: "Go to Alert feeds" }))
     await waitFor(() => expect(within(feeds).getByRole("heading", { name: "Alert feeds" })).toHaveFocus())
   })
@@ -642,13 +642,12 @@ describe("Each list follows only its own record (SFOR:401, :409, :416, :430)", (
     [null, ownRecord21Oct, false, true],
     [null, null, false, false],
   ] as const)("SFOR:430 stack %j / hiring %j: each section's state follows its own record", async (stackRecord, hiringRecord, stackRecorded, hiringRecorded) => {
-    const { user } = openHiring({ path: "/stack-posts", stack: { verification: stackRecord, hiringVerification: hiringRecord } })
+    openHiring({ path: "/find-jobs#set-up-alerts", stack: { verification: stackRecord, hiringVerification: hiringRecord } })
     const feeds = await loadedFeeds()
     expect(within(feeds).queryByText(/^Permitted use recorded/) !== null).toBe(stackRecorded)
     expect(within(feeds).queryByText(MISSING_TITLE) !== null).toBe(!stackRecorded)
     expect(within(feeds).queryByRole("textbox", { name: "Feed URL" }) !== null).toBe(stackRecorded)
 
-    await user.click(screen.getByRole("tab", { name: "Hiring" }))
     const hiring = await screen.findByRole("region", { name: "Hiring Alert feeds" })
     await waitFor(() =>
       expect(within(hiring).queryByText(MISSING_TITLE) ?? within(hiring).queryByText(/^Permitted use recorded/)).not.toBeNull()
@@ -658,13 +657,12 @@ describe("Each list follows only its own record (SFOR:401, :409, :416, :430)", (
   })
 
   it("SFOR:401 / SFOR:409 saving her Stack posts record leaves the Hiring view as it was", async () => {
-    const { user, stack } = openHiring({ path: "/stack-posts" })
+    const { user, stack } = openHiring({ path: "/find-jobs#set-up-alerts" })
     const { basis, save } = await openDialog(user, RECORD)
     await user.type(basis, "Stack basis")
     await save()
     await findToast(SAVED)
     expect(stack.state.hiringVerification).toBeNull()
-    await user.click(screen.getByRole("tab", { name: "Hiring" }))
     const hiring = await screen.findByRole("region", { name: "Hiring Alert feeds" })
     expect(await within(hiring).findByText(MISSING_TITLE)).toBeVisible()
   })
@@ -678,17 +676,15 @@ describe("Each list follows only its own record (SFOR:401, :409, :416, :430)", (
     await user.click(within(dialog).getByRole("button", { name: SAVE }))
     await findToast(SAVED)
     expect(stack.state.verification).toBeNull()
-    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
     const feeds = await region("Alert feeds")
     expect(await within(feeds).findByText(MISSING_TITLE)).toBeVisible()
     expect(within(feeds).getByRole("button", { name: RECORD })).toBeVisible()
   })
 
-  it("SFOR:416 the Stack posts page requests only Stack posts endpoints for its sections (no Hiring call)", async () => {
+  it("SFOR:416 R5: the page requests the Stack posts endpoints for its sections", async () => {
     const { stack } = openStackPosts()
     await loadedFeeds()
     await loadedPosts()
-    expect(stack.requests.map((r) => r.path).filter((p) => p.includes("hiring"))).toEqual([])
     expect(stack.requestsTo("GET", STACK_POSTS_PATH).length).toBeGreaterThan(0)
   })
 })

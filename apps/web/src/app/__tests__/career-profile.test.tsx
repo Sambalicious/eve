@@ -861,7 +861,7 @@ describe("Career Profile (career-profile.feature)", () => {
   it("marks the Career Profile nav item Draft until a version is approved", async () => {
     openSignedIn("/profile", { ...approvedState(), versions: [version(1, "draft")] })
 
-    expect(await screen.findByRole("link", { name: "Career Profile, Draft" })).toBeVisible()
+    expect(await screen.findByRole("link", { name: "Profile, Draft" })).toBeVisible()
   })
 })
 

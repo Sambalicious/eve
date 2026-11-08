@@ -23,7 +23,7 @@ import {
   verifiedOn20Oct,
 } from "@/shared/testing"
 import { findToast } from "./career-setup-helpers"
-import { openHiring } from "./hiring-view-helpers"
+import { openHiringFeeds as openHiring } from "./hiring-view-helpers"
 
 /**
  * EPIC-0007 Phase 3 web: Hiring Alert feeds (design-spec r2 B3, H6, H6b)
@@ -453,8 +453,8 @@ describe("Hiring Alert feeds: registration (HAF, AC 6.1, 6.2, 6.4)", () => {
   })
 
   it("HAF:62 / HAF:71 each list shows only its own feeds", async () => {
-    const { user } = recorded({
-      path: "/stack-posts",
+    recorded({
+      path: "/find-jobs#set-up-alerts",
       stack: {
         verification: verifiedOn20Oct,
         feeds: [storedFeed({ url: SFEED_A, label: "React posts" })],
@@ -465,7 +465,6 @@ describe("Hiring Alert feeds: registration (HAF, AC 6.1, 6.2, 6.4)", () => {
     expect(await within(stackFeeds).findByRole("listitem", { name: /^React posts/ })).toBeVisible()
     expect(within(stackFeeds).queryByText("Frontend hiring")).not.toBeInTheDocument()
     expect(within(stackFeeds).getByText("1 of 10")).toBeVisible()
-    await user.click(screen.getByRole("tab", { name: "Hiring" }))
     const region = await hiringFeeds()
     expect(within(region).getByRole("listitem", { name: /^Frontend hiring/ })).toBeVisible()
     expect(within(region).queryByText("React posts")).not.toBeInTheDocument()
@@ -752,7 +751,7 @@ describe("Hiring Alert feeds: removal (HAF:916, AC 6.4)", () => {
 describe("Stack posts form: in_other_list (HAF:110, HAF:121, HAF:133, HAF:142)", () => {
   it("HAF:110 / HAF:121 a URL in the Hiring list shows C-SP-FEED-ERR-OTHER-LIST where the duplicate error goes; input kept, focus on URL", async () => {
     const { user, stack } = recorded({
-      path: "/stack-posts",
+      path: "/find-jobs#set-up-alerts",
       stack: { verification: verifiedOn20Oct, hiringFeeds: [storedFeed({ url: HFEED_A })] },
     })
     const feeds = await screen.findByRole("region", { name: "Alert feeds" })
@@ -773,7 +772,7 @@ describe("Stack posts form: in_other_list (HAF:110, HAF:121, HAF:133, HAF:142)",
 
   it("HAF:133 the Stack posts cross-list check uses the trimmed URL", async () => {
     const { user } = recorded({
-      path: "/stack-posts",
+      path: "/find-jobs#set-up-alerts",
       stack: { verification: verifiedOn20Oct, hiringFeeds: [storedFeed({ url: HFEED_A })] },
     })
     const feeds = await screen.findByRole("region", { name: "Alert feeds" })
@@ -783,7 +782,7 @@ describe("Stack posts form: in_other_list (HAF:110, HAF:121, HAF:133, HAF:142)",
   })
 
   it("HAF:142 a Stack posts registration in no other list behaves as EPIC-0005 (filled Add feed, toast), with no other-list line", async () => {
-    const { user } = recorded({ path: "/stack-posts", stack: { verification: verifiedOn20Oct } })
+    const { user } = recorded({ path: "/find-jobs#set-up-alerts", stack: { verification: verifiedOn20Oct } })
     const feeds = await screen.findByRole("region", { name: "Alert feeds" })
     await user.type(await within(feeds).findByRole("textbox", { name: "Feed URL" }), SFEED_A)
     const add = within(feeds).getByRole("button", { name: "Add feed" })
@@ -801,7 +800,6 @@ describe("Stack posts form: in_other_list (HAF:110, HAF:121, HAF:133, HAF:142)",
     await user.type(basis, "Read terms.")
     await save()
     await findToast("Permitted use saved.")
-    await user.click(screen.getByRole("tab", { name: "Stack posts" }))
     const feeds = await screen.findByRole("region", { name: "Alert feeds" })
     expect(await within(feeds).findByText("You haven't recorded permitted use")).toBeVisible()
     expect(within(feeds).getByRole("button", { name: "Record permitted use" })).toBeVisible()

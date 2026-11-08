@@ -100,9 +100,8 @@ export function DashboardSkeleton() {
   return (
     <div className="flex max-w-[760px] flex-col gap-7 px-4 lg:px-6" aria-hidden="true">
       <div className="flex flex-col gap-7">
-        <SetupChecklistSkeleton />
-        <StatusCardsSkeleton />
         <AddJobLinkSkeleton />
+        <SetupChecklistSkeleton />
       </div>
     </div>
   )
