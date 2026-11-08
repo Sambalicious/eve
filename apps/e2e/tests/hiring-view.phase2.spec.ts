@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test"
 
+import { SIDEBAR_NAV } from "../support/epic-0011-copy.ts"
+
 import { COPY } from "../support/copy.ts"
 import { expireSession, setJobCriteriaTerms, signIn } from "../support/db.ts"
 import { HiringPage } from "../support/hiring-page.ts"
@@ -43,7 +45,7 @@ test.describe("Hiring view frame (Phase 2), now Find jobs (EPIC-0011 R5)", () =>
     await expect(hiring.checkSection()).toBeVisible()
     const second = await context.newPage()
     await second.goto("/dashboard")
-    await second.getByRole("navigation").first().getByRole("link", { name: COPY.findTitle, exact: true }).click()
+    await second.locator(SIDEBAR_NAV).first().getByRole("link", { name: COPY.findTitle, exact: true }).click()
     await expect(second).toHaveURL(/\/find-jobs$/)
     await expect(new HiringPage(second).checkSection()).toBeVisible()
   })
@@ -58,7 +60,7 @@ test.describe("Hiring view frame (Phase 2), now Find jobs (EPIC-0011 R5)", () =>
 
   test("HV-06 the sidebar has one \"Find jobs\" entry and no \"Stack posts\" or \"Hiring\" entry", async ({ page }) => {
     await page.goto("/find-jobs")
-    const nav = page.getByRole("navigation").first()
+    const nav = page.locator(SIDEBAR_NAV).first()
     await expect(nav.getByRole("link", { name: COPY.findTitle, exact: true })).toHaveCount(1)
     await expect(nav.getByRole("link", { name: "Stack posts", exact: true })).toHaveCount(0)
     await expect(nav.getByRole("link", { name: "Hiring", exact: true })).toHaveCount(0)

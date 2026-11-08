@@ -113,9 +113,11 @@ export async function seedApplication(email: string, seed: ApplicationSeed): Pro
     )
     await client.query(
       `insert into application (id, candidate_id, job_posting_id, application_url, requisition_id, company, role_title, state, career_profile_version, created_at, updated_at,
-                               submission_state, submission_kind, sample_state, blocked_reason, details_deleted_at, manual_completed_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, 1, now(), now(), $9, $10, $11, $12, $13, $14)`,
-      [id, owner, postingId, url, requisition, company, title, seed.state ?? "documents_ready", seed.submissionState ?? null, seed.submissionKind ?? (seed.submissionState && seed.submissionState !== "manual" ? "automatic" : null), seed.sampleState ?? null, seed.blockedReason ?? null, seed.detailsDeleted ? new Date() : null, seed.submissionState === "manual" ? new Date() : null]
+                               submission_state, submission_kind, sample_state, blocked_reason, details_deleted_at, manual_completed_at, submit_clicked_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, 1, now(), now(), $9, $10, $11, $12, $13, $14, $15)`,
+      // QA gate: a submission that reached the employer's form (submitting, confirmed, uncertain) always has its submit click
+      // time; the Unsure sends card renders it (C-UNC-1), so a seed without it is not a state production can reach.
+      [id, owner, postingId, url, requisition, company, title, seed.state ?? "documents_ready", seed.submissionState ?? null, seed.submissionKind ?? (seed.submissionState && seed.submissionState !== "manual" ? "automatic" : null), seed.sampleState ?? null, seed.blockedReason ?? null, seed.detailsDeleted ? new Date() : null, seed.submissionState === "manual" ? new Date() : null, ["submitting", "confirmed", "uncertain"].includes(seed.submissionState ?? "") ? new Date() : null]
     )
     let tick = 0
     for (const type of seed.outcomes ?? []) {
@@ -174,4 +176,23 @@ export async function removeProfile(email: string): Promise<void> {
     const id = await candidateId(client, email)
     await client.query("delete from career_profile_version where candidate_id = $1", [id])
   })
+}
+
+/**
+ * QA gate (step 6a): the installation-wide AI provider approval (table `ai_provider_approval`, one row per provider).
+ * FD Background: "a Career Profile in use and an approved AI provider"; without it Home shows the Upload link
+ * instead of the paste box (FD:154). The stack starts with no approval (ONB:24 relies on that), so callers
+ * approve in the test and clear it again in `finally`.
+ */
+export async function approveAiProvider(): Promise<void> {
+  await withClient((client) =>
+    client.query(
+      `insert into ai_provider_approval (provider, approved_at, terms_checked_on, training_line, retention_line, whats_sent_line)
+       values ('anthropic', now(), current_date, 'E11 training', 'E11 retention', 'E11 sent') on conflict (provider) do nothing`
+    )
+  )
+}
+
+export async function clearAiApproval(): Promise<void> {
+  await withClient((client) => client.query("delete from ai_provider_approval where training_line = 'E11 training'"))
 }

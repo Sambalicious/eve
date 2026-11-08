@@ -17,10 +17,12 @@ const board = (page: Page) => page.getByRole("region", { name: E11.boardRegion }
 const column = (page: Page, name: string) => board(page).getByRole("region", { name: new RegExp(`^${name}`) })
 const card = (page: Page, col: string, company: string): Locator => column(page, col).getByRole("listitem").filter({ hasText: company })
 
-async function openBoard(page: Page) {
+async function openBoard(page: Page, { empty = false }: { empty?: boolean } = {}) {
   await page.goto("/applications")
   await expect(page.getByRole("heading", { level: 1, name: "Applications" })).toBeVisible()
-  await expect(board(page)).toBeVisible()
+  // BRD:47 allows "each empty column or one empty state": with no Applications the page shows one empty state, no board.
+  if (empty) await expect(page.getByText(/Applications appear here once you prepare one|Prepared applications land here/)).toBeVisible()
+  else await expect(board(page)).toBeVisible()
 }
 
 async function moveTo(page: Page, col: string, company: string, target: string | RegExp) {
@@ -43,10 +45,12 @@ test.afterAll(async () => {
 
 test.describe("columns (AC-6.1)", () => {
   test("BRD:17 the board shows Draft, Applied, Interview, Offer, Closed in that order", async ({ page, context }) => {
+    // The five columns show once the board has an Application (an empty board is one empty state, BRD:47).
+    await seedApplication(BOLA.email, { company: "Columns" })
     await signIn(context, BOLA.email)
     await openBoard(page)
     const names = await board(page).getByRole("region").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? el.querySelector("h2,h3")?.textContent ?? ""))
-    expect(names.map((n) => n.replace(/\s*\(?\d+\)?$/, "").trim())).toEqual([...E11.columns])
+    expect(names.map((n) => n.replace(/,\s*\d+ applications?$/, "").replace(/\s*\(?\d+\)?$/, "").trim())).toEqual([...E11.columns])
   })
 
   test("BRD:22 the List view keeps the table and the delete-records toolbar", async ({ page, context }) => {
@@ -55,10 +59,13 @@ test.describe("columns (AC-6.1)", () => {
     await openBoard(page)
     await page.getByRole("radio", { name: E11.viewList }).or(page.getByRole("tab", { name: E11.viewList })).or(page.getByRole("button", { name: E11.viewList })).first().click()
     await expect(page.getByRole("table")).toBeVisible()
-    await expect(page.getByRole("button", { name: /delete/i }).first()).toBeVisible()
+    // The delete-records toolbar appears once a row is selected, as before EPIC-0011 (application-list.tsx unchanged).
+    await page.getByRole("checkbox", { name: /^Select .*E11 Listed/ }).check()
+    await expect(page.getByRole("toolbar", { name: "Selected Applications" }).getByRole("button", { name: /delete/i }).first()).toBeVisible()
   })
 
   test("BRD:27 Sending and Needs you columns show only when they hold items and Advanced is on", async ({ page, context }) => {
+    await seedApplication(ADA.email, { company: "Draft Only" })
     await signIn(context, ADA.email)
     await openBoard(page)
     await expect(board(page).getByRole("region", { name: /^Sending/ })).toHaveCount(0)
@@ -91,7 +98,7 @@ test.describe("columns (AC-6.1)", () => {
 
   test("BRD:47 an empty board says what will appear and offers one action", async ({ page, context }) => {
     await signIn(context, BOLA.email)
-    await openBoard(page)
+    await openBoard(page, { empty: true })
     await expect(page.getByText(/Applications appear here once you prepare one|Prepared applications land here/)).toBeVisible()
     await expect(page.getByRole("link", { name: /Go to Home|Home/ }).first()).toBeVisible()
   })

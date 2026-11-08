@@ -154,14 +154,14 @@ test.describe("Record and update her own permitted use (HAF:362 to :421; AC 6.6;
     await expect(ada.feedsSection().getByText(P3.verifyDone("1 Oct 2026"), { exact: true })).toBeVisible()
     const adaBefore = await hiringVerification(ADA.email)
 
-    await bola.page.reload()
+    await bola.openAndWait() // reload collapses Set up alerts (EPIC-0011 FJ); reopen it as openAs does
     await expect(bola.verifyMissingButton()).toBeVisible()
     await bola.verifyMissingButton().click()
     await bola.saveVerification("2026-10-21", "Bola's basis")
     await expect(bola.feedsSection().getByText(P3.verifyDone("21 Oct 2026"), { exact: true })).toBeVisible()
 
     expect(await hiringVerification(ADA.email)).toEqual(adaBefore)
-    await ada.page.reload()
+    await ada.openAndWait()
     await expect(ada.feedsSection().getByText(P3.verifyDone("1 Oct 2026"), { exact: true })).toBeVisible()
     await ada.updateButton().click()
     await expect(ada.basisField()).toHaveValue("Ada's basis")

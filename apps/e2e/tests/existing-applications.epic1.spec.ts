@@ -1,5 +1,7 @@
 import { type Locator, type Page, type Request, expect, test } from "@playwright/test"
 
+import { SIDEBAR_NAV } from "../support/epic-0011-copy.ts"
+
 import { CSRF_HEADER, signIn } from "../support/db.ts"
 import { EXIST } from "../support/existing-applications-copy.ts"
 import { existingApplications, existingCompletedAt, insertExistingApplication, resetExistingApplications, setExistingCompletedAt } from "../support/existing-applications-db.ts"
@@ -58,7 +60,7 @@ test.describe("Navigation and page frame (design-spec.r4.md:540, F1 6a)", () => 
   test("EA-01 Settings > Jobs you've already applied to opens the page: title, description, document title; the sidebar has no such entry", async ({ page }) => {
     await signIn(page.context(), WHO)
     await page.goto("/settings")
-    await expect(page.getByRole("navigation").first().getByRole("link", { name: EXIST.navItem, exact: true })).toHaveCount(0)
+    await expect(page.locator(SIDEBAR_NAV).first().getByRole("link", { name: EXIST.navItem, exact: true })).toHaveCount(0)
     const link = page.getByRole("link", { name: "Jobs you've already applied to", exact: true })
     await expect(link).toHaveAttribute("href", EXIST.path)
     const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === EXIST.apiPath && r.request().method() === "GET")

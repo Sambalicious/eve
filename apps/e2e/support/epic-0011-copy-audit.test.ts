@@ -35,7 +35,33 @@ export function stringsIn(source: string): { text: string; line: number }[] {
   return out
 }
 
-const product = () => files(WEB_SRC).map((file) => ({ file, source: readFileSync(file, "utf8") }))
+/** shared/testing holds MSW handlers and fakes for unit tests; nothing there renders in the product. */
+const product = () =>
+  files(WEB_SRC)
+    .filter((file) => !path.relative(WEB_SRC, file).startsWith(`shared${path.sep}testing${path.sep}`))
+    .map((file) => ({ file, source: readFileSync(file, "utf8") }))
+
+/**
+ * QA gate (step 6a): the listed strings ST:213 allows ("listed as a reason line, detail or Advanced-only label").
+ * Each entry names the file, the exact string (or a prefix) and why it is not a status word on a default screen.
+ * A string that is not listed here still fails, so a new retired word on a default screen is caught.
+ */
+const LISTED_POSTING_LABELS: readonly { file: string; text: string; why: string }[] = [
+  // A Job preferences choice for a role family's tier (EPIC-0002 B1), not a posting status. Behaviour unchanged (prd.r1 Non-goals).
+  { file: "apps/web/src/features/edit-job-preferences/model/copy.ts", text: "Excluded", why: "role-family tier option in Settings" },
+]
+const LISTED_ADVANCED_FILES: readonly { file: string; why: string }[] = [
+  // ONB:153: with Advanced on the checklist shows the same items and wording as before the upgrade.
+  { file: "apps/web/src/components/setup-checklist/model/setup-items.ts", why: "Advanced-on setup checklist, unchanged by ONB:153" },
+  // ADV:194, UPG:92/104: the automation pages (Check first sends, Unsure sends, samples) behave and read as before.
+  { file: "apps/web/src/entities/application/model/submission-copy.ts", why: "automation pages behind Advanced and the submission detail lines of Applications that have a submission state (Operator-only today); unchanged by ADV:194 / UPG:104" },
+  { file: "apps/web/src/entities/application/model/copy.ts", why: "sample (Activation Gate) refusal, shown only from the Advanced sample controls" },
+  // Minimal records keep their historical final status label (Data and privacy, minimal record detail).
+  { file: "apps/web/src/entities/requisition-record/model/requisition-record.ts", why: "historical final status of a minimal record (detail)" },
+  // The public landing page is outside EPIC-0011 (architecture.md: public routes changed: no).
+  { file: "apps/web/src/pages/landing/model/copy.ts", why: "public landing page, out of scope" },
+]
+const rel = (file: string) => path.relative(REPO_ROOT, file)
 
 describe("copy audit (ST:42, ST:213)", () => {
   it("stringsIn finds quoted and JSX text with line numbers", () => {
@@ -46,7 +72,8 @@ describe("copy audit (ST:42, ST:213)", () => {
     const hits: string[] = []
     for (const { file, source } of product()) {
       for (const { text, line } of stringsIn(source)) {
-        if (["Skipped", "Excluded", "Eligible"].includes(text.trim())) hits.push(`${path.relative(REPO_ROOT, file)}:${line} ${text}`)
+        const listed = LISTED_POSTING_LABELS.some((entry) => entry.file === rel(file) && entry.text === text.trim())
+        if (!listed && ["Skipped", "Excluded", "Eligible"].includes(text.trim())) hits.push(`${path.relative(REPO_ROOT, file)}:${line} ${text}`)
       }
     }
     assert.deepEqual(hits, [], "retired posting status words are still shown; use Good match, Not a match, Checking, Couldn't check, Hidden")
@@ -60,6 +87,7 @@ describe("copy audit (ST:42, ST:213)", () => {
   it("the words Job Sources, Activation Gate and Uncertain Submission appear in no user-facing string", () => {
     const hits: string[] = []
     for (const { file, source } of product()) {
+      if (LISTED_ADVANCED_FILES.some((entry) => entry.file === rel(file))) continue
       for (const { text, line } of stringsIn(source)) {
         if (/Job Sources|Activation Gate|Uncertain Submission/.test(text) && text.includes(" ") && !/^[a-z/#:._-]+$/i.test(text)) hits.push(`${path.relative(REPO_ROOT, file)}:${line} ${text}`)
       }
