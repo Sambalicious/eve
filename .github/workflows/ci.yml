@@ -36,11 +36,34 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run typecheck lint
+      # Every package's tests except the api integration project, which has its
+      # own job: run together on one runner, its Postgres containers slowed the
+      # web tests past their 5 s timeout and the job past 30 minutes.
+      - run: pnpm turbo run test --filter='!@eve/api'
+      - run: pnpm --filter @eve/api test:unit
+
+  api-integration:
+    name: api integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          # .nvmrc holds "24" (latest 24.x). See README.md "CI" for why not 22.
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@eve/contracts
       # The api integration project starts its own postgres:17-alpine through
       # Testcontainers (apps/api/test/support/postgres-cluster.ts) on the runner's
       # Docker, creates the owner and runtime roles and migrates a template.
       # It takes no external database URL, so there is no service container.
-      - run: pnpm turbo run typecheck lint test
+      - run: pnpm --filter @eve/api test:int
 
   e2e:
     name: e2e (Playwright)
