@@ -8,16 +8,16 @@ import { LINKS_COPY } from "./hiring-links-copy.ts"
  * role, accessible name and copy-deck text only.
  */
 export class HiringLinksPage extends HiringPage {
-  /** Opens the Hiring view and waits until the links section has left its loading state (QA-P1-T-05). */
+  /** Opens Find jobs (the former Hiring view) and waits until the links section has left its loading state (QA-P1-T-05). */
   async openWith(params: Record<string, string> = {}): Promise<void> {
-    const search = new URLSearchParams({ view: "hiring", ...params })
-    await this.page.goto(`/stack-posts?${search.toString()}`)
+    const search = new URLSearchParams(params)
+    await this.page.goto(`/find-jobs${search.size > 0 ? `?${search.toString()}` : ""}`)
     await this.waitUntilReady()
   }
 
   /** Raw query string, for values URLSearchParams would normalise (a trailing space, markup). */
   async openRaw(query: string): Promise<void> {
-    await this.page.goto(`/stack-posts?${query}`)
+    await this.page.goto(`/find-jobs?${query.replace(/^view=hiring&?/, "")}`)
     await this.waitUntilReady()
   }
 

@@ -105,7 +105,7 @@ test.describe("Hiring posts list (HP:221 to :348)", () => {
     await setOwnStackRecord(ADA.email)
     await insertHiringPosts(ADA.email, [{ canonicalUrl: POST_1, title: "Only a Hiring post" }])
     await signIn(page.context(), ADA.email)
-    await page.goto("/stack-posts")
+    await page.goto("/find-jobs")
     await expect(page.getByRole("region", { name: COPY.stackPostsTitle, exact: true })).not.toContainText("Only a Hiring post")
   })
 })

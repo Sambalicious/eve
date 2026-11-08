@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
+import path from "node:path"
 
 import { type Kysely, sql } from "kysely"
 import { Migrator } from "kysely/migration"
@@ -104,8 +106,14 @@ describe("migration 0033 seeding (AC-7.2, AC-7.3)", () => {
     const { admin, owner, operatorId } = await databaseAt0032()
     await migrate0033(owner)
     await sql`update candidate_view_setting set advanced_enabled = false, updated_at = now() where candidate_id = ${operatorId}::uuid`.execute(admin)
-    // Re-run the seed statement's effect by replaying the migration's up on the same database.
-    await ALL["0033-simplify-eve"]!.up(owner as never)
+    // Replay the seed statement of api-contract.md "Migration 0033" step 2 (up() as a whole cannot run twice: it creates the table).
+    // The superuser connection stands in for the owner role binding, which the migration does per row.
+    await sql`insert into candidate_view_setting (candidate_id, advanced_enabled, simpler_note_due, updated_at)
+      select id, role = 'operator', role <> 'operator', now() from candidate where role = 'operator' or state = 'active'
+      on conflict (candidate_id) do nothing`.execute(admin)
+    // And the migration itself must carry the same guard.
+    const source = readFileSync(path.join(process.cwd(), "src/db/migrations/0033-simplify-eve.ts"), "utf8")
+    expect(source).toMatch(/on conflict[^]*do nothing/i)
     expect(await settingOf(admin, operatorId)).toMatchObject({ advanced_enabled: false })
   })
 

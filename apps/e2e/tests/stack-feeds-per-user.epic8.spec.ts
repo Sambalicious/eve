@@ -6,6 +6,7 @@ import { setHiringVerification } from "../support/hiring-feeds-db.ts"
 import { isForbiddenHost, recordRequests } from "../support/hiring-page.ts"
 import { HIRING_FEEDS_PATH, HIRING_VERIFICATION_PATH, HiringPhase3Page } from "../support/hiring-phase3-page.ts"
 import { P3 } from "../support/phase3-copy.ts"
+import { setAdvanced } from "../support/epic-0011-db.ts"
 import { ADA, BOLA } from "../support/stack.ts"
 import { SP8, bannedIn, retiredIn } from "../support/stack-feed-copy.ts"
 import {
@@ -345,7 +346,7 @@ test.describe("Registration is gated by her own record (registration-gate:27 to 
       await given()
       const response = page.waitForResponse((r) => new URL(r.url()).pathname === ALERT_FEEDS_PATH && r.request().method() === "GET")
       await signIn(page.context(), BOLA.email)
-      await page.goto("/stack-posts")
+      await page.goto("/find-jobs#set-up-alerts")
       expect((await (await response).json()).verification).toBeNull()
       const stack = new StackFeedPage(page)
       await expect(stack.recordButton()).toBeVisible()
@@ -479,6 +480,8 @@ test.describe("Posts empty state and pause note (copy-and-unchanged:83 to :104)"
         await setOwnStackRecord(ADA.email)
         await setHiringVerification(ADA.email)
         await setPaused(action === "resume")
+        // EPIC-0011: the header pause control shows only while Advanced is on (the Operator's default after the upgrade).
+        await setAdvanced(ADA.email, true)
         await signIn(page.context(), ADA.email)
         let section: Locator, note: string, feedsPath: string
         if (view === "Hiring view") {

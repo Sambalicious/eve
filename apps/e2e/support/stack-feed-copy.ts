@@ -46,7 +46,7 @@ export const SP8 = {
   feedRemoveSr: (name: string, digits: string) => `Remove ${name}, feed ending ${digits.split("").join(" ")}`, // C-SP-FEED-REMOVE-SR
   removeConfirm: "Remove feed", // C-SP-REMOVE-CONFIRM
   removeDone: "Alert feed removed.", // C-SP-REMOVE-DONE
-  postsTitle: "Posts", // C-SP-POSTS-TITLE
+  postsTitle: "Posts from your field", // C-SP-POSTS-TITLE, renamed by EPIC-0011 find.stack.heading (was "Posts")
   postsUnverifiedNote: "No new posts until you record permitted use. These posts stay until they age out.", // C-SP-POSTS-UNVERIFIED-NOTE
   postsEmptyUnverifiedTitle: "Posts start after you record permitted use", // C-SP-POSTS-EMPTY-UNVERIFIED-TITLE
   postsEmptyUnverifiedBody: "Eve reads no Alert feed until then. Search links still work.", // C-SP-POSTS-EMPTY-UNVERIFIED-BODY

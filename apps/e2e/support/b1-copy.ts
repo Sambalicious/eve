@@ -48,27 +48,33 @@ export const B1 = {
   saveWizard: "Save and continue", // 103 prefs.save.primary.wizard
   wizardTitle: "Job preferences", // 60 C-WIZ-S3-T
 
-  // Job Postings: four tabs (D17)
-  tabs: ["Ranked", "Skipped by rules", "Excluded families", "All"], // 63 to 66
+  // Jobs: three tabs since EPIC-0011 R4 (AC-4.5), copy deck jobs.* (PROPOSAL except where noted). The old four
+  // tabs (Ranked, Skipped by rules, Excluded families, All) are now Good matches, Not a match (two stacked
+  // lists: the old Skipped by rules, then the old Excluded families) and All.
+  tabs: ["Good matches", "Not a match", "All"], // jobs.tab.good / .notMatch / .all (EXACT)
+  retiredTabs: ["Ranked", "Skipped by rules", "Excluded families"],
   retiredSkippedTab: "Skipped and excluded",
-  rankedEmptyTitle: "Nothing eligible right now", // 67
-  rankedEmptyText: "No current Job Posting passes Eligibility with a strong core Match. Skipped ones are on the Skipped by rules and Excluded families tabs.", // 68
-  skippedEmptyTitle: "Nothing skipped by a rule", // 69
-  skippedEmptyText: "When Eve skips a job because of a rule, it shows here with the reason. Nothing is needed from you.", // 70
+  notMatchRulesHeading: "Doesn't fit your criteria", // PROPOSAL (FE copy gap, progress-fe.md)
+  notMatchFamiliesHeading: "Outside your role families", // PROPOSAL (FE copy gap)
+  rankedEmptyTitle: "No good matches yet", // jobs.empty.good title
+  rankedEmptyText: "Jobs that fit your profile appear here. Paste one on Home or set up alerts.", // jobs.empty.good
+  skippedEmptyTitle: "Nothing ruled out", // jobs.empty.notMatch title
+  skippedEmptyText: "Jobs Eve rules out appear here, with the reason.", // jobs.empty.notMatch
   excludedNoneTitle: "No excluded role families", // 71
   excludedNoneText: "Set a role family to Excluded in your job preferences and its postings move here. Eve never applies to them.", // 72
   excludedSomeTitle: "No postings in your excluded families", // 73
   excludedSomeText: "Postings in a role family you excluded show here. Eve never applies to them.", // 74
-  allExcludedHint: "Postings in excluded role families aren't listed here. See Excluded families.", // 75
+  allExcludedHint: "Postings in excluded role families aren't listed here. See Excluded families.", // 75 (link now opens Not a match)
   allExcludedHintLink: "Excluded families", // 75 link text
   restarted: (countLine: string) => `The list started over from the top. ${countLine}.`, // 76
   countPartial: (loaded: number, n: number) => `Showing ${loaded} of ${n} postings`, // 79
   filterEmptyTitle: "No postings match these filters", // 83
   filterEmptyText: "Try fewer words in the title search or more role families.", // 84
-  rowSkipFamily: (family: string) => `Skipped: ${family} is an excluded role family.`, // 86
-  rowSkipKeyword: "Skipped: the title doesn't contain your saved keyword.", // 87
-  detailSkipFamily: (family: string) => `Skipped: ${family} is an excluded role family in your job preferences, so Eve won't apply to it.`, // 88
-  detailSkipKeyword: (keyword: string) => `Skipped: the title doesn't contain "${keyword}", your saved keyword, so Eve won't apply to it.`, // 89
+  // EPIC-0011 R4 reworded the reason lines to drop "Skipped:" (the five posting words; copy deck status.reason.*).
+  rowSkipFamily: (family: string) => `${family} is outside the role families you picked.`, // 86
+  rowSkipKeyword: "The title doesn't contain your saved keyword.", // 87
+  detailSkipFamily: (family: string) => `${family} is outside the role families you picked, so Eve won't apply to it.`, // 88
+  detailSkipKeyword: (keyword: string) => `The title doesn't contain "${keyword}", your saved keyword, so Eve won't apply to it.`, // 89
   changePrefs: "Change job preferences", // 91 postingDetail.changePrefs
   familyFrontend: "Frontend", // 29 postings.family.senior_frontend
   familyMobile: "Mobile", // 34
