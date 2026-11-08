@@ -58,9 +58,9 @@ describe("Navigation (navigation.feature, advanced-switch.feature)", () => {
     expect(strip).toHaveTextContent("3")
     await user.click(strip)
     const rows = within(document.querySelector('[data-slot="sidebar"]') as HTMLElement)
-    expect(rows.getByRole("link", { name: "Open Blocked" })).toHaveAttribute("href", "/blocked")
-    expect(rows.getByRole("link", { name: "Open Unsure sends" })).toHaveAttribute("href", "/uncertain")
-    expect(rows.getByRole("link", { name: "Open Check first sends" })).toHaveAttribute("href", "/activation")
+    expect(rows.getByRole("link", { name: "See what needs you" })).toHaveAttribute("href", "/blocked")
+    expect(rows.getByRole("link", { name: "See what Eve is unsure about" })).toHaveAttribute("href", "/uncertain")
+    expect(rows.getByRole("link", { name: "See samples to review" })).toHaveAttribute("href", "/activation")
   })
 
   it("NAV:119 no Needs you when nothing needs the user", async () => {
