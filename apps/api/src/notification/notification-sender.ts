@@ -132,7 +132,8 @@ export class NotificationSender {
     const identity = { applicationId: facts.id, role: facts.role_title ?? facts.title ?? "Role", company: facts.company ?? "Company", requisitionId: facts.requisition_id }
     // v1.24.0 (AA-4.6): only a stored decision gets the C-AA-32 line; a legacy override gets none (C-AA-33 reserved).
     const decision = facts.details_deleted_at === null ? storedDecision(facts) : null
-    const override = decision === null ? null : { reason: overrideReasonShort(decision) }
+    const reason = decision === null ? null : overrideReasonShort(decision)
+    const override = reason === null || !(await this.repository.advancedEnabled()) ? null : { reason }
     if (row.kind === "blocked") {
       if (!facts.blocked_reason) return null
       return renderBlocked({ ...identity, reason: facts.blocked_reason, subReason: facts.blocked_sub_reason, detail: facts.blocked_detail, override }, base)
@@ -157,21 +158,22 @@ export class NotificationSender {
 
   private async summaryInput(day: string): Promise<DailySummaryInput> {
     const facts = await this.repository.dailySummaryFacts(day)
+    const advanced = await this.repository.advancedEnabled()
     const name = (role: string | null, company: string | null) => ({ role: role ?? "Role", company: company ?? "Company" })
     return {
       watDay: day,
       automaticToday: facts.automaticToday,
-      submitted: facts.submitted.map((row) => ({ ...name(row.role, row.company), requisitionId: row.requisition_id, override: row.override })),
+      submitted: facts.submitted.map((row) => ({ ...name(row.role, row.company), requisitionId: row.requisition_id, override: advanced && row.override })),
       blockedCount: facts.counts.blocked,
       uncertainCount: facts.counts.uncertain,
-      uncertain: facts.uncertain.map((row) => ({ ...name(row.role, row.company), submittedAt: row.submit_clicked_at ?? row.updated_at, captchaAfterSubmit: row.captcha_after_submit, override: row.override })),
-      failures: facts.failures.map((row) => ({ ...name(row.role, row.company), reason: FAILURE_LABEL[row.state as keyof typeof FAILURE_LABEL], override: row.override })),
+      uncertain: facts.uncertain.map((row) => ({ ...name(row.role, row.company), submittedAt: row.submit_clicked_at ?? row.updated_at, captchaAfterSubmit: row.captcha_after_submit, override: advanced && row.override })),
+      failures: facts.failures.map((row) => ({ ...name(row.role, row.company), reason: FAILURE_LABEL[row.state as keyof typeof FAILURE_LABEL], override: advanced && row.override })),
       skipped: [
         // `not_software_role` has no catalogue label and is not listed (OPEN[designer]).
         ...facts.skipped
           .filter((row) => row.skip_reason !== null && row.skip_reason in SKIP_LABEL)
-          .map((row) => ({ ...name(row.title, row.company), reason: SKIP_LABEL[row.skip_reason!]!(row.skip_detail), manualPossible: row.skip_reason === "unsupported_application_system", override: row.override })),
-        ...facts.dropped.map((row) => ({ ...name(row.role, row.company), reason: droppedReason(row.detail, row.override), manualPossible: false, override: row.override })),
+          .map((row) => ({ ...name(row.title, row.company), reason: SKIP_LABEL[row.skip_reason!]!(row.skip_detail), manualPossible: row.skip_reason === "unsupported_application_system", override: advanced && row.override })),
+        ...facts.dropped.map((row) => ({ ...name(row.role, row.company), reason: droppedReason(row.detail, row.override), manualPossible: false, override: advanced && row.override })),
       ],
       globalPaused: facts.control.global_paused,
       costPaused: facts.control.cost_paused,

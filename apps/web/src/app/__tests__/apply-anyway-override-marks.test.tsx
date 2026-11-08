@@ -40,7 +40,7 @@ describe("AA-4.4: Application detail names the overridden reason and the date", 
     const override = storedOverride({ createdAt: "2026-10-29T10:00:00+01:00", skipReason: "uncovered_mandatory_prerequisite", skipDetail: "Active security clearance" })
     openDetail(submission(), { override, posting: { status: "skipped", hidden: false } })
     await screen.findByRole("heading", { level: 1 })
-    const badges = screen.getByText("Prepared for you").parentElement!
+    const badges = screen.getByText("Draft").parentElement!
     expect(within(badges).getByText("Override")).toBeVisible()
     const term = screen.getByText("Override", { selector: "dt" })
     expect(term.nextElementSibling).toHaveTextContent('Chosen on 29 Oct 2026 despite your profile not showing a required prerequisite "Active security clearance"')
@@ -120,18 +120,18 @@ describe("AA-4.5: the detail says when an override no longer applies", () => {
   ])("no alert past the queue: %s; badge and fact still show", async (_label, sub) => {
     openDetail(sub, { override: inactive("decision_changed"), posting: { status: "excluded", hidden: false } })
     await screen.findByRole("heading", { level: 1 })
-    // Wait for the submission, whose state decides the rule: its status badge replaces "Prepared for you".
-    await waitFor(() => expect(screen.queryByText("Prepared for you")).not.toBeInTheDocument())
+    // Wait for the submission, whose state decides the rule: its status badge replaces "Draft".
+    await waitFor(() => expect(screen.queryByText("Draft")).not.toBeInTheDocument())
     expect(screen.queryByText(C_AA_20)).not.toBeInTheDocument()
     expect(screen.getByText("Override", { selector: "dt" })).toBeVisible()
   })
 })
 
 describe("B3a / r-AA: a dropped queued Application returns to documents ready with the drop line", () => {
-  it("posting closed: 'Prepared for you' and C-AA-40, no 'Not submitted'", async () => {
+  it("posting closed: 'Draft' and C-AA-40, no 'Not submitted'", async () => {
     openDetail(submission(), { override: null, posting: { status: "evaluation_failed", hidden: false }, latestDrop: { at: "2026-10-29T09:00:00.000Z", reason: "closed" } })
     await screen.findByRole("heading", { level: 1 })
-    expect(screen.getByText("Prepared for you")).toBeVisible()
+    expect(screen.getByText("Draft")).toBeVisible()
     const line = await screen.findByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Left the automatic queue on 29 Oct 2026 because the posting closed. Nothing was sent, and its documents are kept.")
     expect(line).toBeVisible()
     // Only the date is inside <time> (deck a11y, drop line).

@@ -113,7 +113,7 @@ export function dropDetail(override: OverrideColumns | null, posting: PostingDec
 }
 
 /** Copy deck reason mapping, short form (C-AA-32 `{reason}`): reuses the C-SKIP-* daily-summary short forms. */
-export function overrideReasonShort(decision: OverrideDecision): string {
+export function overrideReasonShort(decision: OverrideDecision): string | null {
   if (decision.status === "excluded") {
     const rule = decision.violatedRules[0] ?? decision.skipDetail
     return rule ? `the posting not fitting your ${ruleInlineLabel(rule)} rule` : "the posting not fitting one of your rules"
@@ -126,7 +126,7 @@ export function overrideReasonShort(decision: OverrideDecision): string {
     case "uncovered_mandatory_prerequisite":
       return decision.skipDetail === null ? "your profile not showing a required prerequisite" : `your profile not showing a required prerequisite "${decision.skipDetail}"`
     default:
-      return "its reason"
+      return null
   }
 }
 

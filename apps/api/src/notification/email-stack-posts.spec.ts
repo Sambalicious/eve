@@ -128,7 +128,7 @@ describe("new posts (AC 8.2-8.5, D-E5-4)", () => {
     expect(text.match(/^Posted /gm)).toHaveLength(Math.min(count, 10))
     if (more) expect(text).toContain(more)
     else expect(text).not.toContain("more on your Stack posts page")
-    expect(preheader).toBe(`0 not a match, 0 failed, 0 uncertain, ${count === 1 ? "1 new Stack post" : `${count} new Stack posts`}.`)
+    expect(preheader).toBe(`0 not a match, 0 failed, 0 unsure, ${count === 1 ? "1 new Stack post" : `${count} new Stack posts`}.`)
   })
 
   it("says so when nothing is new", () => {
@@ -147,7 +147,7 @@ describe("new posts (AC 8.2-8.5, D-E5-4)", () => {
     const { text, preheader } = render(section({ verified: false, newPosts: [post("x")], newCount: 1, failingFeeds: [{ label: null, maskedUrl: "…654321", reason: "timed_out" }] }))
     expect(text).toContain("LinkedIn posts:")
     expect(text).not.toMatch(/New Stack posts|No new Stack posts\.|Failing Alert feeds/)
-    expect(preheader).toBe("0 not a match, 0 failed, 0 uncertain.")
+    expect(preheader).toBe("0 not a match, 0 failed, 0 unsure.")
   })
 
   it.each([
@@ -190,11 +190,11 @@ describe("plain-text summary line at the end (D-E5-14, AC 8.5)", () => {
   const counts = { skipped: [1, 2, 3].map((n) => ({ role: `R${n}`, company: "C", reason: "x", manualPossible: false })), uncertain: [{ role: "U", company: "C", submittedAt: new Date("2026-10-21T08:00:00Z"), captchaAfterSubmit: false }] }
 
   it.each([
-    [true, 14, "3 not a match, 0 failed, 1 uncertain, 14 new Stack posts."],
-    [true, 1, "3 not a match, 0 failed, 1 uncertain, 1 new Stack post."],
-    [true, 0, "3 not a match, 0 failed, 1 uncertain, 0 new Stack posts."],
-    [true, 57, "3 not a match, 0 failed, 1 uncertain, 57 new Stack posts."],
-    [false, 4, "3 not a match, 0 failed, 1 uncertain."],
+    [true, 14, "3 not a match, 0 failed, 1 unsure, 14 new Stack posts."],
+    [true, 1, "3 not a match, 0 failed, 1 unsure, 1 new Stack post."],
+    [true, 0, "3 not a match, 0 failed, 1 unsure, 0 new Stack posts."],
+    [true, 57, "3 not a match, 0 failed, 1 unsure, 57 new Stack posts."],
+    [false, 4, "3 not a match, 0 failed, 1 unsure."],
   ])("verified %s, %d new: the text part ends with %j", (verified, newCount, line) => {
     const newPosts = Array.from({ length: Math.min(newCount, 10) }, (_, i) => post(`P${i}`))
     const email = renderDailySummary(base({ ...counts, uncertainCount: 1, stackPosts: section({ verified, newPosts, newCount }) }), BASE)
@@ -210,13 +210,13 @@ describe("plain-text summary line at the end (D-E5-14, AC 8.5)", () => {
 
   it("without the Stack posts section the line still ends the text part", () => {
     const email = renderDailySummary(base(), BASE)
-    expect(email.text.replace(/\n+$/, "").split("\n").at(-1)).toBe("0 not a match, 0 failed, 0 uncertain.")
+    expect(email.text.replace(/\n+$/, "").split("\n").at(-1)).toBe("0 not a match, 0 failed, 0 unsure.")
   })
 })
 
 // daily-summary.feature r4 (CR-E5F-05, architecture r4 item 4): the dashboard link block is found by identity.
 describe("plain-text tail: the dashboard link found by identity, not position (CR-E5F-05)", () => {
-  const SUMMARY = "3 not a match, 0 failed, 1 uncertain, 2 new Stack posts."
+  const SUMMARY = "3 not a match, 0 failed, 1 unsure, 2 new Stack posts."
   const FOOTER = "Links open your Eve dashboard and ask you to sign in."
   const dashboard: Block = { kind: "link", label: "Open your dashboard", href: `${BASE}/dashboard`, style: "colon" }
   const stack: Block = { kind: "heading", text: "Stack posts" }
@@ -244,7 +244,7 @@ describe("plain-text tail: the dashboard link found by identity, not position (C
 
   it("the daily summary output is unchanged: footer, dashboard link, blank line, summary line", () => {
     const email = renderDailySummary(base(), BASE)
-    expect(email.text.endsWith(`${FOOTER}\n\nOpen your dashboard: ${BASE}/dashboard\n\n0 not a match, 0 failed, 0 uncertain.\n`)).toBe(true)
+    expect(email.text.endsWith(`${FOOTER}\n\nOpen your dashboard: ${BASE}/dashboard\n\n0 not a match, 0 failed, 0 unsure.\n`)).toBe(true)
     expect(email.html).toContain(FOOTER)
   })
 })

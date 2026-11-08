@@ -30,10 +30,7 @@ export const applicationCopy = {
   },
   /** C-DOC-5 to C-DOC-8: status badges. */
   badge: {
-    preparedForYou: "Prepared for you",
-    generating: "Generating",
-    blocked: "Document blocked",
-    failed: "Not generated",
+    draft: "Draft",
   },
   /** C-DOC-11: label, and the accessible name with the posting. */
   prepare: "Prepare documents",

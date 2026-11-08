@@ -181,6 +181,12 @@ export class NotificationRepository {
     return row?.role === "operator"
   }
 
+  /** The scope's Candidate's Advanced switch. With Advanced off, emails leave out the Override wording and marker. */
+  async advancedEnabled(): Promise<boolean> {
+    const row = await this.tenant.run((tx, candidateId) => tx.selectFrom("candidate_view_setting").select("advanced_enabled").where("candidate_id", "=", candidateId).executeTakeFirst())
+    return row?.advanced_enabled ?? false
+  }
+
   /** The shared sender singleton: is Gmail configured on the worker? */
   async senderConfigured(): Promise<boolean> {
     const row = await this.tenant.run((tx) => tx.selectFrom("notification_sender_state").select("configured").executeTakeFirst())

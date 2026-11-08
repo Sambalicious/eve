@@ -44,7 +44,7 @@ const COPY = {
   removeTitle: "Remove from the automatic queue?", // C-AA-25
   removeBody: "Eve won't send this Application automatically. Its documents, answers and any override are kept. You can't queue it again in Eve, but you can still apply on the employer's site.", // C-AA-26
   removed: "Removed from the queue. Nothing was sent, and its documents are kept.", // C-AA-29
-  preparedForYou: "Prepared for you", // C-DOC-5
+  preparedForYou: "Draft", // C-DOC-5
 } as const
 
 const ROLE = "Senior Frontend Engineer"

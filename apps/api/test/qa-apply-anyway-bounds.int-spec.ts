@@ -1663,6 +1663,26 @@ describe("AA-4.6 emails mark an override Application", () => {
     marked("Mobile Engineer at Globex: your profile backs too few of the core responsibilities")
   })
 
+  it("apply-anyway:844b @AA-4.6 with Advanced off the daily summary has no ' [Override]' marker", async () => {
+    clock.set("2026-10-29T18:00:00.000Z")
+    const at = new Date("2026-10-29T09:04:00.000Z")
+    const submitted = await posting({ decision: RANKED, title: "Senior Frontend Engineer", company: "Acme Payments", requisition: "R-4312" })
+    const submittedId = await insertApplication(database.db, ada(), submitted, now(), { submissionState: "confirmed", extra: { submitted_local_day: TODAY, submit_clicked_at: at, confirmed_at: at, attempt_id: randomUUID(), attempt_number: 1 } })
+    await setOverride(database.db, submittedId, EARLIER, WEAK)
+    const setAdvanced = (on: boolean) => database.db.updateTable("candidate_view_setting").set({ advanced_enabled: on }).where("candidate_id", "=", ada()).execute()
+    await setAdvanced(false)
+    try {
+      await summaryRow()
+      await send()
+      const text = linesOf(plainText(smtp.received.at(-1)!.raw))
+      expect(text.some((line) => line.includes("[Override]"))).toBe(false)
+      expect(text.some((line) => line.startsWith("Senior Frontend Engineer at Acme Payments (R-4312"))).toBe(true)
+    } finally {
+      // The flag is per Candidate and survives the file's resets; later tests expect Ada to be an Advanced user.
+      await setAdvanced(true)
+    }
+  })
+
   it("apply-anyway:857 @AA-4.6 @AA-2.4 a queued override dropped at a check is listed under Skipped with C-AA-35, never 'posting closed'", async () => {
     clock.set("2026-10-29T10:00:00.000Z")
     const q = await queuedOverride({ decision: WEAK, title: "Frontend Engineer", company: "Lucky Odds Ltd" }, WEAK)

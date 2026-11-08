@@ -512,7 +512,7 @@ export function renderDailySummary(input: DailySummaryInput, base: string): Rend
   // EPIC-0007 Phase 3 (C-HP-EMAIL-SUMMARY-COUNT): the Hiring count follows the Stack posts count, only with the Candidate's own record.
   const stackCount = input.stackPosts?.verified ? `, ${STACK_COPY.summaryCount(input.stackPosts.newCount)}` : ""
   const hiringCount = input.stackPosts?.hiringVerified ? `, ${HIRING_COPY.summaryCount(input.stackPosts.hiringNewCount)}` : ""
-  const summaryLine = `${input.skipped.length} not a match, ${input.failures.length} failed, ${input.uncertain.length} uncertain${stackCount}${hiringCount}.`
+  const summaryLine = `${input.skipped.length} not a match, ${input.failures.length} failed, ${input.uncertain.length} unsure${stackCount}${hiringCount}.`
   return render(`Eve, ${formatWatDate(input.watDay)}: ${input.submitted.length} submitted, ${needYou} need you`, summaryLine, blocks, { textTail: { link: dashboardLink, summaryLine } })
 }
 
