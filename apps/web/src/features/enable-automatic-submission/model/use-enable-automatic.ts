@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 
 import { missingGateRequirements, setAutomaticSubmission, submissionCopy, submissionQueryKey, type SubmissionStatus } from "@/entities/application"
 import { ensureCsrfToken } from "@/entities/session"
+import { viewerQueryKey } from "@/entities/viewer"
 import { hasErrorCode } from "@/shared/api"
 import { toastActionFailed } from "@/shared/lib/action-failed"
 
@@ -23,6 +24,9 @@ export function useEnableAutomatic(status: SubmissionStatus) {
     onSuccess: (next) => {
       queryClient.setQueryData([...submissionQueryKey, "status"], next)
       setConfirming(false)
+      // Contract v1.28.0 C2: the server also sets `advancedEnabled` and `advancedLocked`
+      // in this transaction, so the cached viewer must be refetched (CR-01).
+      void queryClient.invalidateQueries({ queryKey: viewerQueryKey })
     },
     onError: async (error) => {
       setConfirming(false)

@@ -49,7 +49,7 @@ export function openEve(path: string, options: OpenOptions = {}) {
   const controls = createControlsApi(options.controls ? { controls: options.controls } : {})
   linkOutcomes(documents, controls)
   const submissions = Object.fromEntries(entries.map((e) => [e.app.id, e.submission]))
-  const submission = createSubmissionApi(documents, { ...(options.status ? { status: options.status } : {}), submissions })
+  const submission = createSubmissionApi(documents, { ...(options.status ? { status: options.status } : {}), submissions }, { viewer: meApi.state })
   const career = createCareerSetupApi(options.career ?? profileInUse())
   const discovery = createDiscoveryApi(options.discovery ?? {})
   linkFakes(discovery, documents)
