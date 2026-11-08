@@ -34,8 +34,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 import { usePostingsView } from "../model/use-postings-view"
 
 /**
- * Job Postings (`/postings`): Add a job link, the Ranked / Skipped by rules /
- * Excluded families / All tabs (EPIC-0002 B1), the filter bar, the count line and the paged list with
+ * Job Postings (`/postings`): Add a job link, the Good matches / Not a match /
+ * All tabs (EPIC-0002 B1, AC-4.5), the filter bar, the count line and the paged list with
  * Load more. Tab and filter live in the URL; loaded pages don't.
  */
 export function PostingsPage() {
@@ -55,7 +55,7 @@ export function PostingsPage() {
   const checkAgain = useCheckAgain({ onAnnounce: view.announce })
   const tabListRef = useRef<HTMLDivElement>(null)
   useOverflowEnd(tabListRef)
-  // F18a steps 6 and 7: the Excluded families empty state and the All hint read the saved tiers, not the postings page.
+  // F18a steps 6 and 7: the excluded-families empty state and the All hint read the saved tiers, not the postings page.
   const preferences = useQuery(preferencesQueryOptions())
   const anyExcluded = preferences.data ? hasExcludedFamily(preferences.data.values) : false
 

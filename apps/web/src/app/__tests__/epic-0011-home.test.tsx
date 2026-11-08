@@ -25,6 +25,7 @@ describe("Home paste front door (paste-front-door.feature)", () => {
   it("FD:AC-1.1 the paste control leads Home, with Recent applications and Improve your results after it", async () => {
     openEve("/dashboard", { me: inviteeMe() })
     await screen.findByRole("button", { name: "Check this job" })
+    await screen.findByRole("heading", { name: "Improve your results" })
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
     expect(headings.filter((h) => ["Paste a job", "Recent applications", "Improve your results"].includes(h ?? ""))).toEqual([
       "Paste a job",

@@ -64,13 +64,14 @@ export function ApplicationsPage() {
   useEffect(() => {
     if (urlView === "list" || urlView === "board") remember(urlView)
   }, [urlView])
-  const setView = (next: View) =>
+  const setView = (next: View) => {
+    remember(next)
     setParams((current) => {
       const nextParams = new URLSearchParams(current)
-      if (next === "list") nextParams.set("view", "list")
-      else nextParams.delete("view")
+      nextParams.set("view", next)
       return nextParams
     })
+  }
   const list = useQuery(applicationsQueryOptions(filter))
   const applications = list.data?.filter((a) => a.detailsDeletedAt === null)
   return (

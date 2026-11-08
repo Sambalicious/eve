@@ -33,7 +33,7 @@ export function PauseAndCostPage() {
           </Section>
           <Section id="automatic" title="Automatic applying" layout="split">
             {status.isError ? (
-              <LoadErrorAlert onRetry={() => void status.refetch()} />
+              <LoadErrorAlert error={status.error} onRetry={() => void status.refetch()} />
             ) : status.data ? (
               <TurnOnAutomatic status={status.data} />
             ) : (

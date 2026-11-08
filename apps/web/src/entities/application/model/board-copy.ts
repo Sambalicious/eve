@@ -23,6 +23,8 @@ export const boardReasonCopy = {
   /** Advanced off, still queued: shown under Draft. */
   queuedHidden: "Waiting to send automatically.",
   blocked: "Eve stopped and needs you. Open Blocked for the reason.",
+  /** Advanced off (owner decision 2, COPY PROPOSAL): names no automation page. */
+  blockedPlain: "Eve stopped and needs you.",
   uncertain: "Eve can't tell if this was sent. Check it.",
   sample: "Waiting for you to review this sample.",
   employerAsked: "Employer asked for something",

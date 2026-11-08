@@ -13,12 +13,12 @@ const c = notificationCopy.failure
  * `alert`: it reports a past event found on load, so it never interrupts or
  * takes focus (design-spec.r4 Accessibility).
  */
-export function NotifyFailureAlert({ failure }: { failure: NotificationFailure }) {
+export function NotifyFailureAlert({ failure, plain = false }: { failure: NotificationFailure; plain?: boolean }) {
   return (
     <Alert role="status" className="border-warning/40 *:[svg]:text-warning-text">
       <MailWarning aria-hidden="true" />
       <AlertTitle>{c.title}</AlertTitle>
-      <AlertDescription className="text-pretty">{c.text(failure.emailType, formatWatDateTime(failure.failedAt))}</AlertDescription>
+      <AlertDescription className="text-pretty">{c.text(failure.emailType, formatWatDateTime(failure.failedAt), plain)}</AlertDescription>
       <div className="col-start-2 mt-1.5 text-sm">
         <Link to={failure.targetPath} className="underline underline-offset-4">
           {c.link}

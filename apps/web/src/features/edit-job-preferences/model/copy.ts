@@ -77,7 +77,7 @@ export const prefsCopy = {
     title: "Role families",
     help: "Tier 1 jobs rank first. Excluded families are skipped.",
     tier: { 1: "Tier 1", 2: "Tier 2", 3: "Tier 3", excluded: "Excluded" },
-    excludedNote: "Postings in an excluded family go to the Excluded families tab. Eve never applies to them.",
+    excludedNote: "Postings in an excluded family go to the Not a match tab. Eve never applies to them.",
     /** copy-deck.r6 `prefs.families.b1.*` (B1 only; B2 removes). */
     hiddenTag: "Hidden",
     hiddenNote: (n: number) =>

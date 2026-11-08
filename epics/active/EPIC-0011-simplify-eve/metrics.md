@@ -4,12 +4,12 @@ Counts cover work routed after the worker tier existed. Earlier EPIC-0011 work r
 
 | metric | value |
 |---|---|
-| worker_tasks | 5 (all reviewed) |
+| worker_tasks | 6 (all reviewed) |
 | rewrites | 0 |
 | self_fixes | 2 (ADR 0014: three small embellishments; ADR 0015: placement order and schema name aligned to contract) |
-| advisor_calls | 1 (QA gate, Opus: mandatory gate) |
-| advisor_share | 1 / (5 + 2 + 1) = 0.13 |
-| rewrite_rate | 0 / 5 = 0.00 |
+| advisor_calls | 2 (QA gate run 1, QA gate run 2; both Opus, mandatory) |
+| advisor_share | 2 / (6 + 2 + 2) = 0.20 |
+| rewrite_rate | 0 / 6 = 0.00 |
 
 ## Log
 1. Worker task: read-only audit for leftover old copy in apps/web/src (opencode-go/deepseek-v4.1-flash). Reviewed by the lead: hit counts re-checked by grep (Stack posts 39, Hiring Alert feeds 26, Record permitted use 2, Manual Applications 2, Prepared for you 4: all match), and the "AddJobLink is rendered" classification checked (used on the Postings page). One sloppy row (#84, a pointer to other rows, not a hit). Accepted, no rewrite. Two earlier one-line connectivity tests are not counted.
@@ -18,3 +18,4 @@ Counts cover work routed after the worker tier existed. Earlier EPIC-0011 work r
 4. Worktree inventory: spot-checked 5 rows (merged state, dirty count, commits ahead of origin/main) against git: all match. It correctly flagged epic-0011-qagate (the QA gate branch). Accepted, no rewrite.
 5. Digest draft: spot-checked heading line numbers (architecture.md) and the ls of listed paths: correct. Accepted. It reflects the pre-repair state (F1 to F3 open); it needs one pass after repair wave 1 before it is committed.
 6. Status-word audit: re-read three key lines in the code (job-posting/model/copy.ts:162 and :134, edit-job-preferences/model/copy.ts:80): all three exist as Flash quoted them. Accepted, no rewrite. Useful result: it found stale tab names no longer in the product.
+7. Stale-tab copy fix (first implementation task, decision 4): re-read the full diff of dec7c41d: 8 files, matches the brief, no scope creep, left the approved Tier-1 help line alone and said so. Tests: web 3262 pass, typecheck and lint clean. Accepted, no rewrite. Minor: unused status.waiting entry still in job-posting copy (not in brief).

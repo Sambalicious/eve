@@ -29,6 +29,14 @@ export interface PreviewScenario {
   readonly preferences?: Partial<PreferencesApiState>
   /** Apply anyway (v1.24.0): Applications with their Submissions, and a forced answer for the next create. */
   readonly applications?: readonly { readonly app: ApplicationDetail; readonly submission: Submission }[]
+  /** EPIC-0011 F8: `GET /v1/me` answers writes (`PUT /v1/me/advanced`) with a server error. */
+  readonly meFailWrites?: boolean
+  /** EPIC-0011 F8: `POST /v1/applications/:id/outcomes` (board moves) fails with a server error. */
+  readonly outcomeWritesFail?: boolean
+  /** EPIC-0011 F8: a failed email in `GET /v1/notifications/status` (Home alert). */
+  readonly emailFailure?: "confirmed_submission" | "blocked_application" | "daily_summary" | "cost_pause"
+  /** EPIC-0011 F8: background resume drafting finishes this long after the upload, so Upload step 2 can be seen. */
+  readonly finishDraftingAfterMs?: number
   readonly nextCreate?: "network" | "override_decision_changed" | "override_not_allowed" | "posting_hidden" | "override_application_state"
   /** The next remove-from-queue answers this way once. */
   readonly nextRemove?: "network" | "conflict"
@@ -590,6 +598,83 @@ export const scenarios = {
     description: "EPIC-0010: an invitee's pasted description waits for checks (C-PD-37)",
     discovery: { postings: pdPostings(), pasteWaitingReason: "checks_not_enabled" },
     applications: pdApplications(),
+  },
+  "paste-not-a-match": {
+    description: "EPIC-0011 F8: invitee on Home; paste any new link -> 'Not a match' with its reason and Prepare anyway",
+    me: inviteeMe({ simplerNoteDue: false }),
+    discovery: {
+      postings: board(),
+      nextPasted: (url: string) =>
+        rankedPosting({
+          applicationUrl: url,
+          applyUrl: url,
+          title: "Backend Engineer",
+          company: "Umbrella",
+          status: "skipped",
+          rank: null,
+          roleFamily: "backend",
+          skipReason: "weak_core_match",
+          match: { ...strongMatch(), verdict: "weak", weakReason: "coverage_below_threshold", coveredCount: 6, totalCount: 10 },
+          ...dated(3),
+        }),
+    },
+  },
+  "paste-evaluation-failed": {
+    description: "EPIC-0011 F8: invitee on Home; paste any new link -> 'Couldn't check' with its cause",
+    me: inviteeMe({ simplerNoteDue: false }),
+    discovery: {
+      postings: board(),
+      nextPasted: (url: string) =>
+        rankedPosting({
+          applicationUrl: url,
+          applyUrl: url,
+          title: "Senior Fullstack Engineer",
+          company: "Lumon",
+          status: "evaluation_failed",
+          rank: null,
+          roleFamily: "fullstack",
+          evaluationFailure: "provider_error",
+          eligibility: null,
+          match: null,
+          ...dated(3),
+        }),
+    },
+  },
+  "newcomer-approved": {
+    description: "EPIC-0011 F8: a new invitee whose AI provider is approved. /welcome: upload a resume, then step 2 (drafting, then 'What Eve read') appears after 4 s",
+    me: inviteeMe({ simplerNoteDue: false }),
+    discovery: { postings: [] },
+    career: { ...approvedState(), versions: [] } as Partial<CareerSetupState>,
+    finishDraftingAfterMs: 4000,
+  },
+  "advanced-write-fails": {
+    description: "EPIC-0011 F8: invitee; turning Advanced on (Settings, or the note on /blocked) fails: settings.advanced.error and hidden.error",
+    me: inviteeMe({ simplerNoteDue: false }),
+    discovery: { postings: board() },
+    applications: e11Applications(),
+    meFailWrites: true,
+  },
+  "move-fails": {
+    description: "EPIC-0011 F8: invitee; moving a card on /applications fails: applications.move.error",
+    me: inviteeMe({ simplerNoteDue: false }),
+    discovery: { postings: board() },
+    applications: e11Applications(),
+    outcomes: e11Outcomes,
+    outcomeWritesFail: true,
+  },
+  "email-failed": {
+    description: "EPIC-0011 F8: invitee, Advanced off; Home shows the failed 'needs you' email alert in plain words",
+    me: inviteeMe({ simplerNoteDue: false }),
+    discovery: { postings: board() },
+    applications: e11Applications(),
+    emailFailure: "blocked_application" as const,
+  },
+  "email-failed-advanced": {
+    description: "EPIC-0011 F8: the Operator, Advanced on; Home shows the failed email alert with the Operator wording",
+    me: operatorMe(),
+    discovery: { postings: board() },
+    applications: e11Applications(),
+    emailFailure: "blocked_application" as const,
   },
 } satisfies Record<string, PreviewScenario>
 
