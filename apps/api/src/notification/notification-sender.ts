@@ -33,13 +33,13 @@ export const SKIP_LABEL: Readonly<Record<string, (detail: string | null) => stri
   weak_core_match: () => "weak core Match",
   no_core_responsibilities: () => "no core responsibilities found",
   // EPIC-0004 AC 5.9 and copy deck C-JC-SKIP-TECH: the dashboard line, verbatim.
-  technology_mismatch: () => "Skipped: doesn't mention your frameworks or technologies.",
+  technology_mismatch: () => "doesn't mention your frameworks or technologies",
 }
 
 /** Copy deck C-AA-35: a queued override dropped at a check. */
 const OVERRIDE_DROPPED = "posting no longer matches your override"
 
-/** v1.24.0 drop table, "Daily summary Skipped reason": `closed` and no-override drops stay "posting closed" (C-SKIP-7). */
+/** v1.24.0 drop table, "Daily summary Not a match reason": `closed` and no-override drops stay "posting closed" (C-SKIP-7). */
 export function droppedReason(detail: string | null, override: boolean): string {
   if (detail === "override_mismatch") return OVERRIDE_DROPPED
   if (detail === "hidden" && override) return OVERRIDE_DROPPED

@@ -498,7 +498,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
     await database.db.insertInto("notification_outbox").values({ id: randomUUID(), candidate_id: database.operatorId, application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
     await send()
     const text = texts()[0]!
-    expect(text).toContain("Backend Engineer at Umbrella: Skipped: doesn't mention your frameworks or technologies.")
+    expect(text).toContain("Backend Engineer at Umbrella: doesn't mention your frameworks or technologies")
     expect(text).toContain("Mobile Engineer at Hooli: uncovered mandatory prerequisite")
     expect(text).toContain("Frontend Engineer at Initech: weak core Match")
     expect(text).not.toContain("is below your")
@@ -508,7 +508,7 @@ describe("E3: the daily summary (AC 7.3)", () => {
     await database.db.insertInto("notification_outbox").values({ candidate_id: database.operatorId, id: randomUUID(), application_id: null, kind: "daily_summary", local_day: "2026-10-20", created_at: clock.now(), sent_at: null }).execute()
     await send()
     const text = texts()[0]!
-    for (const line of ["Nothing was skipped.", "Nothing failed.", "No Uncertain Submissions."]) expect(text).toContain(line)
+    for (const line of ["No jobs were ruled out.", "Nothing failed.", "No Uncertain Submissions."]) expect(text).toContain(line)
   })
 })
 

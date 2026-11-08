@@ -163,8 +163,8 @@ describe("rendered hiring links part (daily-summary-hiring.feature @phase1)", ()
   it("is shown without a verification (AC 4.1), and adds no Hiring count to the summary line", () => {
     const email = render(hiringLinksPart(["senior_frontend"], ["React"], [], []), { verified: false })
     expect(email.text).toContain(INTRO_FRONTEND)
-    expect(email.preheader).toBe("0 skipped, 0 failed, 0 uncertain.")
-    expect(render(hiringLinksPart(["senior_frontend"], ["React"], [], [])).preheader).toBe("0 skipped, 0 failed, 0 uncertain, 0 new Stack posts.")
+    expect(email.preheader).toBe("0 not a match, 0 failed, 0 uncertain.")
+    expect(render(hiringLinksPart(["senior_frontend"], ["React"], [], [])).preheader).toBe("0 not a match, 0 failed, 0 uncertain, 0 new Stack posts.")
   })
 
   it("escapes a hostile term in HTML and keeps the link inside its base (P1-1, P1-4)", () => {

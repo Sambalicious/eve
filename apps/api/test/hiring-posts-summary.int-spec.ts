@@ -196,7 +196,7 @@ describe("the sent email (DSH:142 to :330; HAF:624 summary half)", () => {
     expect(text).toContain("Posted 24 Oct 2026 · React · Not vetted")
     expect(text).toContain("Failing Hiring Alert feeds")
     expect(text).toContain("Frontend hiring (…123456): Timed out")
-    expect(text.replace(/\s+$/, "").split(/\r?\n/).at(-1)).toBe("0 skipped, 0 failed, 0 uncertain, 1 new Stack post, 1 new Hiring post.")
+    expect(text.replace(/\s+$/, "").split(/\r?\n/).at(-1)).toBe("0 not a match, 0 failed, 0 uncertain, 1 new Stack post, 1 new Hiring post.")
     expect(raw).not.toContain("SNIPPET-SENTINEL")
     expect(raw).not.toContain("SUMMARY-BASIS-MARKER")
     expect(raw).not.toContain(HFEED_A_DIGITS)
@@ -209,7 +209,7 @@ describe("the sent email (DSH:142 to :330; HAF:624 summary half)", () => {
     await insertHiringPosts(database.db, ADA(), [{ firstSeenAt: new Date("2026-10-24T10:00:00Z") }])
     const text = plainText(await send(ADA()))
     expect(text).not.toMatch(/Hiring posts|Hiring post\b/)
-    expect(text.replace(/\s+$/, "").split(/\r?\n/).at(-1)).toBe("0 skipped, 0 failed, 0 uncertain, 3 new Stack posts.")
+    expect(text.replace(/\s+$/, "").split(/\r?\n/).at(-1)).toBe("0 not a match, 0 failed, 0 uncertain, 3 new Stack posts.")
   })
 
   it("DSH:239 own record, no shared record: the Hiring count stands alone and the Stack parts are left out", async () => {
@@ -218,7 +218,7 @@ describe("the sent email (DSH:142 to :330; HAF:624 summary half)", () => {
     const text = plainText(await send(ADA()))
     expect(text).toContain("New Hiring posts: 2")
     expect(text).not.toContain("New Stack posts")
-    expect(text.replace(/\s+$/, "").split(/\r?\n/).at(-1)).toBe("0 skipped, 0 failed, 0 uncertain, 2 new Hiring posts.")
+    expect(text.replace(/\s+$/, "").split(/\r?\n/).at(-1)).toBe("0 not a match, 0 failed, 0 uncertain, 2 new Hiring posts.")
   })
 })
 

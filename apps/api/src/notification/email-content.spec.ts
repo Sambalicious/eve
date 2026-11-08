@@ -141,8 +141,8 @@ describe("E3 daily summary (AC 7.3)", () => {
   it("an empty day still has every section with its none line", () => {
     const email = renderDailySummary(summary(), BASE)
     expect(email.subject).toBe("Eve, 20 Oct 2026: 0 submitted, 0 need you")
-    expect(email.preheader).toBe("0 skipped, 0 failed, 0 uncertain.")
-    for (const line of ["No Applications were submitted today.", "Nothing needs you.", "No Uncertain Submissions.", "Nothing failed.", "Nothing was skipped."]) expect(email.text).toContain(line)
+    expect(email.preheader).toBe("0 not a match, 0 failed, 0 uncertain.")
+    for (const line of ["No Applications were submitted today.", "Nothing needs you.", "No Uncertain Submissions.", "Nothing failed.", "No jobs were ruled out."]) expect(email.text).toContain(line)
     expect(email.text).toContain(`Open your dashboard: ${BASE}/dashboard`)
   })
 
@@ -167,7 +167,7 @@ describe("E3 daily summary (AC 7.3)", () => {
       BASE
     )
     expect(email.subject).toBe("Eve, 20 Oct 2026: 1 submitted, 4 need you")
-    expect(email.preheader).toBe("3 skipped, 1 failed, 2 uncertain.")
+    expect(email.preheader).toBe("3 not a match, 1 failed, 2 uncertain.")
     expect(email.text).toContain("Automatic submissions: 1 of 5.")
     expect(email.text).toContain("Senior Frontend Engineer at Acme Payments (R-1042)")
     expect(email.text).toContain(`Blocked Applications: 2 (${BASE}/blocked)`)
