@@ -29,5 +29,6 @@ passes, so the checks discriminate. One check (t02) was weak at first, because
 
 ## Pass bar
 
-Not set yet. The user decides the bar after this run. Options on the table:
-all tasks pass, most pass with each miss reviewed, or a larger benchmark first.
+Set by the user: all tasks must pass before workers take implementation work.
+Run 1 meets it (5 of 5). Any future miss blocks the tier until its cause is fixed and the
+benchmark passes again.

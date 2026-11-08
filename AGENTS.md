@@ -332,18 +332,10 @@ I have a product idea. Run the full startup team pipeline on it.
 Idea: [your idea here]
 
 Steps:
-1. List all folders under epics/active/ and epics/completed/ matching EPIC-XXXX-* to find the highest number.
-   Increment by 1 (zero-padded to 4 digits) to get the next ID.
-   Derive a 2–4 word slug from the idea. Combine to form the folder name: epics/active/EPIC-XXXX-slug/.
-2. Invoke the Product Manager to produce a PRD.
-3. Invoke the Gherkin Spec Writer, Architect, and Designer in parallel with the PRD. Record the fast-lane decision for Copywriter and SEO.
-4. Invoke the Copywriter (PRD, Gherkin spec, design spec) and the SEO Specialist crawl pass (architecture, design spec) in parallel, each only when its fast-lane trigger applies.
-5. When triggered, invoke the SEO Specialist metadata pass (crawl pass, copy deck). Steps 4 and 5 run in parallel with step 6.
-6. Invoke the Backend Engineer in contract mode with the PRD, Gherkin spec, architecture, and design spec. It publishes the API contract handoff and stops.
-7. In parallel, in isolated workspaces: Backend implementation (contract), Frontend (design spec, Gherkin, copy deck, SEO metadata, contract; MSW mocks from the contract; Designer preview mid-task), DevOps (architecture, contract, SEO crawl pass), Security threat model (architecture, contract), and QA test authoring (Gherkin, contract).
-8. Publish the integrated candidate, then invoke the QA gate (a different QA session from step 7) and Designer review mode in parallel.
-9. Invoke Security candidate review (threat model, DevOps config, candidate, QA evidence) and a fresh independent reviewer with .agents/skills/code-review/SKILL.md (candidate, QA evidence) in parallel.
-10. Route blockers through bounded repairs and report verification results and remaining blockers, not release approval.
+1. Derive the next EPIC-XXXX ID from epics/active/ and epics/completed/, plus a 2–4 word slug. Create epics/active/EPIC-XXXX-slug/.
+2. Follow AGENTS.md Instructions steps 1–8 in order, using the enabled defaults. The pipeline diagram is in .agents/reference/pipeline.md.
+3. Invoke the Copywriter and the SEO Specialist only when their fast-lane triggers apply.
+4. Route blockers through bounded repairs and report verification results and remaining blockers, not release approval.
 
 Use AGENTS.md role defaults. Save enabled agents' outputs under epics/active/EPIC-XXXX-slug/ and give me the verification summary.
 ```
