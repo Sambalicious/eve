@@ -82,7 +82,7 @@ reports, not execution limits.
 
 ## Role model policy
 
-Standing tiering for every run, in every client. Roles are assigned to tiers, not
+Standing tiering for every run, in every client (the optional `worker` tier is T3 `delegate_task` only; see Worker routing). Roles are assigned to tiers, not
 model names. `.agents/models.json` maps each tier to a model per client; when you
 dispatch a role, pass the model that file gives your client for the role's tier,
 since a subagent otherwise inherits the lead model.
