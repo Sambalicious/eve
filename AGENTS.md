@@ -54,32 +54,29 @@ This section is authoritative for factory role selection in new runs. A generic
 
 ## Cost reporting policy
 
-This policy applies to every coding agent and client, regardless of provider or
-model. New runs default to `reporting_only`; monetary and token estimates are
-reports, not execution limits.
+Applies to every coding agent and client, regardless of provider or model. New runs
+default to `reporting_only`: estimates are reports, not execution limits.
 
 - Before coding, report a whole-feature cost range covering planning, implementation,
-  tests, QA, Security, independent review, and expected retries or repairs. State
-  scope, model and pricing assumptions, and uncertainty. Reuse the shared estimate
-  in role handoffs rather than presenting one worker's cost as the whole feature.
-- If defensible numbers are unavailable, report `Estimate unavailable` and the
-  reason. Never invent a range or substitute zero for missing prices or telemetry.
+  tests, QA, Security, independent review, and expected retries or repairs. State scope,
+  model and pricing assumptions, and uncertainty. Role handoffs reuse this estimate.
+- If numbers are unavailable, report `Estimate unavailable` with the reason. Never
+  invent a range or substitute zero.
 - At completion, report actual cost only from reliable, fully attributable sources
-  covering the whole feature, including failed, retried, rejected, and invalidated
-  attempts once each. Otherwise use exactly `Actual cost unavailable`. A known
-  subtotal is explicitly partial, never the actual total; identify missing coverage.
-  A controller total covers recorded attempts only, not unrecorded planning or work.
-- Keep reporting brief: mode, estimate and assumptions, actual or unavailable,
-  partial known subtotal if any, and missing coverage. Retain source references
-  for claimed observations. Tokens and money may be independently unavailable.
-- Estimates never authorize model downgrades, skipped checks, provider or permission
-  changes. Reporting-only requires no telemetry adapter or provider-specific API.
-  QA, Security, fresh independent review, authorization, pins, retry and repair
-  limits, concurrency, invocation limits, and deadlines remain binding.
-- Explicit `strict` is opt-in for new controller runs. Existing schema 1 runs remain
-  strict, including when no mode was stored. A run's mode is immutable; do not edit
-  persisted state or start a replacement run to bypass its limits. The protocol in
-  `factory/PROTOCOL.md` defines both modes and their accounting fields.
+  covering the whole feature, counting failed, retried, rejected, and invalidated
+  attempts once each. Otherwise report exactly `Actual cost unavailable`. A known
+  subtotal is partial, never the total; name the missing coverage. A controller total
+  covers recorded attempts only.
+- Keep it brief: mode, estimate and assumptions, actual or unavailable, partial
+  subtotal, missing coverage, and source references for claimed observations.
+- Estimates never authorize model downgrades, skipped checks, or provider or permission
+  changes. Reporting-only needs no telemetry adapter. QA, Security, fresh independent
+  review, authorization, pins, retry and repair limits, concurrency, invocation limits,
+  and deadlines stay binding.
+- Explicit `strict` is opt-in for new runs. Existing schema 1 runs stay strict, even
+  with no stored mode. A run's mode is immutable; do not edit state or start a
+  replacement run to bypass limits. `factory/PROTOCOL.md` defines both modes and their
+  accounting fields.
 
 ## Role model policy
 
@@ -205,21 +202,20 @@ step re-reads its whole history. Keep it lean:
 
 For an explicitly requested implementation or repair run, use
 `.agents/skills/factory-loop/SKILL.md` and the local `factory/cli.mjs` controller.
-Route findings at every stage, not only after release review. Keep one persistent
-run, at most three global repair waves, and independent verification. The controller
-records local attestations; the caller owns authorized execution and trustworthy
-evidence. The controller does not launch agents.
+Route findings at every stage. Keep one persistent run, at most three global repair
+waves, and independent verification. The controller records local attestations; the
+caller owns authorized execution and trustworthy evidence. The controller does not
+launch agents.
 
 Triage uses `.agents/skills/triage/SKILL.md`. Bugs may proceed with an approved bug
-brief and existing relevant architecture, design, contracts, and full regression
-scenarios. Features require discovery and an approved PRD. This bug route replaces
-the new-PRD requirement below only for bounded implementation runs. Code review
-uses `.agents/skills/code-review/SKILL.md` in a fresh reviewer context. No verdict
+brief plus the existing relevant architecture, design, contracts, and full regression
+scenarios. Features need discovery and an approved PRD. The bug route replaces the
+new-PRD requirement only for bounded runs. Code review uses
+`.agents/skills/code-review/SKILL.md` in a fresh reviewer context. No verdict
 authorizes merge, deployment, or changes to the factory's own rules.
 
-The default feature pipeline diagram is in `.agents/reference/pipeline.md`. Opt-in branches
-(Growth, Data Analyst, Pentester, Release Manager) follow the same dependency and
-repair rules; Instructions steps 4, 7, and 8 place them.
+The default feature pipeline diagram is in `.agents/reference/pipeline.md`. Opt-in
+branches follow the same rules; Instructions steps 4, 7, and 8 place them.
 
 ### Fast lane for small fixes
 
