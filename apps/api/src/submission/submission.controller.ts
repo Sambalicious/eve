@@ -99,7 +99,7 @@ export class SubmissionController {
     return this.service.markNotSubmitted(uuid(id))
   }
 
-  @ConvertedFeature("submission")
+  // EPIC-0011 C3: no @ConvertedFeature. The Draft path is open to every Candidate; the service checks the capability on the blocked path.
   @Post("applications/:id/manual-complete")
   @HttpCode(200)
   @Header("cache-control", "no-store")

@@ -24,7 +24,10 @@ import { summaryOf } from "../documents/documents.service.js"
 import { overridesFor } from "../documents/override-reader.js"
 import { readGraceEnd } from "../records/retention-view.js"
 import { sharePreferences } from "../preferences/preferences-lock.js"
+import { CandidateIdentityRepository } from "../auth/candidate-identity.repository.js"
 import { ApiException } from "../http/api-exception.js"
+import { lockActivation, upsertAdvanced } from "../me/view-setting.js"
+import { capabilityFor } from "../shared/converted-features.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SubmissionRepository } from "./submission.repository.js"
 import { SampleSubmissionQueue } from "./sample-submission-queue.js"
@@ -39,6 +42,7 @@ export class SubmissionStateService {
   constructor(
     private readonly repository: SubmissionRepository,
     private readonly sampleQueue: SampleSubmissionQueue,
+    private readonly identities: CandidateIdentityRepository,
     @Inject(CLOCK) private readonly clock: Clock
   ) {}
 
@@ -76,13 +80,22 @@ export class SubmissionStateService {
     }
   }
 
-  /** AC 1.6, 2.3: enabling needs the passed gate. Disabling is always allowed. */
+  /**
+   * AC 1.6, 2.3: enabling needs the passed gate. Disabling is always allowed.
+   * EPIC-0011 D4: enabling also turns Advanced on in the same transaction (lock
+   * order `activation_state` then `candidate_view_setting`); disabling leaves
+   * the flag as it is.
+   */
   async setAutomatic(enabled: boolean): Promise<SubmissionStatus> {
-    if (enabled) {
-      const activation = await this.repository.readActivation()
-      if (activation.gate_passed_at === null) throw new ApiException("gate_requirements_unmet")
-    }
-    await this.repository.run((tx, candidateId) => tx.updateTable("activation_state").set({ automatic_enabled: enabled }).where("candidate_id", "=", candidateId).execute())
+    await this.repository.run(async (tx, candidateId) => {
+      await lockActivation(tx, candidateId)
+      if (enabled) {
+        const activation = await tx.selectFrom("activation_state").select("gate_passed_at").where("candidate_id", "=", candidateId).executeTakeFirstOrThrow()
+        if (activation.gate_passed_at === null) throw new ApiException("gate_requirements_unmet")
+      }
+      await tx.updateTable("activation_state").set({ automatic_enabled: enabled }).where("candidate_id", "=", candidateId).execute()
+      if (enabled) await upsertAdvanced(tx, candidateId, true, this.clock.now())
+    })
     return this.status()
   }
 
@@ -303,13 +316,25 @@ export class SubmissionStateService {
     return this.submission(id)
   }
 
-  /** AC 9.3: a Blocked Application completed by the Candidate becomes a Manual Application. Never counts. */
+  /**
+   * AC 9.3 and EPIC-0011 C3. The Draft path (no submission state, no sample) is
+   * open to every Candidate and never counts toward the cap. The blocked path
+   * needs the `submission` capability, checked here because the route no longer
+   * carries `@ConvertedFeature`. Order matters: step 5 (blocked) is decided
+   * before step 6 (Draft), so a non-Operator can never complete a blocked row.
+   */
   async manualComplete(id: string): Promise<Submission> {
     await this.repository.run(async (trx, candidateId) => {
-      const row = await trx.selectFrom("application").select(["submission_state"]).where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
+      const row = await trx.selectFrom("application").select(["submission_state", "sample_state", "details_deleted_at"]).where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
       if (row.submission_state === "manual") return
-      if (row.submission_state !== "blocked") throw new ApiException("application_state_conflict")
+      if (row.submission_state === "blocked") {
+        if (capabilityFor("submission", await this.identities.isOperator(candidateId)) !== "available") throw ApiException.featureNotYetAvailable("submission")
+      } else if (row.submission_state === null) {
+        if (row.details_deleted_at !== null || row.sample_state !== null) throw new ApiException("application_state_conflict")
+      } else {
+        throw new ApiException("application_state_conflict")
+      }
       const now = this.clock.now()
       await trx
         .updateTable("application")
