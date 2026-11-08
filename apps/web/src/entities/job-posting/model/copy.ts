@@ -84,7 +84,7 @@ export const jobPostingCopy = {
     violated: (rule: string) => violatedRuleLine(rule),
     uncovered: (prerequisite: string) => `Your profile doesn't back a must-have for this job: "${prerequisite}".`,
     /** Copy deck posting.detail.applyOnSite (EXACT). The Application System name is no longer shown. */
-    unsupported: (_system: string) => "You'll apply on the employer's site",
+    unsupported: () => "You'll apply on the employer's site",
     /** C-SKIP-4: now only the fallback when a weak_core_match row has no numbers. */
     weak: "Your profile doesn't back enough of the core responsibilities.",
     /** EPIC-0004 C-JC-SKIP-WEAK (fixed). {p} = floor(covered × 100 / total), {t} = the decision's threshold. */
@@ -235,14 +235,14 @@ function violatedRuleLine(rule: string): string {
 export function skipLine(
   posting: Pick<JobPosting, "skipReason" | "skipDetail" | "applicationSystem" | "coverage"> & Partial<Pick<JobPosting, "roleFamily">>
 ): string | null {
-  const { skipReason: reason, skipDetail: detail, applicationSystem: system, coverage } = posting
+  const { skipReason: reason, skipDetail: detail, coverage } = posting
   switch (reason) {
     case "violated_rule":
       return jobPostingCopy.skip.violated(detail ?? "")
     case "uncovered_mandatory_prerequisite":
       return jobPostingCopy.skip.uncovered(detail ?? "")
     case "unsupported_application_system":
-      return jobPostingCopy.skip.unsupported(detail ?? system)
+      return jobPostingCopy.skip.unsupported()
     case "weak_core_match":
       return coverage && coverage.total > 0
         ? jobPostingCopy.skip.weakBelow(coveragePercent(coverage.covered, coverage.total), coverage.thresholdPercent)

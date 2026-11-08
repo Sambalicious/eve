@@ -9,6 +9,7 @@ const pages = {
   landing: async () => (await import("@/pages/landing")).LandingPage,
   signIn: async () => (await import("@/pages/sign-in")).SignInPage,
   dashboard: async () => (await import("@/pages/dashboard")).DashboardPage,
+  welcome: async () => (await import("@/pages/welcome")).WelcomePage,
   profile: async () => (await import("@/pages/profile")).ProfilePage,
   answers: async () => (await import("@/pages/answers")).AnswersPage,
   postings: async () => (await import("@/pages/postings")).PostingsPage,
@@ -58,6 +59,7 @@ export const routes: RouteObject[] = [
     element: <RequireSession />,
     children: [
       { path: "/dashboard", lazy: page(pages.dashboard) },
+      { path: "/welcome", lazy: page(pages.welcome) },
       { path: "/profile", lazy: page(pages.profile) },
       { path: "/answers", lazy: page(pages.answers) },
       { path: "/postings", lazy: page(pages.postings) },

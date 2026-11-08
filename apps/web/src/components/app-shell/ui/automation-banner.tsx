@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { CirclePause, CircleDollarSign } from "lucide-react"
+import { useLocation } from "react-router-dom"
 
 import { isAdvancedOn, useViewer } from "@/entities/viewer"
 import { automationCopy, type AutomationState } from "@/entities/automation-state"
@@ -21,7 +22,9 @@ const c = automationCopy
 export function AutomationBanner() {
   const state = useAutomationBanner()
   const advanced = isAdvancedOn(useViewer())
-  if (!state || (!state.globalPaused && !state.costPause)) return null
+  // Home carries its own pause banner (AC-1.6), so the shell's does not repeat it there.
+  const onHome = useLocation().pathname === "/dashboard"
+  if (onHome || !state || (!state.globalPaused && !state.costPause)) return null
   return (
     <div className="flex flex-col">
       {state.globalPaused && (

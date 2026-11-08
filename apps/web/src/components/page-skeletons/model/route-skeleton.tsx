@@ -33,6 +33,8 @@ export interface RouteSkeleton {
   content: ReactNode
 }
 
+const FIND_DESCRIPTION = "Search for jobs and read hiring posts. Set up alerts if you want new ones delivered."
+
 const container = (width: string, children: ReactNode, gap = "gap-7") => (
   <div className={`flex w-full ${width} flex-col ${gap} px-4 lg:px-6`}>{children}</div>
 )
@@ -43,10 +45,10 @@ const container = (width: string, children: ReactNode, gap = "gap-7") => (
  * entity imports; a page test checks each title against the loaded page.
  */
 const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
-  ["/dashboard", () => ({ title: "Home", description: "What needs you, and what was sent today.", content: <DashboardSkeleton /> })],
+  ["/dashboard", () => ({ title: "Home", description: "Paste a job. Eve checks how well it fits your profile, then prepares a resume and cover letter.", content: <DashboardSkeleton /> })],
   ["/profile", () => ({ title: "Career Profile", content: container("max-w-[960px]", <ProfileSkeleton />) })],
-  ["/answers", () => ({ title: "Approved Answers", content: container("max-w-[760px]", <AnswersSkeleton />) })],
-  ["/postings", () => ({ title: "Job Postings", content: <PostingsSkeleton /> })],
+  ["/answers", () => ({ title: "Form answers", content: container("max-w-[760px]", <AnswersSkeleton />) })],
+  ["/postings", () => ({ title: "Jobs", description: "Jobs Eve found and jobs you pasted, with how well each fits your profile.", content: <PostingsSkeleton /> })],
   [
     "/postings/:postingId",
     () => ({
@@ -60,7 +62,10 @@ const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
       ),
     }),
   ],
-  ["/sources", () => ({ title: "Job Sources", content: container("max-w-[1120px]", <JobSourcesSkeleton />) })],
+  ["/sources", () => ({ title: "Find jobs", description: FIND_DESCRIPTION, content: container("max-w-[1120px]", <JobSourcesSkeleton />) })],
+  ["/find-jobs", () => ({ title: "Find jobs", description: FIND_DESCRIPTION, content: container("max-w-[1120px]", <StackPostsSkeleton />) })],
+  ["/welcome", () => ({ title: "Upload your resume", description: "Eve reads your resume and builds a profile. It uses that profile to check jobs and write your documents.", content: container("max-w-[760px]", <ProfileSkeleton />) })],
+  ["/pause-and-cost", () => ({ title: "Pause and cost", description: "Pause Eve's checks and see this month's AI cost against your ceiling.", content: container("max-w-[960px]", <SettingsSkeleton />) })],
   [
     "/existing-applications",
     () => ({
@@ -69,7 +74,7 @@ const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
       content: container("max-w-[1120px]", <ExistingApplicationsSkeleton />),
     }),
   ],
-  ["/applications", () => ({ title: "Applications", content: container("max-w-[1120px]", <ApplicationsListSkeleton />, "gap-4") })],
+  ["/applications", () => ({ title: "Applications", description: "Every application Eve has prepared, by stage. Move a card when something changes.", content: container("max-w-[1120px]", <ApplicationsListSkeleton />, "gap-4") })],
   [
     "/applications/:applicationId",
     () => ({
@@ -84,11 +89,11 @@ const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
     }),
   ],
   ["/documents", () => ({ title: "Documents", content: container("max-w-[1120px]", <DocumentsListSkeleton />, "gap-4") })],
-  ["/stack-posts", () => ({ title: "Stack posts", content: container("max-w-[1120px]", <StackPostsSkeleton />) })],
+  ["/stack-posts", () => ({ title: "Find jobs", description: FIND_DESCRIPTION, content: container("max-w-[1120px]", <StackPostsSkeleton />) })],
   [
     "/activation",
     () => ({
-      title: "Activation Gate",
+      title: "Check first sends",
       content: (
         <div className="flex flex-col gap-6 px-4 lg:px-6">
           <GateStatusCardSkeleton />
@@ -110,9 +115,9 @@ const ROUTES: readonly [pattern: string, skeleton: () => RouteSkeleton][] = [
       ),
     }),
   ],
-  ["/blocked", () => ({ title: "Blocked Applications", content: <div className="flex flex-col gap-6 px-4 lg:px-6"><BlockedSkeleton /></div> })],
-  ["/uncertain", () => ({ title: "Uncertain Submissions", content: <div className="flex flex-col gap-3 px-4 lg:px-6"><UncertainSkeleton /></div> })],
-  ["/settings", () => ({ title: "Settings", content: container("max-w-[960px]", <SettingsSkeleton />) })],
+  ["/blocked", () => ({ title: "Blocked", content: <div className="flex flex-col gap-6 px-4 lg:px-6"><BlockedSkeleton /></div> })],
+  ["/uncertain", () => ({ title: "Unsure sends", content: <div className="flex flex-col gap-3 px-4 lg:px-6"><UncertainSkeleton /></div> })],
+  ["/settings", () => ({ title: "Settings", description: "Your job preferences, contact details and privacy.", content: container("max-w-[960px]", <SettingsSkeleton />) })],
   ["/privacy", () => ({ title: "Data and privacy", content: container("max-w-[960px]", <PrivacySkeleton />) })],
 ]
 

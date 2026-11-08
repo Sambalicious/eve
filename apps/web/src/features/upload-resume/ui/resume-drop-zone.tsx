@@ -14,6 +14,8 @@ interface ResumeDropZoneProps {
   isAiProviderApproved: boolean
   /** The last drafting attempt's failure, shown until the next upload replaces it. */
   draftingFailure?: ResumeProblem | null
+  /** Upload screen: replaces the button and helper text, and keeps the drop target in place, disabled, until approval. */
+  welcome?: { prompt: string; choose: string; helper: string }
 }
 
 /**
@@ -22,7 +24,7 @@ interface ResumeDropZoneProps {
  * failures stay inline; the button's retry label comes from the problem shown
  * (C-PROFILE-UP-1).
  */
-export function ResumeDropZone({ isAiProviderApproved, draftingFailure = null }: ResumeDropZoneProps) {
+export function ResumeDropZone({ isAiProviderApproved, draftingFailure = null, welcome }: ResumeDropZoneProps) {
   const inputId = useId()
   const errorId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -43,7 +45,7 @@ export function ResumeDropZone({ isAiProviderApproved, draftingFailure = null }:
     if (isAvailable) pick(event.dataTransfer.files)
   }
 
-  if (!isAiProviderApproved) {
+  if (!isAiProviderApproved && !welcome) {
     return (
       <div className="flex flex-col items-start gap-3 rounded-xl bg-muted/50 p-5 text-sm">
         <p className="flex items-center gap-2 font-medium">
@@ -97,13 +99,13 @@ export function ResumeDropZone({ isAiProviderApproved, draftingFailure = null }:
           onClick={() => inputRef.current?.click()}
         >
           {isUploading && <ButtonSpinner />}
-          {isUploading ? careerProfileCopy.uploading : (problem?.retryLabel ?? careerProfileCopy.chooseResume)}
+          {isUploading ? careerProfileCopy.uploading : (problem?.retryLabel ?? welcome?.choose ?? careerProfileCopy.chooseResume)}
         </Button>
         <label
           htmlFor={inputId}
           className="max-w-sm text-[0.8125rem] text-muted-foreground"
         >
-          {careerProfileCopy.dropZoneText}
+          {welcome ? `${welcome.prompt}. ${welcome.helper}` : careerProfileCopy.dropZoneText}
         </label>
       </div>
       {problem && <ResumeProblemAlert id={errorId} problem={problem} />}
