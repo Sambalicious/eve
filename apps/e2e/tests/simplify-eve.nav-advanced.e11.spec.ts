@@ -2,7 +2,7 @@ import { type Page, expect, test } from "@playwright/test"
 
 import { signIn } from "../support/db.ts"
 import { E11, HIDDEN_ROUTES } from "../support/epic-0011-copy.ts"
-import { countRows, deleteAdvanced, readAdvanced, readAutomatic, resetEpic11, seedApplication, setAdvanced, setAutomatic, setGlobalPause } from "../support/epic-0011-db.ts"
+import { ensureProfileInUse, countRows, deleteAdvanced, readAdvanced, readAutomatic, resetEpic11, seedApplication, setAdvanced, setAutomatic, setGlobalPause } from "../support/epic-0011-db.ts"
 import { failRequests, holdRequests } from "../support/network-faults.ts"
 import { ADA, BOLA } from "../support/stack.ts"
 
@@ -32,6 +32,8 @@ test.beforeEach(async () => {
   for (const email of [ADA.email, BOLA.email]) await setAutomatic(email, false)
   await setAdvanced(ADA.email, true)
   await setAdvanced(BOLA.email, false)
+  await ensureProfileInUse(ADA.email)
+  await ensureProfileInUse(BOLA.email)
 })
 
 test.afterAll(async () => {

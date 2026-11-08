@@ -152,3 +152,26 @@ export async function resetEpic11(): Promise<void> {
 export async function countRows(table: string): Promise<number> {
   return withClient(async (client) => Number((await client.query<{ n: string }>(`select count(*) as n from ${table}`)).rows[0]!.n))
 }
+
+/**
+ * Gives `email` an approved Career Profile version (a profile in use), so Home does not redirect to /welcome (AC-2.7).
+ * Sections are empty: these journeys never read profile content.
+ */
+export async function ensureProfileInUse(email: string): Promise<void> {
+  await withClient(async (client) => {
+    const id = await candidateId(client, email)
+    await client.query(
+      `insert into career_profile_version (candidate_id, version, status, source, resume_upload_id, sections, created_at, approved_at)
+       select $1, 1, 'approved', 'edit', null, '[]', now(), now() where not exists (select 1 from career_profile_version where candidate_id = $1 and status = 'approved')`,
+      [id]
+    )
+  })
+}
+
+/** Removes every Career Profile version of `email` (the "no profile" state: first sign-in lands on /welcome). */
+export async function removeProfile(email: string): Promise<void> {
+  await withClient(async (client) => {
+    const id = await candidateId(client, email)
+    await client.query("delete from career_profile_version where candidate_id = $1", [id])
+  })
+}

@@ -2,7 +2,7 @@ import { type Locator, type Page, expect, test } from "@playwright/test"
 
 import { signIn } from "../support/db.ts"
 import { E11 } from "../support/epic-0011-copy.ts"
-import { applicationSubmission, outcomeTypes, resetEpic11, seedApplication, setAdvanced, setAutomatic } from "../support/epic-0011-db.ts"
+import { ensureProfileInUse, applicationSubmission, outcomeTypes, resetEpic11, seedApplication, setAdvanced, setAutomatic } from "../support/epic-0011-db.ts"
 import { failRequests } from "../support/network-faults.ts"
 import { ADA, BOLA } from "../support/stack.ts"
 
@@ -32,6 +32,8 @@ test.beforeEach(async () => {
   await resetEpic11()
   await setAdvanced(BOLA.email, false)
   await setAdvanced(ADA.email, true)
+  await ensureProfileInUse(ADA.email)
+  await ensureProfileInUse(BOLA.email)
 })
 
 test.afterAll(async () => {
