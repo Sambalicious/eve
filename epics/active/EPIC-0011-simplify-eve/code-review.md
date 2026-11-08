@@ -170,3 +170,63 @@ Answered under question 1 below.
   - B-01 is a pre-existing provisioning gap: `job_criteria` is missing for out-of-band invitees and breaks paste and Jobs before detail. Fix it as a separate backend bug, not with a detail-only default.
   - The superseded skips are covered, except for one test that the confirm writes only the pending list (CR-08).
 - **Next authorized step:** route CR-01 to Frontend, then run a targeted QA rerun and a fresh review recheck. No merge or deploy is implied.
+
+## Delta check: CR-01 fix (`9b0427d6`)
+
+Same independent reviewer. Scope: `git show 9b0427d6` (4 files, web only) and every web path that writes Advanced or automatic. The branch tip is `b508c741`. `9b0427d6..b508c741` changes only epic docs, so this check covers the product code at the tip.
+
+**Verdict: APPROVE.** CR-01 is closed. No new blocker. CR-02, CR-03 and CR-07 stay owner decisions, and CR-04 to CR-06 and CR-08 stay as written above.
+
+### What the fix does
+
+- **Hook:** `apps/web/src/features/enable-automatic-submission/model/use-enable-automatic.ts:24-29`. onSuccess still writes the status cache and also calls `invalidateQueries({ queryKey: viewerQueryKey })`. This uses the same key as `viewerQueryOptions`, so the next render refetches `/v1/me` and the switch, nav and Home pick up `advancedEnabled: true` and `advancedLocked: true`. The `gate_requirements_unmet` path writes nothing on the server, so it rightly does not invalidate.
+- **Fake:** `apps/web/src/shared/testing/submission-api.ts:155-165, 281-284`. With the new optional `viewer` link, `enabled: true` sets `advancedEnabled` and `advancedLocked` on the `/v1/me` fixture, as the contract's MSW section requires. The parameter is optional, so existing callers are unchanged. `epic-0011-helpers.tsx:52` passes `meApi.state`.
+- **Test:** `apps/web/src/app/__tests__/epic-0011-cr01.test.tsx`. It starts with Advanced off and the gate passed on `/pause-and-cost`, then turns automatic on through the real dialog. Then, in the same session, it opens Settings by the nav link and asserts four things:
+  - the switch is checked and `aria-disabled`;
+  - the switch is described by the lock note;
+  - the "Go to automatic applying" link points to `/pause-and-cost#automatic`;
+  - the fixture holds both flags true.
+
+  This is the right assertion for ADV:101.
+
+### Would the test fail without the fix?
+
+Yes, by inspection. The tests use the production query client (`renderApp` → `App`), and the viewer query has a 5-minute `staleTime` and `retryOnMount: false`. Without the invalidation, nothing refetches `/v1/me` within the test's 2-second wait: client-side navigation does not refetch, and jsdom fires no focus refetch. The cached viewer then stays `advancedEnabled: false`, so `toBeChecked()` fails. I did not run the pre-fix variant, because doing so would mean editing the candidate.
+
+### Other paths that write Advanced or automatic
+
+None is left without a viewer refresh:
+
+| Path | How the viewer is updated |
+| --- | --- |
+| Enable automatic on `/pause-and-cost` and the gate card on `/activation` | Both go through `TurnOnAutomatic`, whose hook is fixed here |
+| Disable automatic | No web caller exists (`setAutomaticSubmission(false)` is never used; see CR-03) |
+| Advanced switch on Settings (`use-toggle-advanced.ts`) | `setViewer` with the server body; on 409 `advanced_locked` it invalidates `viewer` |
+| Hidden-route "Turn on Advanced" (`use-turn-on-advanced.ts`) | `setViewer` with the server body |
+| Home pause banner (`use-home-pause.ts`) | `setViewer` with the server body |
+| Note dismissals (`use-dismiss-simpler.ts`, `use-dismiss-improve.ts`) | `setViewer` with the server body |
+
+No other server writer of `automatic_enabled` or `advanced_enabled` exists (`setAutomatic` and `MeService` only).
+
+### Low notes (non-blocking)
+
+- **Partial fake:** the fake does not model `enabled: false` (contract: `advancedLocked` becomes false) or the non-Operator 409. No web path sends either today. Add both when an off control is built (CR-03).
+- **Network-error edge case:** if the server commits but the response is lost (a network error after commit), onError toasts a failure and the viewer stays stale until its 5 minutes pass. This is a rare edge, and the server still refuses switching Advanced off.
+
+### Verification (this reviewer, on the worktree at `b508c741`, read-only)
+
+- **Test file:** `npx vitest run src/app/__tests__/epic-0011-cr01.test.tsx` in `apps/web`: 1 file, 1 test passed (exit 0). Vitest wrote its JSON report under `node_modules/.tmp`, not in source.
+- **Typecheck:** `npx tsc --noEmit -p tsconfig.app.json`: no errors. This config may not include the test files; the vitest transform compiled the new test.
+- **Lint:** `npx eslint` on the 4 changed files: no output.
+- **Not run:** the full web unit suite and e2e. QA owns the rerun of the changed web files.
+
+### TL;DR (delta)
+
+**APPROVE** for CR-01 at `9b0427d6` (product tip `b508c741`).
+
+- The viewer query is now invalidated after enabling automatic.
+- The fake matches the contract for the enable path.
+- The new in-session ADV:101 test asserts the lock and would fail without the fix.
+- No other Advanced or automatic write path skips a viewer refresh.
+- Owner items (CR-02, CR-03, CR-07) and the Lows are unchanged.
+- Next step: QA's targeted rerun of the changed web files. This verdict authorizes no merge or deploy.
