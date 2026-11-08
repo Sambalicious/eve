@@ -55,3 +55,4 @@ scripts/ci/api-image-smoke.sh           # job "api image smoke (node:22)"
 - [Backups and restore](docs/ops/backups.md): nightly encrypted backups, restore, the monthly restore drill, and off-box copies.
 - [Monitoring](docs/ops/monitoring.md): the log lines to alert on, such as scheduled feed reads with failed Candidates.
 - [Architecture decisions](docs/adr/): one ADR per decision.
+- [Agent policy](AGENTS.md): the team's roles, cost reporting policy, and pipeline rules.
