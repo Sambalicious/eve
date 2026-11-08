@@ -37,6 +37,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run typecheck lint
+      - run: pnpm agents:check
       # Every package's tests except the api integration project, which has its
       # own job: run together on one runner, its Postgres containers slowed the
       # web tests past their 5 s timeout and the job past 30 minutes.

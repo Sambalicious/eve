@@ -82,6 +82,17 @@ async function readOr(path, fallback) {
   try { return await readFile(path, 'utf8'); } catch { return fallback; }
 }
 
+const TIER_TABLE = /(<!-- tier-table:start[^\n]*\n)[\s\S]*?(<!-- tier-table:end -->)/;
+
+export function renderTierTable(models) {
+  const clients = Object.keys(models.clients);
+  const tiers = Object.keys(models.tiers);
+  const header = `| Tier | ${clients.join(' | ')} |`;
+  const rule = `|---|${clients.map(() => '---').join('|')}|`;
+  const rows = tiers.map((tier) => `| ${tier} | ${clients.map((c) => models.clients[c][tier] ?? 'none').join(' | ')} |`);
+  return [header, rule, ...rows].join('\n') + '\n';
+}
+
 export async function plan(root = ROOT) {
   const models = JSON.parse(await readFile(join(root, '.agents/models.json'), 'utf8'));
   const dir = join(root, '.agents/agents');
@@ -101,6 +112,14 @@ export async function plan(root = ROOT) {
     const settings = SETTINGS[client];
     const current = JSON.parse(await readOr(join(root, settings.path), '{}'));
     outputs.set(settings.path, JSON.stringify({ ...current, ...settings.keys(tiers) }, null, 2) + '\n');
+  }
+  const agents = await readOr(join(root, 'AGENTS.md'), null);
+  if (agents !== null) {
+    if (!TIER_TABLE.test(agents)) throw new Error('AGENTS.md: missing tier-table markers');
+    for (const ref of new Set(agents.match(/\.agents\/reference\/[\w.-]+\.md/g) ?? [])) {
+      if ((await readOr(join(root, ref), null)) === null) throw new Error(`AGENTS.md references missing ${ref}`);
+    }
+    outputs.set('AGENTS.md', agents.replace(TIER_TABLE, (_, start, end) => `${start}${renderTierTable(models)}${end}`));
   }
   return outputs;
 }
