@@ -44,24 +44,42 @@ export class HiringPage {
     return this.page.getByRole("region", { name: COPY.checkTitle, exact: true })
   }
 
+  /** The section's one button: it opens the check form in a dialog (EPIC-0011). */
+  checkButton(): Locator {
+    return this.checkSection().getByRole("button", { name: COPY.checkTitle, exact: true })
+  }
+
+  /** The check form's dialog (only present while open). */
+  dialog(): Locator {
+    return this.page.getByRole("dialog", { name: COPY.checkTitle, exact: true })
+  }
+
+  /** Opens the check form's dialog unless it is open, and returns it. */
+  async openCheck(): Promise<Locator> {
+    const dialog = this.page.getByRole("dialog", { name: COPY.checkTitle, exact: true })
+    if ((await dialog.count()) === 0) await this.checkButton().click()
+    await expect(dialog).toBeVisible()
+    return dialog
+  }
+
   urlField(): Locator {
-    return this.checkSection().getByRole("textbox", { name: COPY.urlLabel, exact: true })
+    return this.page.getByRole("dialog", { name: COPY.checkTitle, exact: true }).getByRole("textbox", { name: COPY.urlLabel, exact: true })
   }
 
   submitButton(): Locator {
-    return this.checkSection().getByRole("button", { name: COPY.submit, exact: true })
+    return this.page.getByRole("dialog", { name: COPY.checkTitle, exact: true }).getByRole("button", { name: COPY.submit, exact: true })
   }
 
   warning(): Locator {
-    return this.checkSection().getByRole("alert").filter({ hasText: COPY.liWarn })
+    return this.page.getByRole("dialog", { name: COPY.checkTitle, exact: true }).getByRole("alert").filter({ hasText: COPY.liWarn })
   }
 
   saveAnyway(): Locator {
-    return this.checkSection().getByRole("button", { name: COPY.liWarnSend, exact: true })
+    return this.page.getByRole("dialog", { name: COPY.checkTitle, exact: true }).getByRole("button", { name: COPY.liWarnSend, exact: true })
   }
 
   resultStatus(): Locator {
-    return this.checkSection().getByRole("status")
+    return this.page.getByRole("dialog", { name: COPY.checkTitle, exact: true }).getByRole("status")
   }
 
   toasts(): Locator {
@@ -73,6 +91,7 @@ export class HiringPage {
   }
 
   async submit(url: string): Promise<void> {
+    await this.openCheck()
     await this.urlField().fill(url)
     await this.submitButton().click()
   }

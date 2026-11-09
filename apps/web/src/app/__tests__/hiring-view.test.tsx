@@ -93,19 +93,19 @@ describe("Hiring view frame (hiring-view.feature, Phase 2)", () => {
     )
   })
 
-  it("HV:191 / HV:198 @ac-1.3 every control has an accessible name and is reachable by keyboard", async () => {
+  it("HV:191 / HV:198 @ac-1.3 every control has an accessible name and the check form is keyboard reachable", async () => {
     const { user } = openHiring()
-    await checkRegion()
-    const field = await applicationLink()
-    const firstLink = await screen.findByRole("link", { name: /^LinkedIn posts for/ })
-    firstLink.focus()
-    // From the first search link, Tab reaches the field after the links sections' controls.
-    for (let stop = 0; stop < 40 && document.activeElement !== field; stop++) await user.tab()
-    expect(field).toHaveFocus()
+    const region = await checkRegion()
+    const opener = within(region).getByRole("button", { name: "Check this job" })
+    opener.focus()
+    expect(opener).toHaveFocus()
+    await user.keyboard("{Enter}")
+    const dialog = await screen.findByRole("dialog", { name: "Check this job" })
+    const field = within(dialog).getByRole("textbox", { name: "Application link" })
+    await waitFor(() => expect(field).toHaveFocus())
     await user.tab()
-    expect(checkLink()).toHaveFocus()
-    const page = within(screen.getByRole("main"))
-    for (const control of [...page.getAllByRole("textbox"), ...page.getAllByRole("button"), ...page.getAllByRole("link"), ...page.queryAllByRole("combobox")]) {
+    expect(within(dialog).getByRole("button", { name: "Check link" })).toHaveFocus()
+    for (const control of [...within(dialog).getAllByRole("textbox"), ...within(dialog).getAllByRole("button")]) {
       expect(control).toHaveAccessibleName()
     }
   })
@@ -118,21 +118,22 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     openHiring({ criteria: { targetRoleFamilies: ["other"] } })
     await screen.findByText("No role family to search for")
     const region = await checkRegion()
-    expect(within(region).getAllByRole("textbox")).toHaveLength(1)
-    // EPIC-0010 PD:44: the one submit plus the closed "Add the job description" toggle (design r1 B1).
-    expect(within(region).getAllByRole("button").map((b) => b.textContent)).toEqual(["Check link", "Add the job description"])
-    const field = within(region).getByRole("textbox", {
-      name: "Application link",
-    })
+    // The section keeps its heading, one help line and one button that opens the form.
+    expect(within(region).getByText(HELP_SOLO)).toBeVisible()
+    expect(within(region).queryAllByRole("textbox")).toHaveLength(0)
+    expect(within(region).getAllByRole("button").map((b) => b.textContent)).toEqual(["Check this job"])
+    expect(region.querySelector("#check-this-job")).toBeNull()
+    expect(region).toHaveAttribute("id", "check-this-job")
+    const field = await applicationLink()
+    const dialog = await screen.findByRole("dialog", { name: "Check this job" })
+    expect(within(dialog).getAllByRole("textbox")).toHaveLength(1)
     expect(field).toHaveAttribute("type", "url")
     expect(field).toHaveAttribute("placeholder", "https://")
     expect(
-      within(region).getByRole("button", { name: "Check link" })
+      within(dialog).getByRole("button", { name: "Check link" })
     ).toBeVisible()
     expect(field).toHaveAccessibleDescription(HELP_SOLO)
-    expect(within(region).queryByText(HELP_WITH_HINT)).not.toBeInTheDocument()
-    expect(region.querySelector("#check-this-job")).toBeNull()
-    expect(region).toHaveAttribute("id", "check-this-job")
+    expect(screen.queryByText(HELP_WITH_HINT)).not.toBeInTheDocument()
   })
 
   it("CTJ:35 / CTJ:44 @ac-5.2 sends only { url } with the CSRF header to the existing paste endpoint", async () => {

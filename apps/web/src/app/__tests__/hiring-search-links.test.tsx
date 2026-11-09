@@ -628,11 +628,13 @@ describe("Search-hint note and Check this job help (HV AC 1.4, H4 step 1)", () =
 
     const check = await checkRegion()
     expect(within(check).getByText(HELP_WITH_HINT)).toBeVisible()
-    expect(screen.queryByText(HELP_SOLO)).not.toBeInTheDocument()
-    expect(await applicationLink()).toHaveAccessibleDescription(HELP_WITH_HINT)
 
     await user.click(link)
     expect(within(check).getByRole("heading", { level: 2, name: "Check this job" })).toHaveFocus()
+
+    const field = await applicationLink()
+    expect(field).toHaveAccessibleDescription(HELP_WITH_HINT)
+    expect(screen.queryByText(HELP_SOLO)).not.toBeInTheDocument()
   })
 
   it("HV:265 the note comes before the first hiring link even with 10 groups", async () => {
@@ -659,8 +661,8 @@ describe("Search-hint note and Check this job help (HV AC 1.4, H4 step 1)", () =
     expect(within(region).queryByRole("link", { name: "Change job criteria" })).not.toBeInTheDocument()
 
     const check = await checkRegion()
-    expect(within(check).getByRole("textbox", { name: "Application link" })).toBeVisible()
     expect(within(check).getByText(HELP_SOLO)).toBeVisible()
+    expect(within(check).getByRole("button", { name: "Check this job" })).toBeVisible()
     expect(screen.queryByText(HELP_WITH_HINT)).not.toBeInTheDocument()
     // The empty state needs no hint terms (design-spec r1 H2: no queries).
     expect(hints.requests).toEqual([])

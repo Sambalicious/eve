@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { ChevronDown } from "lucide-react"
+import { ChevronDown, Info } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { boardReasonCopy, boardUiCopy, type Application, type BoardColumn } from "@/entities/application"
@@ -9,6 +9,7 @@ import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/shared/ui/collapsible"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 import { MoveMenu } from "@/features/move-application"
 import { COLUMN_PAGE, useBoard, type BoardCard, type BoardColumnModel } from "../model/use-board"
 
@@ -143,10 +144,14 @@ function Column({
       </span>
     </span>
   )
+  const help = <ColumnHelp word={word} column={model.column} />
   if (wide) {
     return (
       <section aria-label={label} className="flex min-w-0 flex-col gap-2">
-        {heading}
+        <span className="flex items-center gap-1">
+          {heading}
+          {help}
+        </span>
         {body}
       </section>
     )
@@ -154,13 +159,36 @@ function Column({
   return (
     <section aria-label={label}>
       <Collapsible open={open} onOpenChange={onOpenChange}>
-        <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-3 border-b py-2 text-left pointer-coarse:min-h-11">
-          {heading}
-          <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform data-[panel-open]:rotate-180" />
-        </CollapsibleTrigger>
+        <div className="flex items-center gap-3 border-b py-2">
+          <CollapsibleTrigger className="flex flex-1 cursor-pointer items-center justify-between gap-3 text-left pointer-coarse:min-h-11">
+            {heading}
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform data-[panel-open]:rotate-180" />
+          </CollapsibleTrigger>
+          {help}
+        </div>
         <CollapsibleContent className="pt-3">{body}</CollapsibleContent>
       </Collapsible>
     </section>
+  )
+}
+
+/** The heading's help button: its tooltip says what the column word means. */
+function ColumnHelp({ word, column }: { word: string; column: BoardColumn }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+        }
+      >
+        <Info aria-hidden="true" className="size-3.5" />
+        <span className="sr-only">{c.columnHelpAria(word)}</span>
+      </TooltipTrigger>
+      <TooltipContent>{c.columnHelp[column]}</TooltipContent>
+    </Tooltip>
   )
 }
 

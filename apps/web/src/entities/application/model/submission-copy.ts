@@ -65,7 +65,18 @@ export const submissionCopy = {
     navTitle: "Check first sends",
     progress: (n: number) => `${n} of 5 samples approved`,
     /** `existingApplications` is C-GATE-6's row label (owner decision 2026-10-30). */
-    rows: { careerProfile: "Career Profile approved", existingApplications: "List jobs you've already applied to", samples: "5 samples approved" },
+    rows: { careerProfile: "Career Profile approved", existingApplications: "Jobs you've already applied to", samples: "5 samples approved" },
+    /** Under the existing-applications row while it is not done: an empty list still counts. */
+    existingHint: "Mark this either way. If you haven't applied anywhere yet, mark it complete.",
+    /** The three-step explanation under the gate card, shown until the gate passes. */
+    steps: {
+      title: "How this works",
+      items: [
+        "Eve picks a few of your strongest matches and writes their documents. She does not send them.",
+        "You read each one, then choose Approve and submit. That sends it to the employer, like a normal application.",
+        "When five count, this step is done and you can turn on automatic submission. Eve then applies for you up to 5 times a day, and you can pause it.",
+      ],
+    },
     /** C-GATE-1. */
     before:
       "Automatic submission stays off until you approve your Career Profile, mark existing applications complete, and approve 5 sample Applications.",

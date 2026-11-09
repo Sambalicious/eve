@@ -38,14 +38,22 @@ export class ExistingApplicationsPage {
     return this.page.getByRole("alertdialog", { name: EXIST.confirmTitle }).or(this.page.getByRole("dialog", { name: EXIST.confirmTitle }))
   }
 
-  /** The mobile sheet (C-EXIST-5 title). */
-  sheet(): Locator {
+  /** The add form's dialog (C-EXIST-5 title); it is a modal at every width. */
+  form(): Locator {
     return this.page.getByRole("dialog", { name: EXIST.formHeading, exact: true })
   }
 
-  /** Below 768px: the button above the table that opens the sheet. */
-  openSheetButton(): Locator {
+  /** The button above the table that opens the add form. */
+  addButton(): Locator {
     return this.page.getByRole("button", { name: EXIST.submit, exact: true })
+  }
+
+  /** Opens the add dialog unless it is already open. */
+  async openAddForm(): Promise<Locator> {
+    if ((await this.form().count()) === 0) await this.addButton().click()
+    const form = this.form()
+    await expect(form).toBeVisible()
+    return form
   }
 
   field(scope: Page | Locator, name: keyof typeof EXIST.labels): Locator {
@@ -68,20 +76,26 @@ export class ExistingApplicationsPage {
     return this.table().getByRole("row").filter({ hasText: text })
   }
 
-  /** Fills the given fields (others left as they are). */
-  async fill(scope: Page | Locator, input: ExistingInput): Promise<void> {
-    if (input.company !== undefined) await this.field(scope, "company").fill(input.company)
-    if (input.role !== undefined) await this.field(scope, "role").fill(input.role)
-    if (input.url !== undefined) await this.field(scope, "url").fill(input.url)
-    if (input.requisition !== undefined) await this.field(scope, "requisition").fill(input.requisition)
-    if (input.date !== undefined) await this.pickDate(scope, input.date)
+  /** Fills the given fields in the add dialog (others left as they are). */
+  async fill(_scope: Page | Locator, input: ExistingInput): Promise<void> {
+    const form = await this.openAddForm()
+    if (input.company !== undefined) await this.field(form, "company").fill(input.company)
+    if (input.role !== undefined) await this.field(form, "role").fill(input.role)
+    if (input.url !== undefined) await this.field(form, "url").fill(input.url)
+    if (input.requisition !== undefined) await this.field(form, "requisition").fill(input.requisition)
+    if (input.date !== undefined) await this.pickDate(form, input.date)
   }
 
   /** Fills and submits; resolves with the POST response. */
-  async add(scope: Page | Locator, input: ExistingInput): Promise<Response> {
-    await this.fill(scope, input)
+  async add(_scope: Page | Locator, input: ExistingInput): Promise<Response> {
+    const form = await this.openAddForm()
+    if (input.company !== undefined) await this.field(form, "company").fill(input.company)
+    if (input.role !== undefined) await this.field(form, "role").fill(input.role)
+    if (input.url !== undefined) await this.field(form, "url").fill(input.url)
+    if (input.requisition !== undefined) await this.field(form, "requisition").fill(input.requisition)
+    if (input.date !== undefined) await this.pickDate(form, input.date)
     const post = this.page.waitForResponse((r) => new URL(r.url()).pathname === EXIST.apiPath && r.request().method() === "POST")
-    await this.submitButton(scope).click()
+    await this.submitButton(form).click()
     return post
   }
 
