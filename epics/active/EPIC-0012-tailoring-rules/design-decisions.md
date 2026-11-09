@@ -852,3 +852,170 @@ shows, until the live judge refuses the gate-3 observation lines.
   `unsourced_quote`, flags on or off. No judge or prompt change.
 - B2: completion words match by `stem()`, plus fulfil/fulfill and "hitting".
 - Minors: fix M1 (in B1) and M2 (one line); accept M3 as a follow-up.
+
+## Revision 4 (after QA gate 4 on candidate 01b68538 + a238d2fe): owner-approved repair wave 4
+
+Source: `test-plan.r4.md`, `qa-epic-0012-gate4.spec.ts` (unit, "G4") and `qa-epic-0012-gate4.int-spec.ts`
+("G4i"), commit 31f0bdc2 on `epic-0012/qa-gate4`. This section wins over everything above. Paths are under
+`apps/api/src/`. Principle 2.1 holds. No prompt, flag, judge, log or service change in this wave: the work is in
+`documents/headline.ts` and `documents/company-direction.ts` and their specs.
+
+### Owners
+
+| Item | Owner | Why |
+|---|---|---|
+| QA4-B1 relation word that is also a title noun | Design gap (R18 step 1 cuts titles by a word list) | R21 |
+| QA4-B2 qualifier after a separator | Design gap (R5/R18 let any one segment stand for the whole entry) | R21 |
+| QA4-B3 quote marks R19 does not pair | Design gap (R19 named four mark pairs, not a rule) | R22 |
+
+### R21 Headline: the whole profile title, or nothing (QA4-B1, QA4-B2)
+
+The owner's direction is accepted with three refinements: no relation cut at all, the multi-title split goes, and
+"junior" leaves the step-down list. Supersedes R18 steps 1, 2 and 4 for profile titles and R12/R5 "each segment is
+its own title". Posting-title rules (`printableTitle`, a multi-segment posting title gives null) and approved
+alternates are unchanged.
+
+Rule. A profile experience title supports the posting title only through one candidate built like this:
+
+1. **Segments.** Split the profile title with `TITLE_SEGMENT_BREAK` exactly as now (R5 plus brackets; " to " is
+   still not a break). Tokenise each segment with `tokensOf`; drop empty segments.
+2. **Period segments are dropped.** A segment is a period segment when every token is a period token
+   (`isPeriodToken`: digits, i to v, month and day names, present, current, now, date) or one of the connectors
+   from, since, until, till, in, to, and it holds at least one period token. "(2021–present)", ", present",
+   "(from 2023)", " – 2023" are period segments. Such a segment holds no word that could qualify a title.
+3. **Exactly one segment must remain.** If zero or two or more non-period segments remain, the entry gives no
+   candidate. So "Head of Finance (Intern)", "– Intern", "| Assistant", "[Apprentice]", ", Deputy", "(EMEA)",
+   "– London", "& Assurance", "Reporting and Analysis", "Analyst / Head of Finance" and "Sustainability Analyst
+   (Head of Finance from 2023)" all give nothing. A separator that `TITLE_SEGMENT_BREAK` does not know (":", "·",
+   an unspaced em dash, a full stop) leaves the qualifier inside the one segment, where step 5 refuses it.
+4. **Trailing period.** `trimTrailingPeriod` on the remaining segment, unchanged (period tokens from the end, then
+   one of from, since, until, till, in). "Head of Finance from 2023", "Engineer II", "Engineer since March 2021"
+   read as the bare title.
+5. **Whole match.** `supported(candidate, wanted)` as now: for some join variant of each side, the candidate is
+   `P + run` where `run` is the posting title's tokens exactly, nothing follows, and every token of `P` is in
+   `HEADLINE_STEP_DOWN_WORDS` = **senior, lead, principal, staff**.
+
+Decisions:
+- **Relation cut (R18 step 1): removed.** Delete `TITLE_RELATION_WORDS`, `TITLE_RELATION` and `relationCut`. It
+  existed to find the Candidate's title inside a longer phrase; with a whole match there is nothing to find.
+  "Assistant to the Head of Finance" is one segment that is not "Head of Finance" and not "Assistant", so it
+  prints nothing for either posting (fail closed). It also fixes "Head of Finance to be".
+- **Multi-title entries: no split.** I cannot show that a split never prints a qualifier-split title. A segment
+  survives only if the other segment is "a full title", and that needs an open list: "(Graduate Scheme)", "– Work
+  Experience", "(Shadowing)", "(Summer Placement)" are two-word segments outside any qualifier list. The proposed
+  "other segment is a 2+ word title not in a qualifier list" rule is therefore rejected. A promotion written in one
+  entry ("Analyst / Head of Finance", "Analyst, then Head of Finance") prints no headline. The way out is an
+  owner-approved alternate (3h) or a separate experience entry per title.
+- **Trailing period: kept**, in step 2 and step 4 only. It is safe by construction: it removes only tokens from a
+  closed set of dates, levels and status words, and what remains must still equal the posting title whole, so no
+  title word is ever removed. A qualifier hidden in front of a date ("Intern 2023", "Trainee II") stays and fails.
+  `to` is a connector only inside a period segment ("(2021 to present)"), never in the trailing trim.
+- **"junior" leaves `HEADLINE_STEP_DOWN_WORDS`.** A step-down word must name a level above the bare title, so
+  dropping it prints a lower or equal claim (Senior, Lead, Principal, Staff Engineer to "Engineer"). Junior is a
+  level below, the same class as Associate or Trainee, so dropping it is a step up. `jr` still maps to `junior`, so
+  "Jr Engineer" and "Junior Engineer" match each other whole. This is the one refinement beyond the owner's text;
+  if the owner vetoes it, put "junior" back and leave the two rows below as they were.
+- **`missing` (log only)**: the minimum over every non-period segment of every profile title, trimmed, without
+  any cut. Unchanged semantics otherwise; no test pins it on a multi-segment entry.
+
+Accepted costs (null, never a wrong title): "Head of Finance for EMEA", "Head of Finance, London", "Head of
+Finance & Operations" (for "Head of Finance"), "Junior Engineer" (for "Engineer"), every multi-title entry, and
+"Assistant to the Head of Finance" (for "Assistant").
+
+Test changes (B side):
+- Flip to `it`: G4 `:328` (6 rows), `:343` (6 rows); G4i `:309`, `:314`.
+- G4 `:300` table: move "Head of Finance for EMEA" and "Sustainability Analyst (Head of Finance from 2023)" to a
+  null expectation citing R21; the other five rows still print. G4 `:353` pinned row: "Software Engineer
+  (Intern)" now expects null (keep the "Software Engineer Intern" null row).
+- G3 `:772` ("Sustainability Analyst (Head of Finance from 2023)" prints) to null; G3 `:826` ("Junior Engineer"
+  prints) to null; both cite R21.
+- `headline.spec.ts`: `:23` to null; `:49` and `:50` (relation-cut prints) to null; `:55` ("for EMEA") to null;
+  `:63` ("Junior Engineer") to null. Rename the R18 "cuts a profile title at the relation word" test to say the
+  whole title must match. Add: each QA4-B1 and QA4-B2 input gives null; "Engineer (2021–present)", "Engineer –
+  2023" and "Head of Finance (from 2023)" print; "Analyst / Head of Finance" and "Head of Finance & Operations"
+  give null for "Head of Finance"; "Head of Finance: Intern" gives null.
+- Stay green unchanged: G2 `:192-220`, truth-guard `:284-318`, G3 `:733-769`, `:773-821`, G4 `:279-298`,
+  `:311-322`, `:554`, G4i `:301`, `:305`. Report any other changed case.
+
+### R22 Quotation marks: every family, either orientation, fail closed (QA4-B3)
+
+Supersedes R19's list of mark pairs. Only `quotedSpans`, `doubleMarkCount` and `QUOTATION_TOKEN_EDGE` change in
+`company-direction.ts`; sources, the `checkLine` hook, `unsourced_quote`, `withoutDirectionQuote` and its
+`QUOTED_SPAN` (R3 stripping) stay as they are. A stored quote in an unusual mark passes R19 but is not stripped,
+so its words are checked as claims: fail closed, accepted.
+
+Two classes of mark, as named constants:
+- **Paired marks** (never an apostrophe): `" “ ” „ ‟ « » ‹ › 「 」 『 』 ﹁ ﹂ ﹃ ﹄ 〝 〞 〟 ＂ ″`.
+- **Single marks** (may be an apostrophe): `' ‘ ’ ‚ ‛ ´ ′ ＇ ʼ ʻ` and the backtick (U+0060).
+
+Per sentence (`sentencesOf`, unchanged):
+
+1. **Paired marks, orientation ignored.** Take every paired mark in order. An odd count returns the sentence
+   (unbalanced, fail closed; this replaces `doubleMarkCount`). Otherwise marks 1 and 2, 3 and 4, … bound the
+   spans; any mark closes any other. This covers „…”, ”…”, “…“, »…«, ‹…›, 「…」, 『…』 and the old pairs. Cost:
+   a nested quotation in two paired families is read as the outer text, which is then usually unsourced.
+2. **Single marks, by context.** For each single mark let L = the character before is a letter or digit, R = the
+   character after is one (`[\p{L}\p{N}]`, not counting the single marks themselves; ʼ and ʻ are letters to
+   Unicode). Classify:
+   - L and R: if the mark is ‘ ‚ ‛ it is an **opener** (a left mark is never a correct apostrophe). Otherwise it is
+     an **apostrophe** and ignored when the letters after it, to the next non-letter, are one of s, m, t, d, re,
+     ve, ll, or the word before it is one letter (I'm, team's, don't, they're, O'Brien, l'Oréal, o'clock). Any
+     other L and R mark is a **soft opener** ("plan'double", "Hawai'i").
+   - not L, R: **opener** ('Analyst, ’double, –‘, :').
+   - L, not R: **closer** (decade’, teams').
+   - neither: **both** (a mark between spaces or after a full stop: it may open or close).
+3. **Pairing.** Walk the classified marks left to right. At an opener, soft opener or both, the window is every
+   later mark up to (not including) the next opener or soft opener. The span closes at the **last** closer or
+   both in the window, so an inner possessive (‘the teams’ revenue …’) or an inner apostrophe (‘the team’s …’)
+   never ends it early. Continue after the closer. With no closer in the window: a soft opener is ignored; an
+   opener or both is ignored only when it is an elision (the next word is tis, twas, twere, twill, em, n, cause,
+   til, bout, or two digits with an optional "s": '90s, ’23); otherwise the sentence is returned (unbalanced, fail
+   closed). A closer with no opener is ignored (Dunkin', the teams' goals).
+4. All spans, paired and single, sorted by position, are checked as now; the first unsourced one is returned.
+5. `QUOTATION_TOKEN_EDGE`: also strip ʼ and ʻ at token edges (they are letters, not punctuation, to Unicode).
+
+Accepted costs (fail closed, the sentence or line drops as `unsourced_quote`): a single-quoted phrase and a later
+plural possessive in one sentence ("the 'Green Ops' and the teams' plan"); rock 'n' roll; a contraction written
+with a left mark (I‘m); a lone stray mark; ″ as inches. None is normal cover-letter or resume text.
+
+Test changes (A side):
+- Flip to `it`: G4 `:395` (10 rows × 4 flag states); G4i `:332`, `:337`.
+- `company-direction.spec.ts`: every existing R19 case stays (including `:112` first-span order, `:113` „…“ mixed
+  pair, `:125` single quote, `:130` unbalanced). Add: each QA4-B3 mark style returns the span; ‘…team’s…’ returns
+  the whole span; ‘…teams’ revenue…’ returns the whole span; an unbalanced single opener ("Your plan to 'double
+  revenue is clear.") returns the sentence; "plan'double revenue'" returns a span; "In the '90s I built models.",
+  "'Twas a pleasure.", "I'm", "teams'", "team's", "O'Brien", "Dunkin' Donuts", "Hawai'i" return null; a sourced
+  phrase in ‚…‘, ’…’ and 「…」 returns null; "the 'A' and 'B' awards" with both sourced returns null.
+- Stay green unchanged: G4 `:369`, `:411-466`, `:468` OBSERVATION; G3 `:963-1000`; G1, G2 rule-4 rows; the R16
+  row G4 `:570`. Report any other changed case in the full suites (a fixture with a lone opening single mark is
+  the likely one).
+
+### Must not change in this wave
+
+Both generation prompts and both judge prompts (all four states); flags; `documents.service.ts`;
+`document-claims.ts`; R8 to R20 except what R21 and R22 replace; `printableTitle` and the posting-title segment
+rule; approved alternates; `withoutDirectionQuote`; count-only logs; `everyday-words.ts` (diff vs origin/main
+empty). Every G1 to G4 `it` stays green except the rows named above, which move to stricter expectations.
+
+### Revision 4 work split (backend, in order, each its own commit)
+
+- **Part 0.** Cherry-pick 31f0bdc2 from `epic-0012/qa-gate4` (two spec files and `test-plan.r4.md`). No product
+  change. API unit green with 53 expected fails (52 G4 plus M3), integration with 4.
+- **Part A. R22 quotation marks** (ships now, both flags off). `company-direction.ts` (`quotedSpans`, the two mark
+  constants, the paired-mark count, `QUOTATION_TOKEN_EDGE`), `company-direction.spec.ts` cases. Flip G4 `:395`,
+  G4i `:332`, `:337`.
+- **Part B. R21 headline.** `headline.ts` only: remove the relation cut; add the period-segment test and the
+  one-segment rule; drop "junior" from the step-down list; update the file comment. `headline.spec.ts` as listed.
+  Flip G4 `:328`, `:343`, G4i `:309`, `:314`; update G4 `:300`, `:353`, G3 `:772`, `:826`.
+
+After Part B: static checks, full API unit and integration suites green; G4 holds no `it.fails`; G3 holds only
+M3. Then a fresh QA gate, Security and an independent review. Bridges and direction stay off.
+
+### Revision 4 TL;DR
+
+- B1, B2: a headline prints only when one profile entry, minus date or level segments and a trailing date or
+  level, is the posting title whole, optionally behind senior, lead, principal or staff. No relation cut, no
+  multi-title split, "junior" is not a step down. Any extra word, bracket or separated qualifier gives null.
+- B3: paired marks pair in order whatever their family or orientation, odd count fails closed; single marks are
+  read by context (apostrophe inside a word, opener, closer), a span runs to the last closer before the next
+  opener, and an opener with no closer fails closed unless it is an elision.
