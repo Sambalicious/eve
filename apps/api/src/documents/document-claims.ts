@@ -3,6 +3,7 @@ import { GENERIC_SECTION_WORDS, MONTH_AND_DAY_NAMES, OPENING_WORDS, factClaimsMi
 import { type DirectionAllowance, completionWordIn, directionAllowance, sentencesOf, unsourcedQuotationIn, withoutDirectionQuote } from "./company-direction.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent } from "./document-model.js"
+import { type LetterKeywordCap } from "./letter-keyword-cap.js"
 import { dedupeLines, meaningKey, mechanicalKey } from "./line-text.js"
 
 export type ClaimFailureReason = "unsupported_claim" | "unknown_fact" | "no_fact" | "contact_detail" | "names_target"
@@ -788,4 +789,71 @@ export function dropOrphanDirection(
     return false
   })
   return { letter: dropped === 0 ? letter : { ...letter, paragraphs }, dropped, orphan }
+}
+
+/**
+ * EPIC-0012 Revision 3, R17: the cap never blocks. A paragraph the letter cap trimmed is re-checked as the
+ * text the cap would store, and a trimmed paragraph that fails is dropped, or replaced by its untrimmed form
+ * when it is the only body paragraph left (`restored`, so the letter goes back over the cap as R14 allows for
+ * the last body text). A trimmed paragraph holding only direction sentences is dropped too (M1): it says
+ * nothing about the Candidate. A paragraph the cap did not trim is kept as is, so a failure there blocks
+ * exactly as it would have with no cap.
+ *
+ * `checked` is the meaning-check verdicts for the settled letter: a verdict carries from a judged paragraph
+ * to the text the cap left of it, never from a mechanical one. Counts only for the caller's log line.
+ */
+export function settleCappedLetter(
+  capped: LetterKeywordCap,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget,
+  contact: ContactHeader | null,
+  meaningChecked: ReadonlySet<string>,
+  posting: PostingGuard | null,
+  wording: FactWording
+): Readonly<{ letter: CoverLetterContent; checked: ReadonlySet<string>; paragraphsDropped: number; restored: number }> {
+  // A carved verdict: the remaining sentences are a subset of the judged ones, so a hard fail still decides.
+  const checked = new Set(meaningChecked)
+  for (const { from, to } of capped.trimmed) {
+    if (isMeaningChecked(meaningChecked, from)) checked.add(meaningKey(to.text, to.factIds))
+  }
+  const byParagraph = new Map(capped.trimmed.map((trimmed) => [trimmed.to, trimmed] as const))
+  // First pass: which capped paragraphs pass on their capped text, with the direction allowance as
+  // validateDocument reads the letter, and one M1 check for a paragraph left holding only quoted directions.
+  const allowance = directionAllowance()
+  const passes: boolean[] = []
+  for (const paragraph of capped.letter.paragraphs) {
+    const trial: DirectionAllowance = { used: allowance.used }
+    const failure = checkLine(paragraph, facts, target, contact, checked, "letter_paragraph", posting, trial, wording)
+    const onlyDirection =
+      byParagraph.has(paragraph) && posting !== null && posting.direction.length > 0 && sentencesOf(paragraph.text).every((sentence) => isDirectionSentence(sentence, posting))
+    const pass = failure === null && !onlyDirection
+    if (pass) allowance.used = trial.used
+    passes.push(pass)
+  }
+  // Second pass: keep what passes, drop a failing trimmed paragraph while another paragraph is kept, and
+  // restore the untrimmed form only when it is all that is left, so the letter is never emptied.
+  const paragraphs: DocumentLine[] = []
+  let kept = capped.letter.paragraphs.filter((paragraph, index) => !byParagraph.has(paragraph) || passes[index] === true).length
+  let paragraphsDropped = 0
+  let restored = 0
+  capped.letter.paragraphs.forEach((paragraph, index) => {
+    const trimmed = byParagraph.get(paragraph)
+    // A paragraph the cap did not trim is kept as is: validation blocks on it exactly as it would have.
+    if (trimmed === undefined) {
+      paragraphs.push(paragraph)
+      return
+    }
+    if (passes[index] === true) {
+      paragraphs.push(paragraph)
+      return
+    }
+    if (kept > 0) {
+      paragraphsDropped += 1
+      return
+    }
+    restored += 1
+    kept += 1
+    paragraphs.push(trimmed.from)
+  })
+  return { letter: { ...capped.letter, paragraphs }, checked, paragraphsDropped, restored }
 }

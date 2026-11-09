@@ -70,12 +70,14 @@ export function capLetterKeywords(letter: CoverLetterContent, keywords: readonly
   if (last === undefined) return { letter, mentions, dropped, overCap: false, trimmed: [] }
   const lastSentences = sentencesOf(last.text)
   const lastSentence = lastSentences[lastSentences.length - 1] ?? last.text
+  // Revision 3, R17: the trimmed object is built once, so the caller can identify it by identity.
+  const trimmedLast = { ...last, text: lastSentence }
   return {
-    letter: { ...letter, paragraphs: [{ ...last, text: lastSentence }] },
+    letter: { ...letter, paragraphs: [trimmedLast] },
     mentions,
     dropped: Math.max(0, dropped - 1),
     overCap: true,
-    trimmed: lastSentence === last.text ? [] : [{ from: last, to: { ...last, text: lastSentence } }],
+    trimmed: lastSentence === last.text ? [] : [{ from: last, to: trimmedLast }],
   }
 }
 

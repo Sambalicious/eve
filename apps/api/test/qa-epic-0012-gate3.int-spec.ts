@@ -322,7 +322,7 @@ describe("2. a letter the R14 cap trims must never block (QA3-B1)", () => {
     expect(out.detail.state).toBe("documents_ready")
     expect(paragraphs(out.letter)).toHaveLength(4)
   })
-  it.fails("BLOCKER QA3-B1: with Jest as a posting keyword the cap drops the 4th mention and the letter must still be stored", async () => {
+  it("QA3-B1: with Jest as a posting keyword the cap drops the 4th mention and the letter must still be stored (Revision 3, R17)", async () => {
     const out = await run({ reply: CAP_REPLY, judge: "all", flags: NO_FLAGS, keywords: ["Jest"] })
     expect(eventsNamed(out.events, "documents.letter_keyword_cap")[0]).toMatchObject({ dropped: 1 })
     expect(out.detail.state).toBe("documents_ready")

@@ -33,7 +33,7 @@ import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { meaningKey } from "./line-text.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
-import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, validateDocument } from "./document-claims.js"
+import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, settleCappedLetter, validateDocument } from "./document-claims.js"
 import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, meaningCheckSystemPrompt, supportedTexts } from "./meaning-check.js"
 import {
   GENERATION_EFFORT,
@@ -377,17 +377,26 @@ export class DocumentsService implements OnApplicationBootstrap {
     }
     // EPIC-0012 rule 3 (Revision 2, R14): the letter holds at most three mentions of one keyword. From the
     // fourth on, the sentence holding it is dropped and a paragraph left empty is dropped while another
-    // remains. The letter's last body sentence is never dropped. It never blocks.
+    // remains. The letter's last body sentence is never dropped. Revision 3 (R17): a trimmed paragraph that
+    // fails its own claim check is dropped, or takes its untrimmed form back when it is all that is left, so
+    // the cap never blocks and never waves text through.
     const cappedLetter = capLetterKeywords(orphaned.letter, keywords)
-    if (cappedLetter.dropped > 0 || cappedLetter.overCap) {
-      this.logger.log(JSON.stringify({ event: "documents.letter_keyword_cap", applicationId: id, mentions: cappedLetter.mentions, dropped: cappedLetter.dropped, overCap: cappedLetter.overCap }))
+    const settledLetter = settleCappedLetter(cappedLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)
+    if (cappedLetter.dropped > 0 || settledLetter.paragraphsDropped > 0 || cappedLetter.overCap || settledLetter.restored > 0) {
+      this.logger.log(
+        JSON.stringify({
+          event: "documents.letter_keyword_cap",
+          applicationId: id,
+          mentions: cappedLetter.mentions,
+          dropped: cappedLetter.dropped,
+          paragraphsDropped: settledLetter.paragraphsDropped,
+          overCap: cappedLetter.overCap || settledLetter.restored > 0,
+        })
+      )
     }
     // A paragraph the cap trimmed keeps the verdict of the paragraph it came from: the remaining sentences
     // are a subset of judged sentences. Hard fails still run on the trimmed text in the validation below.
-    const finalChecked = new Set(meaningChecked)
-    for (const { from, to } of cappedLetter.trimmed) {
-      if (meaningChecked.has(meaningKey(from.text, from.factIds))) finalChecked.add(meaningKey(to.text, to.factIds))
-    }
+    const finalChecked = settledLetter.checked
     // EPIC-0012 rule 3: a repeated keyword, or a line packed with keywords, falls back to its plain fact
     // wording. Stuffing never blocks; the score below is taken on the repaired text.
     const density = keywordDensity(resumeLineRefs(tailoredResume.resume), keywords)
@@ -410,14 +419,14 @@ export class DocumentsService implements OnApplicationBootstrap {
     this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
       ["resume", { ...finalResume, ats }],
-      ["cover_letter", cappedLetter.letter],
+      ["cover_letter", settledLetter.letter],
     ]
     for (const [kind, content] of documents) {
       const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, finalChecked, postingTermsGuard, wording)
       if (!validation.ok) {
         // EPIC-0012 Revision 2, R16: a failed judge call must not become a claim block when the letter
         // blocks only on reworded lines it never judged. That is a retryable provider error.
-        if (kind === "cover_letter" && meaning.failed && letterBlocksOnlyOnUnjudged(cappedLetter.letter, facts, letterTarget, contact, finalChecked, postingTermsGuard, wording)) {
+        if (kind === "cover_letter" && meaning.failed && letterBlocksOnlyOnUnjudged(settledLetter.letter, facts, letterTarget, contact, finalChecked, postingTermsGuard, wording)) {
           await this.repository.markFailed(id, "provider_error", now())
           return "failed"
         }

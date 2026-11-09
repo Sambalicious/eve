@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
+import type { AtsKeyword } from "../ats/ats-score.js"
 import type { CoverLetterContent, DocumentContent, DocumentLine, ResumeContent } from "./document-model.js"
-import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, postingTerms, validateDocument } from "./document-claims.js"
+import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, postingTerms, settleCappedLetter, validateDocument } from "./document-claims.js"
+import { capLetterKeywords } from "./letter-keyword-cap.js"
 import { meaningKey } from "./line-text.js"
 
 /** Gherkin r5 tailored-documents.feature background. */
@@ -864,5 +866,75 @@ describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () =
       ok: false,
       hardFail: "unsourced_quote",
     })
+  })
+})
+
+// Revision 3, R17: a paragraph the keyword cap trimmed is re-checked as it would be stored. A trimmed
+// paragraph that fails is dropped, and the letter is never emptied: the last body paragraph goes back to its
+// untrimmed form instead, over the cap.
+describe("EPIC-0012 Revision 3, R17: the cap settles a trimmed paragraph instead of blocking", () => {
+  const kw = (keyword: string): AtsKeyword => ({ keyword, kind: "technology", group: `one:${keyword.toLowerCase()}` })
+  const JEST = [kw("Jest")]
+  const TARGET = { employer: "Acme Payments", roleTitle: "Sustainability Consultant" }
+  const cover = (paragraphs: readonly string[]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team,",
+    opening: null,
+    paragraphs: paragraphs.map((text) => ({ text, factIds: ["F3"] })),
+    closingLine: null,
+    closing: "Kind regards,",
+  })
+
+  it("drops a trimmed paragraph that fails, while another body paragraph is kept", () => {
+    const letter = cover(["I tested the pages with Jest.", "I tested the forms with Jest.", "I tested the charts with Jest.", "I tested the report with Jest. I led the team."])
+    const capped = capLetterKeywords(letter, JEST)
+    expect(capped.trimmed).toHaveLength(1)
+    const settled = settleCappedLetter(capped, FACTS, TARGET, null, new Set(), null, null)
+    expect(settled.paragraphsDropped).toBe(1)
+    expect(settled.restored).toBe(0)
+    expect(settled.letter.paragraphs.map((paragraph) => paragraph.text)).not.toContain("I led the team.")
+    expect(settled.letter.paragraphs).toHaveLength(3)
+  })
+
+  it("drops a failing trimmed paragraph when another trimmed paragraph is kept", () => {
+    const facts = new Map([...FACTS, ["CAP", "Tested the pages, forms and charts with Jest"]])
+    const coverWith = (factId: string) => (texts: readonly string[]): CoverLetterContent => ({
+      kind: "cover_letter",
+      greeting: "Dear Hiring Team,",
+      opening: null,
+      paragraphs: texts.map((text) => ({ text, factIds: [factId] })),
+      closingLine: null,
+      closing: "Kind regards,",
+    })
+    const first = "I tested the pages with Jest. I tested the forms with Jest. I tested the charts with Jest. I tested the report with Jest."
+    const second = "I tested the email with Jest. I led the team."
+    const capped = capLetterKeywords(coverWith("CAP")([first, second]), JEST)
+    expect(capped.trimmed).toHaveLength(2)
+    const verdicts = new Set([meaningKey(first, ["CAP"])])
+    const settled = settleCappedLetter(capped, facts, TARGET, null, verdicts, null, null)
+    expect(settled.paragraphsDropped).toBe(1)
+    expect(settled.restored).toBe(0)
+    expect(settled.letter.paragraphs).toHaveLength(1)
+  })
+
+  it("restores the untrimmed form when the failing trimmed paragraph is all that is left (over the cap)", () => {
+    const text = "I used Jest one. I used Jest two. I used Jest three. I used Jest four."
+    const capped = capLetterKeywords(cover([text]), JEST)
+    expect(capped.trimmed).toHaveLength(1)
+    expect(capped.overCap).toBe(false)
+    const settled = settleCappedLetter(capped, FACTS, TARGET, null, new Set(), null, null)
+    expect(settled.paragraphsDropped).toBe(0)
+    expect(settled.restored).toBe(1)
+    expect(settled.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([text])
+  })
+
+  it("carries a judged paragraph's verdict to the text the cap left, but never a mechanical one", () => {
+    const judgedText = "I tested the checkout with Jest. I checked the cart totals."
+    const capped = capLetterKeywords(cover(["I tested the pages with Jest.", "I tested the forms with Jest.", "I tested the charts with Jest.", judgedText]), JEST)
+    const verdicts = new Set([meaningKey(judgedText, ["F3"])])
+    const settled = settleCappedLetter(capped, FACTS, TARGET, null, verdicts, null, null)
+    expect(settled.checked.has(meaningKey("I checked the cart totals.", ["F3"]))).toBe(true)
+    expect(settled.paragraphsDropped).toBe(0)
+    expect(settled.letter.paragraphs.at(-1)?.text).toBe("I checked the cart totals.")
   })
 })

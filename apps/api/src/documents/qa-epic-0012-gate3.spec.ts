@@ -22,6 +22,7 @@ import {
   letterBlocksOnlyOnUnjudged,
   needsMeaningCheck,
   postingGuard,
+  settleCappedLetter,
   validateDocument,
 } from "./document-claims.js"
 import type { CoverLetterContent, DocumentLine, ResumeContent } from "./document-model.js"
@@ -126,16 +127,16 @@ function finish(draftResume: ResumeContent, draftLetter: CoverLetterContent, opt
   const tailoredLetter = dropUnsupportedSentences(draftLetter, FACTS, TARGET, null, meaningChecked, posting, wording)
   const orphaned = dropOrphanDirection(tailoredLetter.letter, posting)
   const cap = capLetterKeywords(orphaned.letter, keywords)
-  const finalChecked = new Set(meaningChecked)
-  for (const { from, to } of cap.trimmed) if (meaningChecked.has(meaningKey(from.text, from.factIds))) finalChecked.add(meaningKey(to.text, to.factIds))
+  const settled = settleCappedLetter(cap, FACTS, TARGET, null, meaningChecked, posting, WORDING)
+  const finalChecked = settled.checked
   const density = keywordDensity(resumeLineRefs(tailoredResume.resume), keywords)
   const finalResume = density.lineIds.length > 0 ? repairDenseLines(tailoredResume.resume, density.lineIds, wording).resume : tailoredResume.resume
   const resumeValidation = validateDocument(finalResume, FACTS, null, null, finalChecked, posting, wording)
-  const letterValidation = validateDocument(cap.letter, FACTS, TARGET, null, finalChecked, posting, wording)
-  const providerError = !letterValidation.ok && failed && letterBlocksOnlyOnUnjudged(cap.letter, FACTS, TARGET, null, finalChecked, posting, wording)
+  const letterValidation = validateDocument(settled.letter, FACTS, TARGET, null, finalChecked, posting, wording)
+  const providerError = !letterValidation.ok && failed && letterBlocksOnlyOnUnjudged(settled.letter, FACTS, TARGET, null, finalChecked, posting, wording)
   return {
     resume: finalResume,
-    letter: cap.letter,
+    letter: settled.letter,
     sent: items.map((l) => l.text),
     resumeValid: resumeValidation.ok,
     letterValid: letterValidation.ok,
@@ -315,9 +316,9 @@ describe("2. the letter cap never blocks, and a trimmed paragraph keeps the verd
 
   // The trimmed text is a subset of a judged paragraph, but hard fails run on it again. Support-role
   // inflation reads the first verb of the line, and trimming the first sentence changes the first verb.
-  // The fact says "Tested … and ran regression suites", so "I ran regression suites." is honest, yet the cap
-  // turns a valid letter into a blocked one. (QA3-B1)
-  it.fails("BLOCKER QA3-B1: the cap must never block: dropping the first sentence exposes the fact's own second verb as 'inflation'", () => {
+  // The fact says "Tested … and ran regression suites", so "I ran regression suites." is honest, yet the
+  // trimmed text re-fails. Revision 3, R17: the cap drops the failing paragraph instead of blocking. (QA3-B1)
+  it("QA3-B1: the cap must never block: dropping the first sentence exposes the fact's own second verb as 'inflation'", () => {
     const p4 = line("I tested the checkout with Jest. I ran regression suites.", "JTEST")
     const untrimmed = finish(emptyResume, letterOf(p4), { keywords: [] })
     expect(untrimmed.letterValid).toBe(true) // judged, passes whole
@@ -328,8 +329,8 @@ describe("2. the letter cap never blocks, and a trimmed paragraph keeps the verd
 
   // A mechanical paragraph (a fact's own wording, which holds two sentences) has no judge verdict to carry.
   // Trimming one sentence leaves text that is no longer the fact's whole wording, so it needs a verdict it
-  // cannot have. (QA3-B1, second route)
-  it.fails("BLOCKER QA3-B1: the cap must never block: a mechanical two-sentence fact trimmed to one sentence has no verdict", () => {
+  // cannot have. Revision 3, R17 drops that trimmed paragraph. (QA3-B1, second route)
+  it("QA3-B1: the cap must never block: a mechanical two-sentence fact trimmed to one sentence has no verdict", () => {
     const outcome = finish(emptyResume, letterOf(...jestParagraphs(3), line("Cut report preparation time by 30% using Jest. Trained the finance team.", "TWO")), { keywords: JEST })
     expect(outcome.cap.dropped).toBe(1)
     expect(outcome.letterValid).toBe(true)
@@ -383,9 +384,9 @@ describe("2. orphan quote paragraphs (A6)", () => {
   })
 
   // A6 runs before the cap in the service. The cap can drop the fact sentence of a judged paragraph and leave
-  // the bare quote sentence, which A6 meant to remove. No claim is added; the letter is true, but A6's stated
-  // purpose ("the quote alone says nothing") is not met. Direction is off by default. (QA3-M1, minor)
-  it.fails("MINOR QA3-M1: the cap must not leave a paragraph holding only the quote sentence", () => {
+  // the bare quote sentence, which A6 meant to remove. Revision 3, R17 settles it inside the same walk: a
+  // trimmed paragraph holding only direction sentences is dropped. Direction is off by default. (QA3-M1)
+  it("QA3-M1: the cap must not leave a paragraph holding only the quote sentence", () => {
     const p = line(`${QUOTE_SENTENCE} I tested the checkout with Jest.`, "JTEST")
     const outcome = finish(emptyResume, letterOf(...jestParagraphs(3), p, line("Mentored 6 junior developers.", "MENT")), { posting: direction, keywords: JEST })
     expect(letterTexts(outcome).filter((t) => norm(t) === norm(QUOTE_SENTENCE))).toHaveLength(0)
