@@ -2,8 +2,8 @@
 
 | metric | value |
 |---|---|
-| worker_tasks | 6 (all reviewed) |
-| rewrites | 0 |
+| worker_tasks | 11 reviewed (incl. 3 repair parts) |
+| rewrites | 1 (R1 verbatim-excerpt exemption too wide; fixed in repair part 2) |
 | spec_changes_by_lead | 1 (skills lines exempt from density repair; my spec was wrong, Flash had flagged it) |
 | self_fixes | 0 |
 | advisor_calls | 1 (Opus consult on truth-guard semantics, design-decisions.md) |
@@ -23,3 +23,4 @@
 Side finding: main had 20 failing integration tests (stale daily-summary wording after the owner copy sign-off in PR #80). Fix on fix/main-summary-test-wording (Flash).
 12. Repair part 1 (R1, R2) (Flash V4.1, 9bc37926, 01ba2cc6): unit 5979 pass + 7 expected-fail, int 251 pass twice. Lead review found ONE REWRITE: Flash exempted any 3+ word verbatim excerpt of a cited fact from the scope-verb check (its choice 5, made to keep the fallback printable). That is too wide: 'manage the budget' passes against 'Did not manage the budget'. Sent back to narrow the exemption to the whole fact text. rewrites = 1 (reason: exemption wider than needed, flipped meaning possible; Flash had reported the choice honestly).
 13. main-fix PR #84 (Flash, 84670537): 20 stale-wording tests, wording only; accepted, no rewrite.
+14. Repair part 2 (correction, R3, R4, R5) and part 3 (R6, R7) accepted after review; part 2 unit 5991, part 3 unit 6000 pass, no it.fails left; int 252 pass twice. Open notes: R5 splits titles at ' and ' (cost: 'Health and Safety Officer' prints no headline); Flash added everyday words to a shared list (aim, target, stated, public) for Security to check; log event named documents.letter_keyword_cap vs R7 text documents.keyword_density.
