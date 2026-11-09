@@ -110,6 +110,8 @@ export type EvaluationRecord = Readonly<{
   technologies: readonly StoredTechnology[] | null
   /** ATS key skills; null = none. */
   keySkills?: readonly StoredTechnology[] | null
+  /** EPIC-0012 rule 4: verified forward-looking quotes; null or [] stores null. */
+  forwardStatements?: readonly string[] | null
   /** ATS fit 0 to 100 against the approved profile; null without posting keywords. */
   atsFit?: number | null
   evaluatedAt: Date
@@ -670,7 +672,7 @@ export class DiscoveryRepository {
       const current = await trx.selectFrom("job_posting").select("role_family").where("id", "=", id).forUpdate().executeTakeFirstOrThrow()
       await trx
         .updateTable("job_posting")
-        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies), ats_skills: record.keySkills ? JSON.stringify(record.keySkills) : null })
+        .set({ role_family: reconcileRoleFamily(storedFamily(current.role_family), record.roleFamily), technologies: record.technologies === null ? null : JSON.stringify(record.technologies), ats_skills: record.keySkills ? JSON.stringify(record.keySkills) : null, forward_statements: record.forwardStatements && record.forwardStatements.length > 0 ? JSON.stringify(record.forwardStatements) : null })
         .where("id", "=", id)
         .execute()
       return criteria

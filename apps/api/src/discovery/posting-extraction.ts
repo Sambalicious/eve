@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { normaliseForQuote } from "../career-profile/source-quote.js"
+import { containsContactDetail } from "../documents/contact-detail.js"
 import type { PostingFacts } from "./rules/eligibility.js"
 import type { MatchInput } from "./rules/match.js"
 
@@ -27,6 +28,16 @@ export const POSTING_EXTRACTION_EFFORT = "medium"
 export const POSTING_EXTRACTION_TIMEOUT_MS = 60_000
 /** Longest posting text sent to the model; the rest is cut. Rule floors still scan the full text. */
 export const POSTING_TEXT_LIMIT = 30_000
+/** EPIC-0012 rule 4 (design 2a): at most 3 forward-looking quotes per posting. */
+export const FORWARD_STATEMENT_LIMIT = 3
+/** EPIC-0012 rule 4 (design 2a): a quote shorter or longer than this is dropped. */
+export const FORWARD_STATEMENT_MIN_LENGTH = 20
+export const FORWARD_STATEMENT_MAX_LENGTH = 200
+/**
+ * EPIC-0012 rule 4 (design 2a): wording that makes a quote a requirement on the
+ * applicant rather than a statement about where the employer is heading.
+ */
+const REQUIREMENT_LIKE = /\b(?:you|your|you'll|candidate|applicant|this role|the role|we are looking|we're looking)\b/i
 
 const quote = z.string().max(600).nullable()
 const requirement = z.object({ text: z.string().min(1).max(300), quote, factId: z.string().max(64).nullable() })
@@ -55,6 +66,12 @@ export const postingExtractionSchema = z.object({
   technologies: z.array(technologyItem.nullable().catch(null)).optional().catch(undefined),
   /** ATS key skills: tolerant like `technologies`, verified per item. */
   keySkills: z.array(technologyItem.nullable().catch(null)).optional().catch(undefined),
+  /**
+   * EPIC-0012 rule 4 (design 2a): up to 3 time-bound or directional quotes from
+   * the posting. Optional and tolerant, so an answer without the field parses as
+   * before; `verifyForwardStatements` applies the rules per item.
+   */
+  forwardStatements: z.array(z.string().max(600).nullable().catch(null)).optional().catch(undefined),
 })
 export type PostingExtraction = z.infer<typeof postingExtractionSchema>
 
@@ -70,6 +87,7 @@ export const POSTING_EXTRACTION_SYSTEM_PROMPT = [
   "A requirement that accepts equivalent experience (for example \"a degree in computer science or equivalent experience\") is met by a fact showing that experience, even when the Candidate's degree is in another field.",
   "technologies: list the frameworks, languages, platforms and tools the posting names, each with the name as written and a verbatim quote from the posting that contains it.",
   "keySkills: list the hard skills and practices the posting's requirements and duties name that an applicant tracking system would match, 1 to 4 words each, as written in the posting (for example \"design systems\", \"accessibility\", \"performance optimisation\", \"code review\", \"CI/CD\"), each with a verbatim quote that contains it. Not technologies (they go in technologies), not soft skills, not the employer's name.",
+  "forwardStatements: up to 3 statements from the posting about where the employer is heading or what it aims to do. Each is a verbatim quote of 20 to 200 characters that is time-bound or directional (for example a year such as 2030, or a phrase such as net zero). Never a requirement on the applicant, and never your own words. An empty list when the posting has none.",
 ].join("\n")
 
 /** `section` is the role or section title the fact sits under; it gives the model context and is never cited. */
@@ -91,8 +109,37 @@ export function buildExtractionPrompt(postingText: string, facts: readonly Caree
 export type VerifiedExtraction = Readonly<{
   facts: PostingFacts
   match: MatchInput
+  /** EPIC-0012 rule 4: verified forward-looking quotes, in model order, at most 3. */
+  forwardStatements: string[]
   droppedQuoteCount: number
 }>
+
+/**
+ * EPIC-0012 rule 4 (design 2a): a forward statement survives only when it is an
+ * exact substring of the posting, 20 to 200 characters, holds no contact detail
+ * and reads as a statement about the employer rather than a requirement on the
+ * applicant (no you, your, candidate, applicant, the role and the like). The
+ * first 3 survivors are kept; a malformed item is dropped alone.
+ */
+export function verifyForwardStatements(raw: readonly (string | null)[] | undefined, postingText: string): string[] {
+  if (raw === undefined) return []
+  const haystack = normaliseForQuote(postingText)
+  const kept: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (kept.length >= FORWARD_STATEMENT_LIMIT) break
+    if (typeof item !== "string") continue
+    const text = item.trim()
+    if (text.length < FORWARD_STATEMENT_MIN_LENGTH || text.length > FORWARD_STATEMENT_MAX_LENGTH) continue
+    if (REQUIREMENT_LIKE.test(text)) continue
+    if (containsContactDetail(text, null)) continue
+    const needle = normaliseForQuote(text)
+    if (needle === "" || seen.has(needle) || !haystack.includes(needle)) continue
+    seen.add(needle)
+    kept.push(text)
+  }
+  return kept
+}
 
 /**
  * Keeps only what can be checked: quotes that appear in the posting
@@ -135,5 +182,5 @@ export function verifyExtraction(extraction: PostingExtraction, postingText: str
     mandatory: requirements(extraction.mandatoryPrerequisites, true),
     niceToHave: requirements(extraction.niceToHave, false),
   }
-  return { facts, match, droppedQuoteCount: dropped }
+  return { facts, match, forwardStatements: verifyForwardStatements(extraction.forwardStatements, postingText), droppedQuoteCount: dropped }
 }

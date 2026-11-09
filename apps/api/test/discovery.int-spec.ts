@@ -225,6 +225,19 @@ describe("pasted links (AC 3.3)", () => {
     expect(JSON.stringify(anthropic.requests[0]?.body)).toContain("<posting>")
   })
 
+  it("stores up to 3 verified forward statements on the posting (EPIC-0012 rule 4)", async () => {
+    await approveAnthropicAndProfile()
+    const directional = `${POSTING_TEXT} Globex aims to reach net zero by 2030.`
+    google.server.use(leverPosting(directional))
+    anthropic.replyWithObject({ ...STRONG_EXTRACTION, forwardStatements: ["Globex aims to reach net zero by 2030", "Globex will not exist in 2040"] })
+
+    const response = await paste(LEVER_URL)
+    const pasted = pasteJobLinkResponseSchema.parse(response.body)
+    const row = await database.db.selectFrom("job_posting").select("forward_statements").where("id", "=", pasted.posting.id).executeTakeFirstOrThrow()
+    // The invented 2040 line is not in the posting, so it is dropped; the exact quote survives.
+    expect(row.forward_statements).toEqual(["Globex aims to reach net zero by 2030"])
+  })
+
   it("pasting a stored link returns it with created false and sends nothing (C-LINK-2)", async () => {
     await approveAnthropicAndProfile()
     google.server.use(leverPosting())

@@ -42,6 +42,8 @@ export type PostingAssessment = Readonly<{
   technologies: VerifiedTechnology[] | null
   /** ATS key skills, verified like technologies. Null: none in the model's answer. */
   keySkills: VerifiedTechnology[] | null
+  /** EPIC-0012 rule 4: verified forward-looking quotes, at most 3; [] when none. */
+  forwardStatements: string[]
   droppedQuoteCount: number
   droppedTechnologyCount: number
   /** SEC-009 part 2: how many of `droppedTechnologyCount` the per-call comparison budget dropped. */
@@ -92,6 +94,7 @@ export function assessPosting(input: AssessmentInput): PostingAssessment {
     roleFamily,
     technologies: technologies.technologies,
     keySkills: keySkills.technologies,
+    forwardStatements: verified.forwardStatements,
     droppedQuoteCount: verified.droppedQuoteCount,
     droppedTechnologyCount: technologies.droppedCount,
     budgetDroppedTechnologyCount: technologies.budgetDroppedCount ?? 0,

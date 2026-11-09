@@ -161,6 +161,8 @@ export class PostingEvaluator {
           },
           technologies: assessment.technologies,
           keySkills: assessment.keySkills,
+          // EPIC-0012 rule 4: a pasted description stays null (the paste path never fills it).
+          forwardStatements: pasted ? [] : assessment.forwardStatements,
           atsFit: atsFitOf(assessment, posting.company, profile.sections),
           evaluatedAt,
         },
