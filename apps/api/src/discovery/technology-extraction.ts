@@ -1,4 +1,4 @@
-import { KNOWN_TECHNOLOGY_FORMS, normaliseTechnologyName, stripTechnologyName } from "@eve/contracts"
+import { KNOWN_TECHNOLOGY_FORMS, TECHNOLOGY_ALIASES, normaliseTechnologyName, stripTechnologyName } from "@eve/contracts"
 
 import { normaliseForQuote } from "../career-profile/source-quote.js"
 import { POSTING_TEXT_LIMIT } from "./posting-extraction.js"
@@ -97,6 +97,9 @@ class BudgetSpent extends Error {}
 
 /** Multi-word names the table knows ("react native", "google cloud platform"), as stripped forms. */
 const MULTI_WORD_FORMS: ReadonlySet<string> = new Set([...KNOWN_TECHNOLOGY_FORMS].filter((form) => form.length > 0))
+const MAX_MULTI_WORD_FORM_LENGTH = Math.max(0, ...[...MULTI_WORD_FORMS].map((form) => form.length))
+/** Longest alias key; a run whose stripped form is longer can only be its own canonical form. */
+const MAX_ALIAS_KEY_LENGTH = Math.max(0, ...Object.keys(TECHNOLOGY_ALIASES).map((key) => key.length))
 
 /**
  * AC 4.2, 4.8, 4.9. `raw` is what the tolerant schema parsed: `undefined` when
@@ -315,11 +318,21 @@ export function namesAppearingInText(index: TechnologyIndex, ...parts: readonly 
       if (index.canonicals.has(canonical)) found.add(canonical)
     }
   }
-  const known = knownSpans(tokens)
+  // Stripping a run removes only whitespace, "." "-" "_" after NFKC and lower-casing, which
+  // never cross a space, so a run's stripped form is its tokens' stripped forms joined. Its
+  // length only grows with the run, so a run longer than every indexed form (or alias key)
+  // and every later one cannot match and is not built (the bulk of the cost of a long field).
+  const stripped = tokens.map(stripTechnologyName)
+  const maxLength = Math.max(MAX_ALIAS_KEY_LENGTH, ...[...index.canonicals].map((canonical) => canonical.length))
+  const known = knownSpans(tokens, stripped)
   for (let start = 0; start < tokens.length; start += 1) {
+    let length = 0
     for (let size = 1; size <= MAX_NGRAM && start + size <= tokens.length; size += 1) {
       if (!searchable[start + size - 1]) break
-      const canonical = normaliseTechnologyName(tokens.slice(start, start + size).join(" "))
+      length += stripped[start + size - 1]!.length
+      if (length > maxLength) break
+      const joined = stripped.slice(start, start + size).join("")
+      const canonical = TECHNOLOGY_ALIASES[joined] ?? joined
       if (found.has(canonical) || !index.canonicals.has(canonical)) continue
       const insideLongerName = known.some((outer) => outer.start <= start && start + size <= outer.end && outer.end - outer.start > size && outer.canonical !== canonical)
       if (!insideLongerName) found.add(canonical)
@@ -449,11 +462,14 @@ function knownSpanCost(length: number, runLength: (start: number, size: number) 
 }
 
 /** Runs of 2 to 4 tokens that form a name the alias table knows. */
-function knownSpans(tokens: readonly string[]): KnownSpan[] {
+function knownSpans(tokens: readonly string[], strippedTokens: readonly string[] = tokens.map(stripTechnologyName)): KnownSpan[] {
   const spans: KnownSpan[] = []
   for (let size = 2; size <= MAX_KNOWN_SPAN; size += 1) {
     for (let start = 0; start + size <= tokens.length; start += 1) {
-      const stripped = stripTechnologyName(tokens.slice(start, start + size).join(" "))
+      let length = 0
+      for (let i = start; i < start + size && length <= MAX_MULTI_WORD_FORM_LENGTH; i += 1) length += strippedTokens[i]!.length
+      if (length > MAX_MULTI_WORD_FORM_LENGTH) continue
+      const stripped = strippedTokens.slice(start, start + size).join("")
       if (MULTI_WORD_FORMS.has(stripped)) spans.push({ start, end: start + size, canonical: normaliseTechnologyName(stripped) })
     }
   }
