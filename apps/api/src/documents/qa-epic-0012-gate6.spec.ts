@@ -243,8 +243,8 @@ describe("1. R23: fabricated quotations that still reach storage", () => {
     }
   })
 
-  it("OBSERVATION: two visible trailing marks with no opener (plan’ FAB’ is) are not a quotation to R23", () => {
-    expect(unsourcedQuotationIn(`Your plan’ ${FAB}’ is clear.`, ALL_SRC)).toBeNull()
+  it("R24 rule e: a trailing mark after a word not ending in s, x, z or in is plain", () => {
+    expect(unsourcedQuotationIn(`Your plan’ ${FAB}’ is clear.`, ALL_SRC)).not.toBeNull()
   })
 })
 
@@ -412,8 +412,8 @@ describe("3. legitimate text", () => {
     ["From 9 o'clock to 5 o'clock I modelled."],
     ["I built models in Hawai'i and O'ahu."],
     ["Thank y'all, ma'am."],
-  ])("OBSERVATION QA6-M1 (new R23 cost, passed under R22): %s fails closed", (text) => {
-    expect(unsourcedQuotationIn(text, AWARD_SRC)).not.toBeNull()
+  ])("QA6-M1 fixed by R24 rule b′: %s passes", (text) => {
+    expect(unsourcedQuotationIn(text, AWARD_SRC)).toBeNull()
   })
   it.each([["I contributed to Acme Corp.'s growth."], ["I supported the U.S.'s largest wind farm."]])(
     "OBSERVATION (cost unchanged from R22): a possessive after a full stop is a lone plain mark: %s",

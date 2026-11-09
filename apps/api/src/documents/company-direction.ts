@@ -244,6 +244,12 @@ export function unsourcedQuotationIn(text: string, sources: readonly string[]): 
 /** Apostrophe marks (R23 step 2): one of these may be a correct apostrophe instead of a quotation mark. */
 const APOSTROPHE_MARKS: ReadonlySet<string> = new Set(["'", "’", "ʼ", "ʻ"])
 
+/**
+ * Whole words whose apostrophe is always an apostrophe (R24 rule b′): o'clock, ma'am, y'all, Hawai'i, O'ahu.
+ * The mark is glued into a fixed word, so it cannot bound a phrase.
+ */
+const APOSTROPHE_WORDS: ReadonlySet<string> = new Set(["o'clock", "ma'am", "y'all", "hawai'i", "o'ahu"])
+
 /** The letters after an in-word mark that make it an apostrophe ("team's", "don't", "they're", "we'll"). */
 const APOSTROPHE_TAILS: ReadonlySet<string> = new Set(["s", "m", "t", "d", "re", "ve", "ll"])
 
@@ -337,9 +343,10 @@ function isElision(chars: readonly string[], at: number): boolean {
 }
 
 /**
- * What each quote-like code point can do (R23 step 2), taking the first rule that applies: an n-unit, a
- * standard contraction tail, a name mark, an in-word mark, a trailing mark, a leading mark, and finally a
- * plain mark. A plain mark is the only role always trusted to bound a quotation.
+ * What each quote-like code point can do (R24 step 3), taking the first rule that applies: an n-unit, a
+ * standard contraction tail, a fixed apostrophe word, a name mark, an in-word mark, a possessive trailing
+ * mark, a leading mark, and finally a plain mark. A plain mark is the only role always trusted to bound a
+ * quotation.
  */
 function quoteMarksOf(chars: readonly string[]): QuoteMark[] {
   const marks: QuoteMark[] = []
@@ -361,6 +368,9 @@ function quoteMarksOf(chars: readonly string[]): QuoteMark[] {
         // Rule b: a standard contraction tail is not a mark at all ("I'm", "team's", "couldn't've").
         if (APOSTROPHE_TAILS.has(lettersAfter(chars, index + 1))) continue
         const word = wordBefore(chars, index)
+        // Rule b′: five whole words keep their apostrophe ("o'clock", "ma'am", "y'all", "Hawai'i", "O'ahu").
+        const whole = `${word.toLowerCase()}'${wordAfter(chars, index + 1)}`
+        if (APOSTROPHE_WORDS.has(whole)) continue
         // Rule c: a one-letter word (o, d or l) before an upper-case letter names a person ("O'Brien").
         if (word.length === 1 && "odl".includes(word.toLowerCase()) && UPPER_CHARACTER.test(next ?? "")) {
           marks.push({ at: index, second: null, opens: true, closes: false, name: true, plain: false })
@@ -370,10 +380,13 @@ function quoteMarksOf(chars: readonly string[]): QuoteMark[] {
         marks.push({ at: index, second: null, opens: true, closes: true, name: false, plain: false })
         continue
       }
-      // Rule e: a trailing mark ("teams'", "Dunkin'", "5'").
+      // Rule e: a trailing mark is a possessive only after s, x, z, "in" or a number ("teams'", "Dunkin'", "5'").
       if (left) {
-        marks.push({ at: index, second: null, opens: false, closes: true, name: false, plain: false })
-        continue
+        const word = wordBefore(chars, index).toLowerCase()
+        if (/(?:[sxz]|in)$/.test(word) || /^\p{Nd}+$/u.test(word)) {
+          marks.push({ at: index, second: null, opens: false, closes: true, name: false, plain: false })
+          continue
+        }
       }
       // Rule f: a leading mark before an elision or a two-digit decade ("'90s", "'Twas", "'til").
       if (right && isElision(chars, index)) {
