@@ -1,6 +1,6 @@
 import { normaliseForAts } from "../ats/ats-score.js"
-import { factClaimsMissing, numbersIn, postingTermsIn, supportInflationVerb, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
-import { type DirectionAllowance, directionAllowance, sentencesOf, withoutDirectionQuote } from "./company-direction.js"
+import { GENERIC_SECTION_WORDS, MONTH_AND_DAY_NAMES, OPENING_WORDS, factClaimsMissing, numbersIn, postingTermsIn, stem, supportInflationVerb, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
+import { type DirectionAllowance, completionWordIn, directionAllowance, sentencesOf, withoutDirectionQuote } from "./company-direction.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent } from "./document-model.js"
 import { dedupeLines, meaningKey, mechanicalKey } from "./line-text.js"
@@ -136,9 +136,9 @@ const TITLE_NUMBER = /^(?:\d+|i{1,3}|iv|v|vi{0,3}|ix|x)$/
  * EPIC-0012 rule 2 (design 1a, 1c): what the posting lends the truth guard. `text` is normalised and empty
  * when the posting lends no terms; `gaps` are the posting's ATS keywords the profile does not state;
  * `roleNouns` are the posting title's last meaningful word plus `ROLE_NOUNS`; `names` are the words the raw
- * posting capitalises mid-sentence or writes as an all-caps acronym, which no line may borrow in any case
- * (Revision 1, R2); `direction` holds the posting's verified forward-looking quotes (rule 4, design 2b),
- * already filtered of the target's names.
+ * posting writes with a capital first letter or in all caps and never in lower case, wherever they stand,
+ * which no line may borrow in any case (Revision 2, R10); `direction` holds the posting's verified
+ * forward-looking quotes (rule 4, design 2b), already filtered of the target's names.
  */
 export type PostingGuard = Readonly<{
   text: string
@@ -428,10 +428,16 @@ function checkLine(
   // EPIC-0012 rule 4 (design 2e): names_target ran on the full line first. Then one exactly quoted
   // direction span is removed before the claim and number checks, so the employer's goal is not read as a
   // claim about the Candidate. An unquoted or altered quote stays in and fails as before.
-  const checked =
+  const stripped =
     posting !== null && allowance !== null && kind === "letter_paragraph"
-      ? (withoutDirectionQuote(line.text, posting.direction, allowance) ?? line.text)
-      : line.text
+      ? withoutDirectionQuote(line.text, posting.direction, allowance)
+      : null
+  const checked = stripped ?? line.text
+  // EPIC-0012 Revision 2, R11: a direction paragraph can never be mechanical, so it always needs the
+  // judge, and a completion word outside the quoted span is a hard fail no judge answer can release.
+  const directionUsed = stripped !== null
+  const completion = directionUsed ? completionWordIn(checked) : null
+  if (completion !== null) return unsupportedClaim(line, [completion])
   const support = supportText(line, facts)
   if (posting !== null) {
     // EPIC-0012 rule 2 (design 1c): hard fails, checked before the meaning check can lend anything.
@@ -439,8 +445,8 @@ function checkLine(
     if (gap !== undefined) return unsupportedClaim(line, [gap])
     const noun = roleNounIn(checked, support, posting.roleNouns)
     if (noun !== undefined) return unsupportedClaim(line, [noun])
-    // Revision 1, R2: a name the posting capitalises is never lent, in any case, even when the model wrote
-    // it in lower case as the generation prompt asks.
+    // Revision 2, R10: a name the posting writes capitalised or in all caps, and never in lower case, is
+    // never lent, in any case, even when the model wrote it in lower case as the generation prompt asks.
     const name = borrowedNameIn(checked, support, posting.names)
     if (name !== undefined) return unsupportedClaim(line, [name])
     const terms = postingTermsIn(checked, support, posting.text)
@@ -455,7 +461,7 @@ function checkLine(
   // EPIC-0012 Revision 2, 2.1: only a mechanical line passes without the judge; every other line the
   // meaning check can see needs an explicit supported: true. Headings and education are not sent to the
   // judge, so they keep the claim check alone (the backend writes headings; education is claim-checked).
-  const mechanical = isMechanicalLine(checked, line.factIds, facts, wording, kind)
+  const mechanical = !directionUsed && isMechanicalLine(checked, line.factIds, facts, wording, kind)
   const judgedKind = kind !== "experience_heading" && kind !== "education"
   const unsupported = factClaimsMissing(checked, support, { documentWords: true, meaningChecked: alreadyJudged })
   if (unsupported.length === 0) {
@@ -500,17 +506,20 @@ function gapKeywordIn(text: string, support: string, gaps: readonly string[]): s
 /** Words the gap matcher ignores, so "accounting for carbon" and "carbon accounting" are the same skill. */
 const GAP_STOPWORDS: ReadonlySet<string> = new Set(["a", "an", "and", "the", "of", "for", "in", "on", "to", "with"])
 
-/** EPIC-0012 rule 2 (Revision 1, R2): words for the gap matcher, singular and without stop words. */
+/**
+ * EPIC-0012 Revision 2, R10: words for the gap matcher, compared as stems on both sides, so "accounted
+ * for carbon" matches the gap "carbon accounting". Singular first, then the shared stem.
+ */
 function gapWords(text: string): string[] {
   return matchedWords(text)
     .filter((word) => !GAP_STOPWORDS.has(word))
-    .map(singular)
+    .map((word) => stem(singular(word)))
 }
 
 /**
- * EPIC-0012 rule 2 (Revision 1, R2): a gap keyword is present when all its words occur within a window of
- * its word count plus 3 line words, in any order, or as one joined word ("carbonaccounting"). Reordered gap
- * words count: a reordered skill is the same skill.
+ * EPIC-0012 rule 2 (Revision 2, R10): a gap keyword is present when all its words occur within a window of
+ * its word count plus 3 line words, in any order, compared as stems, or as one joined word
+ * ("carbonaccounting"). Reordered and reworded gap words count: a reordered skill is the same skill.
  */
 function keywordInWords(words: readonly string[], wanted: readonly string[]): boolean {
   if (wanted.length === 0) return false
@@ -527,7 +536,7 @@ function keywordInWords(words: readonly string[], wanted: readonly string[]): bo
   return false
 }
 
-/** EPIC-0012 rule 2 (Revision 1, R2): a posting name in the line that no cited fact states in any case. */
+/** EPIC-0012 Revision 2, R10: a posting name in the line that no cited fact states in any case. */
 function borrowedNameIn(text: string, support: string, names: readonly string[]): string | undefined {
   if (names.length === 0) return undefined
   const wanted = new Set(names)
@@ -551,10 +560,12 @@ function matchedWords(text: string): string[] {
 }
 
 /**
- * EPIC-0012 rule 2 (Revision 1, R2): the words the raw posting capitalises as names. A word counts when the
- * posting writes it with a capital letter that does not start a sentence, or as an all-caps acronym of 2 to
- * 6 characters, and never writes it in lower case. A posting that writes a domain word only in a
- * capitalised heading therefore cannot lend it, which fails safe as a dropped line.
+ * EPIC-0012 Revision 2, R10: the words the raw posting writes as names. A word counts when the posting
+ * writes it at least once with a capital first letter or in all caps and never writes it in lower case,
+ * wherever it stands: a line start, after ":", or in a list. Position no longer matters, so a posting
+ * that lists "Tableau experience is a plus." or "Tools: Snowflake, …" lends neither word. Stop words,
+ * `OPENING_WORDS`, generic section labels and month and day names are not names. A domain word a posting
+ * only writes capitalised ("Sustainability consulting firm.") cannot be lent, which fails safe.
  */
 function borrowedNames(postingText: string): string[] {
   // Dotted acronyms are one word ("E.S.G." is "ESG"), as in `matchedWords`.
@@ -566,18 +577,20 @@ function borrowedNames(postingText: string): string[] {
     const word = match[0]
     if (word.length < 2 || !/\p{Lu}/u.test(word)) continue
     const lower = word.toLowerCase()
-    if (writtenLowerCase.has(lower)) continue
-    const acronym = /^[\p{Lu}\p{N}]{2,6}$/u.test(word)
-    const midSentence = !startsSentence(text.slice(0, match.index ?? 0))
-    if (acronym || midSentence) names.add(lower)
+    if (writtenLowerCase.has(lower) || isOrdinaryWord(lower)) continue
+    names.add(lower)
   }
   return [...names]
 }
 
-/** True when `before` ends at a sentence boundary, so the next capital is ordinary sentence case. */
-function startsSentence(before: string): boolean {
-  const trimmed = before.trimEnd()
-  return trimmed === "" || /[.!?;:]$/.test(trimmed) || /\n\s*$/.test(before)
+/** Words a posting may capitalise without lending a name (Revision 2, R10). */
+function isOrdinaryWord(word: string): boolean {
+  return (
+    POSTING_STOPWORDS.has(word) ||
+    OPENING_WORDS.has(word) ||
+    GENERIC_SECTION_WORDS.has(word) ||
+    MONTH_AND_DAY_NAMES.has(word)
+  )
 }
 
 /** A role noun in the line that its cited facts do not state, matched whole and across a plural. */

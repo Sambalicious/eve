@@ -7,9 +7,9 @@ import { meaningKey } from "./line-text.js"
 const POSTING_TERMS_SENTENCE =
   'Words in <posting_terms> come from the job posting, not from the facts. Accept one only when it names the field, sector or purpose of the same work the facts describe, so a reader would agree the fact is an example of it ("renewable energy" for wind farm projects). Answer false when it adds a skill, method, tool, responsibility, title, seniority or scope the facts don\'t state, or relabels a different kind of work as the posting\'s kind.'
 
-/** EPIC-0012 design 2f: the quoted company-direction sentence, word for word. */
+/** EPIC-0012 Revision 2, 2f: the quoted company-direction sentence, word for word. */
 const COMPANY_DIRECTION_SENTENCE =
-  "A sentence that quotes the employer's own words in quotation marks describes the employer's goal. Judge only what the line says about the candidate, and answer false if the line presents that goal as something the candidate has done."
+  "A line may quote the employer's own words in quotation marks. That quote is the employer's goal, not evidence about the candidate. Answer false if any sentence in the line says or suggests that the candidate's work met, delivered, reached, advanced or contributed to that goal."
 
 const ITEM = {
   line: { text: "Built wind farm financial models for renewable energy projects.", factIds: ["F1"] },

@@ -55,6 +55,12 @@ const MONTHS: Readonly<Record<string, number>> = {
   jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11,
   november: 11, dec: 12, december: 12,
 }
+/** Month and day names are ordinary words, never borrowed names (EPIC-0012 Revision 2, R10). */
+export const MONTH_AND_DAY_NAMES: ReadonlySet<string> = new Set([
+  ...Object.keys(MONTHS),
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+])
 const UNITS: Readonly<Record<string, number>> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11,
   twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
@@ -70,7 +76,7 @@ const ABBREVIATIONS: Readonly<Record<string, string>> = {
   mgr: "manager", univ: "university", dept: "department",
 }
 const HEADING_STOPWORDS = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "to", "with", "on", "&"])
-const GENERIC_SECTION_WORDS = new Set([
+export const GENERIC_SECTION_WORDS = new Set([
   "skills", "skill", "technical", "summary", "professional", "profile", "experience", "work", "education",
   "certifications", "certification", "projects", "languages", "other", "about", "core", "key", "competencies",
   "qualifications", "achievements", "employment", "history", "career", "objective", "interests", "awards",
@@ -425,7 +431,7 @@ function root(word: string): string {
 const EVERYDAY_STEMS: ReadonlySet<string> = new Set([...EVERYDAY_WORDS].map(stem))
 
 /** A rough English stem for matching inflections: "dashboards", "handles", "handling" and "serve" lose their endings. */
-function stem(word: string): string {
+export function stem(word: string): string {
   let base = word.replace(/'s$/, "")
   if (base.length > 4 && base.endsWith("ies")) base = `${base.slice(0, -3)}y`
   else {

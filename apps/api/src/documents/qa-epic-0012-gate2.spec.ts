@@ -120,7 +120,7 @@ describe("QA-B2 variants: borrowed names, acronyms and gaps (Revision 1, R2)", (
   // BLOCKER QA2-B2: `borrowedNames` skips a capitalised word at a line start or after a colon (it reads it as
   // sentence case). A posting that lists its tools as "Tableau experience is a plus." or "Tools: Snowflake, …"
   // lends them in lower case, and the judge decides.
-  it.fails.each([
+  it.each([
     ["tableau (line start in the posting)", "Built wind farm financial models in tableau for offshore projects."],
     ["snowflake (after 'Tools:' in the posting)", "Built wind farm financial models in snowflake for offshore projects."],
   ])("BLOCKER QA2-B2: %s fails even when judged", (_name, text) => {

@@ -32,8 +32,11 @@ const FACTS = new Map([
   ["MANAGED_BY", "Tested a billing project managed by the finance team"],
   ["ENERGY", "Energy finance analyst building cash flow models for wind farms"],
 ])
+// Revision 2, R10: a name is a word the posting writes capitalised and never in lower case, wherever it
+// stands. The second sentence writes the domain words in lower case, as the posting in the bridge case
+// does (design 1a), so only true names such as ESG, CFA, Tableau and Verdant are lent as names.
 const POSTING =
-  "Sustainability consulting firm. Renewable energy and climate strategy. Carbon accounting and sustainability reporting matter. ESG reporting and a CFA charter help. Tableau dashboards. We seek a sustainability consultant to join 40 experts at Verdant Partners."
+  "Sustainability consulting firm. Renewable energy and climate strategy. We work on renewable energy, climate and strategy projects. Carbon accounting and sustainability reporting matter. ESG reporting and a CFA charter help. Tableau dashboards. We seek a sustainability consultant to join 40 experts at Verdant Partners."
 const QUOTES = ["Our aim is to halve operational emissions by 2030", "We will cut water use by 40% across the group"]
 const GAPS = ["carbon accounting", "ghg protocol"]
 const GUARD = postingGuard(POSTING, "Sustainability Consultant", GAPS, true, QUOTES)

@@ -35,6 +35,22 @@ const MIN_SPAN_WORDS = 3
 const TOKEN_EDGE = /^[.,;:!?"“”]+|[.,;:!?"“”]+$/g
 
 /**
+ * EPIC-0012 Revision 2, R11: words that present the employer's goal as met, reached or delivered. In a
+ * letter paragraph that used the direction allowance, one of these outside the quoted span is a hard fail
+ * and the sentence holding it drops.
+ */
+export const COMPLETION_WORDS: ReadonlySet<string> = new Set([
+  "met", "meet", "meets", "achieved", "achieve", "reached", "reach", "delivered", "deliver", "delivers",
+  "hit", "done", "completed", "accomplished", "fulfilled", "realised", "realized", "exceeded", "surpassed",
+])
+
+/** The first completion word in `text`, lower-cased, or null (Revision 2, R11). */
+export function completionWordIn(text: string): string | null {
+  const words = text.toLowerCase().match(/[\p{L}]+/gu) ?? []
+  return words.find((word) => COMPLETION_WORDS.has(word)) ?? null
+}
+
+/**
  * The closed list of words a direction sentence may keep once its quoted span is gone (Revision 1, R4).
  * No verb of completion and no fact word is here, so the sentence can only say the employer has the goal.
  */
