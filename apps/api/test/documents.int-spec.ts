@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { DocumentsRepository } from "../src/documents/documents.repository.js"
 import { DocumentsService } from "../src/documents/documents.service.js"
+import type { ResumeContent } from "../src/documents/document-model.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { extractPdfText } from "../src/documents/render.js"
 import { Browser } from "./support/browser.js"
@@ -188,6 +189,12 @@ async function generate(applicationId: string) {
   await candidate.post(`/v1/applications/${applicationId}/documents/generate`).expect(202)
   await app.get(DocumentsService).settled()
   return applicationDetailSchema.parse((await candidate.get(`/v1/applications/${applicationId}`).expect(200)).body)
+}
+
+/** The stored resume content of an Application, as the API stored it. */
+async function storedResume(applicationId: string): Promise<ResumeContent> {
+  const row = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", applicationId).where("kind", "=", "resume").executeTakeFirstOrThrow()
+  return row.content as ResumeContent
 }
 
 describe("Generate again on ready documents", () => {
@@ -389,7 +396,7 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     expect(JSON.stringify(stored.content)).toContain("Mentored 6 junior developers")
   })
 
-  it("repairs a keyword-stuffed line to its fact wording and never blocks (EPIC-0012 rule 3)", async () => {
+  it("repairs a four-keyword bullet to its fact wording and never blocks (EPIC-0012 rule 3)", async () => {
     await setup()
     const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
     await database.db
@@ -423,10 +430,67 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
     const detail = await generate(application.id)
     expect(detail).toMatchObject({ state: "documents_ready", blockedDocument: null })
-    const stored = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()
+    const stored = await storedResume(application.id)
     // The four-keyword line fell back to F1's plain wording instead of blocking.
-    expect(JSON.stringify(stored.content)).not.toContain("mentored 6 junior developers and cut")
-    expect(JSON.stringify(stored.content)).toContain("Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd")
+    expect(JSON.stringify(stored)).not.toContain("mentored 6 junior developers and cut")
+    expect(JSON.stringify(stored)).toContain("Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd")
+  })
+
+  it("a skills line with five keywords is left untouched (EPIC-0012 rule 3)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db
+      .updateTable("job_posting")
+      .set({
+        technologies: JSON.stringify([{ name: "React", quote: "React" }, { name: "TypeScript", quote: "TypeScript" }, { name: "Brightwave", quote: "Brightwave" }]),
+        ats_skills: JSON.stringify([{ name: "dashboard", quote: "dashboard" }, { name: "release cycle", quote: "release cycle" }]),
+      })
+      .where("id", "=", jobPostingId)
+      .execute()
+    const skillsLine = "React, TypeScript, dashboard, Brightwave, release cycle"
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [{ text: skillsLine, factIds: ["F1", "F4"] }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const stored = await storedResume(application.id)
+    // A skills line lists many keywords by design: replacing it would drop skills and lower the ATS score.
+    expect(stored.skills).toEqual([{ text: skillsLine, factIds: ["6f1c0e8a-1111-4a6b-9a01-000000000001", "6f1c0e8a-4444-4a6b-9a01-000000000004"] }])
+  })
+
+  it("a keyword in a skills line plus two body lines needs no repair (EPIC-0012 rule 3)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db.updateTable("job_posting").set({ technologies: JSON.stringify([{ name: "React", quote: "React" }]) }).where("id", "=", jobPostingId).execute()
+    const bullets = [
+      GOOD.resume.experience[0]!.bullets[0]!,
+      { text: "Built a React dashboard.", factIds: ["F1"] },
+      GOOD.resume.experience[0]!.bullets[2]!,
+    ]
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const stored = await storedResume(application.id)
+    expect(stored.experience[0]?.bullets[1]?.text).toBe("Built a React dashboard.")
+    expect(stored.skills).toEqual([{ text: "React, TypeScript", factIds: ["6f1c0e8a-1111-4a6b-9a01-000000000001"] }])
+  })
+
+  it("a keyword in three body lines repairs the third (EPIC-0012 rule 3)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db.updateTable("job_posting").set({ technologies: JSON.stringify([{ name: "React", quote: "React" }]) }).where("id", "=", jobPostingId).execute()
+    const bullets = [
+      GOOD.resume.experience[0]!.bullets[0]!,
+      { text: "Built a React dashboard.", factIds: ["F1"] },
+      { text: "Built a React dashboard from scratch.", factIds: ["F1"] },
+    ]
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const stored = await storedResume(application.id)
+    expect(stored.experience[0]?.bullets[1]?.text).toBe("Built a React dashboard.")
+    expect(stored.experience[0]?.bullets[2]).toEqual({
+      text: "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd",
+      factIds: ["6f1c0e8a-1111-4a6b-9a01-000000000001"],
+    })
   })
 
   it.each([

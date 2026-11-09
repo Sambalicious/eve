@@ -55,20 +55,32 @@ describe("keyword density (EPIC-0012 rule 3)", () => {
     expect(keywordDensity(resumeLineRefs(content), [REACT]).repeated).toEqual([])
   })
 
-  it("flags a line holding four distinct keywords", () => {
-    const content = resume([], [], [line("React, TypeScript, Node.js, AWS")])
+  it("flags a bullet holding four distinct keywords", () => {
+    const content = resume([line("React, TypeScript, Node.js, AWS")])
     const keywords = [REACT, keyword("TypeScript"), keyword("Node.js"), keyword("AWS")]
     expect(keywordDensity(resumeLineRefs(content), keywords)).toEqual({
-      lineIds: ["skills:0"],
+      lineIds: ["experience:0:bullet:0"],
       repeated: [],
-      crowdedLineIds: ["skills:0"],
+      crowdedLineIds: ["experience:0:bullet:0"],
     })
   })
 
-  it("three distinct keywords in a line are not a dump", () => {
-    const content = resume([], [], [line("React, TypeScript, Node.js")])
+  it("three distinct keywords in a bullet are not a dump", () => {
+    const content = resume([line("React, TypeScript, Node.js")])
     const keywords = [REACT, keyword("TypeScript"), keyword("Node.js"), keyword("AWS")]
     expect(keywordDensity(resumeLineRefs(content), keywords).lineIds).toEqual([])
+  })
+
+  it("a skills line with five keywords is untouched", () => {
+    const content = resume([], [], [line("React, TypeScript, Node.js, AWS, Docker")])
+    const keywords = [REACT, keyword("TypeScript"), keyword("Node.js"), keyword("AWS"), keyword("Docker")]
+    expect(resumeLineRefs(content).map(({ id }) => id)).toEqual([])
+    expect(keywordDensity(resumeLineRefs(content), keywords)).toEqual({ lineIds: [], repeated: [], crowdedLineIds: [] })
+  })
+
+  it("a keyword in a skills line plus two body lines is fine", () => {
+    const content = resume([line("Built a React dashboard."), line("Shipped a React dashboard.")], [], [line("React, TypeScript")])
+    expect(keywordDensity(resumeLineRefs(content), [REACT])).toEqual({ lineIds: [], repeated: [], crowdedLineIds: [] })
   })
 
   it("counts a keyword once when two entries share its normalised form", () => {
@@ -76,9 +88,14 @@ describe("keyword density (EPIC-0012 rule 3)", () => {
     expect(keywordDensity(resumeLineRefs(content), [REACT, keyword("react")]).repeated).toEqual([{ keyword: "React", count: 3 }])
   })
 
-  it("names summary and skills lines too", () => {
+  it("names summary and bullet lines, but never a skills line", () => {
     const content = resume([line("Built a React dashboard."), line("Shipped a React dashboard.")], [line("React engineer.")], [line("React")])
-    expect(keywordDensity(resumeLineRefs(content), [REACT]).lineIds).toEqual(["experience:0:bullet:1", "skills:0"])
+    expect(resumeLineRefs(content).map(({ id }) => id)).toEqual(["summary:0", "experience:0:bullet:0", "experience:0:bullet:1"])
+    expect(keywordDensity(resumeLineRefs(content), [REACT])).toEqual({
+      lineIds: ["experience:0:bullet:1"],
+      repeated: [{ keyword: "React", count: 3 }],
+      crowdedLineIds: [],
+    })
   })
 })
 
@@ -110,5 +127,12 @@ describe("repairing dense lines never blocks", () => {
     const repaired = repairDenseLines(content, ["experience:0:bullet:0"], WORDING)
     expect(repaired.replaced).toBe(0)
     expect(repaired.resume).toEqual(content)
+  })
+
+  it("never repairs a skills line, even if one is named", () => {
+    const content = resume([], [], [line("React, TypeScript, Node.js, AWS")])
+    const repaired = repairDenseLines(content, ["skills:0"], WORDING)
+    expect(repaired.replaced).toBe(0)
+    expect(repaired.resume.skills).toEqual(content.skills)
   })
 })

@@ -4,8 +4,13 @@
  * names the lines to repair; the caller replaces each with its plain fact wording. Pure and deterministic:
  * it only reads the generated resume lines and the posting's keywords. Stuffing never blocks a document.
  *
- * A keyword occurrence is one resume line the keyword appears in, the same whole-word test the ATS score
- * uses, so aliases ("JS" for "JavaScript") count like the keyword itself.
+ * Summary lines and experience bullets only. A skills line legitimately lists many keywords, and replacing
+ * it with one fact's wording would drop skills and lower the ATS score, which automatic submission holds to
+ * a minimum. So skills lines are exempt: they never count toward a keyword's line limit, are never
+ * repaired, and are never judged crowded.
+ *
+ * A keyword occurrence is one of those resume lines the keyword appears in, the same whole-word test the
+ * ATS score uses, so aliases ("JS" for "JavaScript") count like the keyword itself.
  */
 import { type AtsKeyword, containsKeyword, normaliseForAts } from "../ats/ats-score.js"
 import type { DocumentLine, ResumeContent } from "./document-model.js"
@@ -15,7 +20,7 @@ export const KEYWORD_LINE_LIMIT = 2
 /** Four or more distinct posting keywords in one line is a keyword dump. */
 export const LINE_KEYWORD_LIMIT = 4
 
-/** A resume line the density check can name. Headings are left out: they print the approved profile's words. */
+/** A resume line the density check can name. Headings and skills lines are left out: see the module comment. */
 export type ResumeLineRef = Readonly<{ id: string; line: DocumentLine }>
 
 export type KeywordDensity = Readonly<{
@@ -27,12 +32,11 @@ export type KeywordDensity = Readonly<{
   crowdedLineIds: readonly string[]
 }>
 
-/** The generated, claim-bearing resume lines with stable ids: summary, bullets, then skills. */
+/** The generated, claim-bearing resume lines with stable ids: summary and experience bullets. Skills lines are exempt. */
 export function resumeLineRefs(resume: ResumeContent): ResumeLineRef[] {
   return [
     ...resume.summary.map((line, index) => ({ id: summaryId(index), line })),
     ...resume.experience.flatMap((entry, entryIndex) => entry.bullets.map((line, bulletIndex) => ({ id: bulletId(entryIndex, bulletIndex), line }))),
-    ...resume.skills.map((line, index) => ({ id: skillsId(index), line })),
   ]
 }
 
@@ -81,7 +85,6 @@ export function repairDenseLines(
         ...entry,
         bullets: entry.bullets.map((line, bulletIndex) => repair(line, bulletId(entryIndex, bulletIndex))),
       })),
-      skills: resume.skills.map((line, index) => repair(line, skillsId(index))),
     },
     replaced,
   }
@@ -108,8 +111,4 @@ function summaryId(index: number): string {
 
 function bulletId(entry: number, bullet: number): string {
   return `experience:${entry}:bullet:${bullet}`
-}
-
-function skillsId(index: number): string {
-  return `skills:${index}`
 }
