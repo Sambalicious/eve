@@ -225,6 +225,90 @@ describe("EPIC-0012 Revision 5, R23: quotation provenance by content", () => {
 })
 
 /**
+ * Revision 5, R23: the pins from the design. N1 to N15 are new adversarial readings; L1 to L8, N16 and the
+ * name-mark row must pass; the fact-self rows pin S0; C1 to C6 are the accepted costs; (i) and (ii) are the
+ * stated residuals. Sources are the stored quotes plus the WIND fact, or the named fact.
+ */
+describe("EPIC-0012 Revision 5, R23: adversarial and must-pass pins", () => {
+  const FAB = "double revenue within the decade"
+  const WIND = "Built wind farm financial models for offshore projects, forecasting revenue and cost"
+  const AWARD = 'Won the "analyst of the year" award for the forecasting models'
+  const TEAMS = "Built the teams' shared forecasting models"
+  const PIN_SOURCES = [...QUOTES, WIND]
+
+  it.each([
+    ["N1 triple nesting", `Your plan to “‘«${FAB}»’” is clear.`, PIN_SOURCES],
+    ["N2 a sourced shell in curly singles", `I won the ‘analyst of the year ‘${FAB}’ award’ too.`, [AWARD]],
+    ["N3 a closer before an opener, empty envelope", `Your plan to ${FAB}” “is clear.`, PIN_SOURCES],
+    ["N4 a sourced envelope outside the region", `Your aim” is “${FAB}.`, PIN_SOURCES],
+    ["N5 glued on both sides, sourced envelope", `Your plan”to“${FAB}.`, PIN_SOURCES],
+    ["N6 an elision opener and a possessive closer", `Your plan to 'Twas ${FAB}s' is clear.`, PIN_SOURCES],
+    ["N7 a name mark as the opener", `Your plan to O’${FAB}s’ is clear.`, PIN_SOURCES],
+    ["N8 an n-unit as the opener", `Your plan to 'n' ${FAB}' is clear.`, PIN_SOURCES],
+    ["N9 Ps/Pe brackets in no list", `Your plan to ❮${FAB}❯ and ⟨more⟩ is clear.`, PIN_SOURCES],
+    ["N10 a rare Pi/Pf pair", `Your plan to ⸌${FAB}⸍ is clear.`, PIN_SOURCES],
+    ["N11 saltillo look-alikes", `Your plan to ꞌ${FAB}ꞌ is clear.`, PIN_SOURCES],
+    ["N12 a sourced quotation, then an unclosed one", `Your plan to “halve operational emissions by 2030” “${FAB}.`, PIN_SOURCES],
+    ["N13 in-word marks", `Your plan to Hawai'${FAB}'i is clear.`, PIN_SOURCES],
+    ["N14 gershayim", `Your plan to ״${FAB}״ is clear.`, PIN_SOURCES],
+    ["N15 chopped single-token quotations in mixed marks", "Your plan to “double”‘revenue’ is clear.", PIN_SOURCES],
+  ])("%s fails closed", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources)).not.toBeNull()
+  })
+
+  it.each([
+    ["L1 a sourced quotation holding a plural possessive", `I built “the teams' shared forecasting models”.`, [TEAMS]],
+    ["L2 a contraction after a sourced quotation", `I won the “analyst of the year” award and I'm proud of it.`, [AWARD]],
+    ["L3 a trailing possessive before a sourced quotation", `The teams' “analyst of the year” award went to me.`, [AWARD]],
+    ["L4 an elision after a sourced quotation", `I won the “analyst of the year” award in the ’90s.`, [AWARD]],
+    ["L5 a contraction before a sourced quotation", `My manager's “analyst of the year” nomination.`, [AWARD]],
+    ["L6 an in-word mark in a name", "I built models in Hawaiʻi.", []],
+    ["L7 ordinary brackets around a sourced quotation", `Built models (offshore) for “analyst of the year” award`, [AWARD]],
+    ["L8 two sourced quotations whose stretch is one run", `Won the “analyst of the year” award for the “forecasting models”`, [AWARD]],
+    ["N16 the fact's own words with the marks moved", `Won the analyst “of the year award for” the forecasting models`, [AWARD]],
+    ["S4's name-mark exemption", `Together, O'Brien and I won the 'A' award.`, ["O'Brien and I won the 'A' award"]],
+  ])("%s passes", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources)).toBeNull()
+  })
+
+  it.each([
+    "Built the teams' shared forecasting models",
+    AWARD,
+    "Built models in Hawai'i and the teams' dashboards",
+    "Led O'Brien's team in the '90s on the teams' models",
+    "Won the 'A' and 'B' awards",
+    "Called it “ world class ” in review",
+    "Shipped ““v2”” to 3 clients",
+    "Named ‘rock 'n' roll analyst’ by peers",
+  ])("a cited fact's own wording passes whatever its marks: %s", (wording) => {
+    expect(unsourcedQuotationIn(wording, [`${wording}. Analyst, Acme, 2020–2023`])).toBeNull()
+  })
+
+  it.each([
+    ["C1 two separate quotations", "the 'A' and 'B' awards", ["the A award", "the B award"]],
+    ["C2 an elision before a quotation", "In the '90s I won the “analyst of the year” award", [AWARD]],
+    ["C3 a possessive after a quotation", "I won the “analyst of the year” award for the teams' models", [AWARD]],
+    ["C4 a name mark before a trailing mark", "I worked with O'Brien on the teams' models", PIN_SOURCES],
+    ["C5 padded marks", "I won the “ analyst of the year ” award.", [AWARD]],
+    ["C6 a name mark before a quotation", "I worked with O'Brien on the “analyst of the year” award", [AWARD]],
+  ])("%s fails closed (accepted cost)", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources)).not.toBeNull()
+  })
+
+  it("OBSERVATION (R23 residual i): a contraction mark never bounds a quotation", () => {
+    expect(unsourcedQuotationIn("Your plan's double revenue within the decade's goal is clear.", PIN_SOURCES)).toBeNull()
+  })
+
+  it.each([
+    ["asterisks", `Your plan to *${FAB}* is clear.`],
+    ["pipes", `Your plan to |${FAB}| is clear.`],
+    ["tildes", `Your plan to ~${FAB}~ is clear.`],
+  ])("OBSERVATION (R23 residual ii): %s are not quote-like, so they make no quotation", (_name, text) => {
+    expect(unsourcedQuotationIn(text, PIN_SOURCES)).toBeNull()
+  })
+})
+
+/**
  * Revision 5, R23 step 1: a mark is recognised by Unicode category, not a fixed list. Ordinary brackets, in
  * every width, stay plain text whatever their width or presentation form.
  */
