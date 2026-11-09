@@ -1,9 +1,9 @@
 import { normaliseForAts } from "../ats/ats-score.js"
-import { factClaimsMissing, numbersIn, postingTermsIn, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
+import { factClaimsMissing, numbersIn, postingTermsIn, supportInflationVerb, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
 import { type DirectionAllowance, directionAllowance, sentencesOf, withoutDirectionQuote } from "./company-direction.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent } from "./document-model.js"
-import { sameLine } from "./line-text.js"
+import { dedupeLines, meaningKey, mechanicalKey } from "./line-text.js"
 
 export type ClaimFailureReason = "unsupported_claim" | "unknown_fact" | "no_fact" | "contact_detail" | "names_target"
 
@@ -36,6 +36,86 @@ export const POSTING_TERM_LIMIT = 2
 
 /** The posting window the generation prompt uses; posting terms are drawn from the same first 12,000 characters. */
 const POSTING_TEXT_LIMIT = 12_000
+
+/**
+ * EPIC-0012 Revision 2, R8: each cited fact's own wording. The service passes the `wording` map; callers
+ * that only have the validation map ("fact text. heading") fall back to the text before the heading.
+ */
+export type FactWording = ReadonlyMap<string, string> | null
+
+/** One cited fact's own text, never its section heading. */
+function factTextOf(id: string, facts: ReadonlyMap<string, string>, wording: FactWording): string {
+  const exact = wording?.get(id)
+  if (exact !== undefined) return exact
+  const value = facts.get(id) ?? ""
+  const headingAt = value.indexOf(". ")
+  return headingAt === -1 ? value : value.slice(0, headingAt)
+}
+
+/**
+ * EPIC-0012 Revision 2, 2.1: a line passes without the judge only when it is mechanical: one cited
+ * fact's own wording, two or more whole fact wordings joined, or a reordered or reduced list from one
+ * fact's list. Everything else is a reword and reaches the meaning check.
+ */
+function isMechanicalLine(
+  text: string,
+  factIds: readonly string[],
+  facts: ReadonlyMap<string, string>,
+  wording: FactWording,
+  kind: LineKind
+): boolean {
+  if (factIds.length === 0) return false
+  const line = mechanicalKey(text, kind === "letter_paragraph")
+  if (line === "") return false
+  const wordings = factIds.map((id) => mechanicalKey(factTextOf(id, facts, wording)))
+  if (wordings.some((fact) => fact !== "" && fact === line)) return true
+  return joinedFactWordings(line, wordings) || listFromOneFact(line, wordings, kind)
+}
+
+/** Two or more whole fact wordings joined by ", and ", " and ", "; " or ". " (Revision 2, 2.1). */
+function joinedFactWordings(line: string, wordings: readonly string[]): boolean {
+  const facts = [...new Set(wordings.filter((fact) => fact !== ""))]
+  const separators = [", and ", " and ", "; ", ". "]
+  const walk = (rest: string, used: number): boolean => {
+    if (used >= 2 && rest === "") return true
+    for (const fact of facts) {
+      if (!rest.startsWith(fact)) continue
+      const after = rest.slice(fact.length)
+      if (after === "" && used + 1 >= 2) return true
+      for (const separator of separators) {
+        if (after.startsWith(separator) && walk(after.slice(separator.length), used + 1)) return true
+      }
+    }
+    return false
+  }
+  return walk(line, 0)
+}
+
+/** A skills line, or a "Label: a, b, c" bullet, whose comma items all sit in one cited fact's list (2.1). */
+function listFromOneFact(line: string, wordings: readonly string[], kind: LineKind): boolean {
+  let body = line
+  if (kind !== "skills") {
+    const colon = body.indexOf(":")
+    if (colon === -1) return false
+    body = body.slice(colon + 1)
+  }
+  const items = listItems(body)
+  if (items.length === 0) return false
+  return wordings.some((fact) => {
+    const factItems = listItems(fact)
+    return factItems.length >= 2 && items.every((item) => factItems.includes(item))
+  })
+}
+
+function listItems(text: string): string[] {
+  return text.split(",").map((item) => item.trim()).filter((item) => item !== "")
+}
+
+/** True when a meaning-check verdict exists for this line text and its fact ids (Revision 2, R15). */
+function isMeaningChecked(meaningChecked: ReadonlySet<string>, line: DocumentLine): boolean {
+  // `line.text` alone is the pre-R15 form, still accepted so a verdict set written by an older caller works.
+  return meaningChecked.has(meaningKey(line.text, line.factIds)) || meaningChecked.has(line.text)
+}
 
 /** Title words that carry no role meaning ("Head of Finance" ends on "finance"). */
 const POSTING_STOPWORDS: ReadonlySet<string> = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "to", "with", "on", "or"])
@@ -124,12 +204,13 @@ export function validateDocument(
   target: LetterTarget | null = null,
   contact: ContactHeader | null = null,
   meaningChecked: ReadonlySet<string> = new Set(),
-  posting: PostingGuard | null = null
+  posting: PostingGuard | null = null,
+  wording: FactWording = null
 ): DocumentValidation {
   // One direction allowance per pass over the letter (design 2d): a second quoted direction sentence fails.
   const allowance = directionAllowance()
   for (const { line, kind } of kindedLines(content)) {
-    const failure = checkLine(line, facts, target, contact, meaningChecked, kind, posting, allowance)
+    const failure = checkLine(line, facts, target, contact, meaningChecked, kind, posting, allowance, wording)
     if (failure) return failure
   }
   return { ok: true }
@@ -159,7 +240,7 @@ export function fallBackToFactWording(
   const repair = (lines: readonly DocumentLine[], mode: "fallback" | "drop", kind: LineKind): DocumentLine[] => {
     const out: DocumentLine[] = []
     for (const line of lines) {
-      const failure = checkLine(line, facts, null, contact, meaningChecked, kind, posting)
+      const failure = checkLine(line, facts, null, contact, meaningChecked, kind, posting, null, wording)
       const first = line.factIds[0]
       const original = first === undefined ? undefined : wording.get(first)
       if (failure === null || failure.ok || failure.reason !== "unsupported_claim" || first === undefined || original === undefined) {
@@ -167,7 +248,7 @@ export function fallBackToFactWording(
         continue
       }
       // First keep the line's own sentences that pass; only when none does, use the fact's wording.
-      const trimmed = supportedSentences(line, facts, contact, null, kind, posting)
+      const trimmed = supportedSentences(line, facts, contact, null, kind, posting, null, wording)
       if (trimmed !== null) {
         replaced += 1
         out.push(trimmed)
@@ -178,15 +259,15 @@ export function fallBackToFactWording(
         continue
       }
       const fallback: DocumentLine = { text: original, factIds: [first] }
-      if (checkLine(fallback, facts, null, contact, new Set(), kind, posting) !== null) {
+      if (checkLine(fallback, facts, null, contact, new Set(), kind, posting, null, wording) !== null) {
         out.push(line)
         continue
       }
       replaced += 1
-      // Skip a fallback that repeats a bullet already kept, but never leave the list empty.
-      if (!out.some((kept) => sameLine(kept.text, fallback.text)) || out.length === 0) out.push(fallback)
+      out.push(fallback)
     }
-    return out
+    // EPIC-0012 Revision 2, R13: dedupe the finished list, keeping the first copy and never emptying it.
+    return dedupeLines(out)
   }
   return {
     resume: {
@@ -212,14 +293,16 @@ export function needsMeaningCheck(
   target: LetterTarget | null,
   contact: ContactHeader | null,
   kind: LineKind = "experience_bullet",
-  posting: PostingGuard | null = null
+  posting: PostingGuard | null = null,
+  wording: FactWording = null
 ): boolean {
   if (line.factIds.length === 0) return false
   // Each check gets its own direction allowance: the meaning check judges this line alone, and the letter
   // wide cap is enforced when the letter is trimmed and validated (design 2d).
-  const strict = checkLine(line, facts, target, contact, new Set(), kind, posting, directionAllowance())
+  const strict = checkLine(line, facts, target, contact, new Set(), kind, posting, directionAllowance(), wording)
   if (strict === null || strict.ok || strict.reason !== "unsupported_claim") return false
-  return checkLine(line, facts, target, contact, new Set([line.text]), kind, posting, directionAllowance()) === null
+  const accepted = checkLine(line, facts, target, contact, new Set([meaningKey(line.text, line.factIds)]), kind, posting, directionAllowance(), wording)
+  return accepted === null
 }
 
 /**
@@ -235,7 +318,8 @@ export function dropUnsupportedSentences(
   target: LetterTarget,
   contact: ContactHeader | null,
   meaningChecked: ReadonlySet<string> = new Set(),
-  posting: PostingGuard | null = null
+  posting: PostingGuard | null = null,
+  wording: FactWording = null
 ): Readonly<{ letter: CoverLetterContent; dropped: number }> {
   let dropped = 0
   const kept: DocumentLine[] = []
@@ -244,18 +328,47 @@ export function dropUnsupportedSentences(
   const allowance = directionAllowance()
   letter.paragraphs.forEach((paragraph, index) => {
     const trial: DirectionAllowance = { used: allowance.used }
-    const failure = checkLine(paragraph, facts, target, contact, meaningChecked, "letter_paragraph", posting, trial)
+    const failure = checkLine(paragraph, facts, target, contact, meaningChecked, "letter_paragraph", posting, trial, wording)
     if (failure === null || failure.ok || failure.reason !== "unsupported_claim") {
       allowance.used = trial.used
       kept.push(paragraph)
       return
     }
-    const trimmed = supportedSentences(paragraph, facts, contact, target, "letter_paragraph", posting, allowance)
+    const trimmed = supportedSentences(paragraph, facts, contact, target, "letter_paragraph", posting, allowance, wording)
     dropped += 1
     if (trimmed !== null) kept.push(trimmed)
     else if (kept.length === 0 && index === letter.paragraphs.length - 1) kept.push(paragraph)
   })
   return { letter: { ...letter, paragraphs: kept }, dropped }
+}
+
+/**
+ * EPIC-0012 Revision 2, R16: true when a letter blocks only on lines that a failed meaning check never
+ * judged. Any hard-fail line makes this false, so the letter still blocks on it.
+ */
+export function letterBlocksOnlyOnUnjudged(
+  letter: CoverLetterContent,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget,
+  contact: ContactHeader | null,
+  meaningChecked: ReadonlySet<string>,
+  posting: PostingGuard | null = null,
+  wording: FactWording = null
+): boolean {
+  const allowance = directionAllowance()
+  let blocking = 0
+  let unjudged = 0
+  for (const paragraph of letter.paragraphs) {
+    const trial: DirectionAllowance = { used: allowance.used }
+    const failure = checkLine(paragraph, facts, target, contact, meaningChecked, "letter_paragraph", posting, trial, wording)
+    if (failure === null) {
+      allowance.used = trial.used
+      continue
+    }
+    blocking += 1
+    if (needsMeaningCheck(paragraph, facts, target, contact, "letter_paragraph", posting, wording) && !isMeaningChecked(meaningChecked, paragraph)) unjudged += 1
+  }
+  return blocking > 0 && blocking === unjudged
 }
 
 /** The line's sentences that pass the claim check alone, joined, or null when none does or nothing was cut. */
@@ -266,7 +379,8 @@ function supportedSentences(
   target: LetterTarget | null = null,
   kind: LineKind = "experience_bullet",
   posting: PostingGuard | null = null,
-  allowance: DirectionAllowance | null = null
+  allowance: DirectionAllowance | null = null,
+  wording: FactWording = null
 ): DocumentLine | null {
   const sentences = sentencesOf(line.text)
   if (sentences.length < 2) return null
@@ -275,7 +389,7 @@ function supportedSentences(
   const working: DirectionAllowance = { used: allowance?.used ?? false }
   const passing = sentences.filter((sentence) => {
     const trial: DirectionAllowance = { used: working.used }
-    const checked = checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact, new Set(), kind, posting, allowance === null ? null : trial)
+    const checked = checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact, new Set(), kind, posting, allowance === null ? null : trial, wording)
     if (checked !== null) return false
     working.used = trial.used
     return true
@@ -283,7 +397,7 @@ function supportedSentences(
   if (passing.length === 0 || passing.length === sentences.length) return null
   const joined: DocumentLine = { text: passing.join(" "), factIds: line.factIds }
   const committed: DirectionAllowance = { used: allowance?.used ?? false }
-  if (checkLine(joined, facts, target, contact, new Set(), kind, posting, allowance === null ? null : committed) !== null) return null
+  if (checkLine(joined, facts, target, contact, new Set(), kind, posting, allowance === null ? null : committed, wording) !== null) return null
   if (allowance !== null) allowance.used = committed.used
   return joined
 }
@@ -296,7 +410,8 @@ function checkLine(
   meaningChecked: ReadonlySet<string> = new Set(),
   kind: LineKind = "experience_bullet",
   posting: PostingGuard | null = null,
-  allowance: DirectionAllowance | null = null
+  allowance: DirectionAllowance | null = null,
+  wording: FactWording = null
 ): DocumentValidation | null {
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
@@ -322,14 +437,27 @@ function checkLine(
     const terms = postingTermsIn(checked, support, posting.text)
     if (terms.length > POSTING_TERM_LIMIT || (terms.length > 0 && !POSTING_TERM_KINDS.has(kind))) return unsupportedClaim(line, terms)
   }
-  const unsupported = factClaimsMissing(checked, support, { documentWords: true, meaningChecked: meaningChecked.has(line.text) })
+  // EPIC-0012 Revision 2, R8: support-role inflation, a hard fail no judge answer can release. Facts are
+  // read from their own wording only, never the validation value's heading or employer.
+  const citedWording = line.factIds.map((id) => factTextOf(id, facts, wording))
+  const inflation = supportInflationVerb(checked, citedWording)
+  if (inflation !== null) return unsupportedClaim(line, [inflation])
+  const alreadyJudged = isMeaningChecked(meaningChecked, line)
+  // EPIC-0012 Revision 2, 2.1: only a mechanical line passes without the judge; every other line the
+  // meaning check can see needs an explicit supported: true. Headings and education are not sent to the
+  // judge, so they keep the claim check alone (the backend writes headings; education is claim-checked).
+  const mechanical = isMechanicalLine(checked, line.factIds, facts, wording, kind)
+  const judgedKind = kind !== "experience_heading" && kind !== "education"
+  const unsupported = factClaimsMissing(checked, support, { documentWords: true, meaningChecked: alreadyJudged })
   if (unsupported.length === 0) {
-    // EPIC-0012 rule 2 (design Revision 1, R1): an added scope verb is unsupported lower-case wording, so
-    // the line goes to the meaning check instead of passing as an opening verb. An explicit supported answer
-    // releases it. The facts are passed one by one: a doer position is judged per cited fact's own text.
+    // EPIC-0012 rule 2 (Revision 2, R8): an added scope verb only passes unjudged inside a mechanical line.
     const cited = line.factIds.map((id) => facts.get(id) ?? "")
-    const scope = meaningChecked.has(line.text) ? [] : unsupportedScopeVerbs(checked, cited)
-    if (scope.length === 0 && numbersFromOneFact(checked, cited)) return null
+    const scope = mechanical || alreadyJudged || !judgedKind ? [] : unsupportedScopeVerbs(checked, cited)
+    if (scope.length === 0 && numbersFromOneFact(checked, cited)) {
+      if (mechanical || alreadyJudged || !judgedKind) return null
+      // A reword with no unsupported word still needs the judge: pass a failure it can release.
+      return unsupportedClaim(line, [])
+    }
     return unsupportedClaim(line, scope.length > 0 ? scope : numbersIn(checked))
   }
   if (line.factIds.length === 0) return { ok: false, reason: "no_fact", claim: line.text, unsupported }

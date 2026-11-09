@@ -11,3 +11,33 @@ export function sameLine(a: string, b: string): boolean {
 function canonical(text: string): string {
   return text.trim().replace(/\s+/g, " ").replace(/\.$/, "").toLowerCase()
 }
+
+/**
+ * EPIC-0012 Revision 2, 2.1: the text compared for the mechanical pass. It extends `sameLine` with
+ * the two rewrites the design allows without a judge: an em or en dash between words becomes ", ",
+ * "&" becomes "and", and in a letter a leading "I " is dropped. Everything else is unchanged text.
+ */
+export function mechanicalKey(text: string, letter = false): string {
+  let out = text.trim().replace(/\s+/g, " ")
+  if (letter) out = out.replace(/^i\s+/i, "")
+  out = out.replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/\s*&\s*/g, " and ")
+  return canonical(out)
+}
+
+/**
+ * EPIC-0012 Revision 2, R15: a meaning-check verdict belongs to one line text and its cited facts.
+ * Two identical lines citing different facts must not share one verdict.
+ */
+export function meaningKey(text: string, factIds: readonly string[]): string {
+  return `${text}\u0000${[...factIds].sort().join("\u0000")}`
+}
+
+/**
+ * EPIC-0012 Revision 2, R13: a finished list keeps its first copy of each line and drops later ones.
+ * The first copy is always kept, so a non-empty list never becomes empty.
+ */
+export function dedupeLines<T extends { text: string }>(lines: readonly T[]): T[] {
+  const kept: T[] = []
+  for (const line of lines) if (!kept.some((already) => sameLine(already.text, line.text))) kept.push(line)
+  return kept
+}

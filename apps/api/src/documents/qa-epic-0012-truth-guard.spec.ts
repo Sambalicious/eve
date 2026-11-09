@@ -131,10 +131,11 @@ describe("QA EPIC-0012 rule 2: a line may not borrow evidence from the posting",
     const text = "Managed a billing project"
     expect(validateDocument(summary(text, "MANAGED_BY"), FACTS, null, null, NONE, GUARD).ok).toBe(false)
   })
-  it("a scope verb in a doer position in the fact is supported: 'Led the API rewrite' after 'and led'", () => {
+  it("a scope verb now reaches the judge: 'Led the API rewrite' after 'and led'", () => {
     const facts = new Map([["API", "Built the billing service and led the API rewrite"]])
     const text = "Led the API rewrite"
-    expect(validateDocument(summary(text, "API"), facts, null, null, NONE, GUARD)).toEqual({ ok: true })
+    expect(needsMeaningCheck(line(text, "API"), facts, null, null, "summary", GUARD)).toBe(true)
+    expect(validateDocument(summary(text, "API"), facts, null, null, judged(text), GUARD)).toEqual({ ok: true })
   })
 
   // BLOCKER QA-B2: design Revision 1 R2 makes acronyms, qualifications and gap skills hard fails in any
@@ -227,7 +228,7 @@ describe("QA EPIC-0012 rule 4: the quoted direction sentence", () => {
   it("a second direction sentence in another paragraph drops, the first stays", () => {
     const first = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
     const second = `Your plan to “cut water use by 40% across the group” is clear. ${FACT_LINE}`
-    const result = dropUnsupportedSentences(letter([first, second]), FACTS, TARGET, null, NONE, GUARD)
+    const result = dropUnsupportedSentences(letter([first, second]), FACTS, TARGET, null, new Set([first]), GUARD)
     expect(result.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([first, FACT_LINE])
   })
 
@@ -247,10 +248,10 @@ describe("QA EPIC-0012 rule 4: the quoted direction sentence", () => {
     expect(needsMeaningCheck({ text, factIds: ["WIND"] }, FACTS, TARGET, null, "letter_paragraph", GUARD) || !passes(text)).toBe(true)
   })
 
-  it("a direction sentence that keeps only frame words is stripped and passes", () => {
+  it("a direction sentence that keeps only frame words is stripped and passes when judged", () => {
     const text = `Your stated goal to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
     expect(withoutDirectionQuote(text, QUOTES, { used: false })?.replace(/\s+/g, " ")).toContain("Your stated goal to is clear.")
-    expect(passes(text)).toBe(true)
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD).ok).toBe(true)
   })
 })
 

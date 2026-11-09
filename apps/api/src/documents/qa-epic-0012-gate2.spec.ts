@@ -71,8 +71,11 @@ describe("QA-B1 variants: scope verbs (Revision 1, R1)", () => {
     expect(needsMeaningCheck({ text: "Led the payments migration", factIds: ["CO_LED"] }, FACTS, null, null, "summary", GUARD)).toBe(true)
   })
 
-  it("the design's pass case: 'Led the API rewrite' citing '…and led the API rewrite'", () => {
-    expect(passesUnchecked("Led the API rewrite", "AND_LED")).toBe(true)
+  it("the design's pass case: 'Led the API rewrite' citing '…and led the API rewrite' now reaches the judge", () => {
+    const text = "Led the API rewrite"
+    const line = { text, factIds: ["AND_LED"] }
+    expect(needsMeaningCheck(line, FACTS, null, null, "summary", GUARD)).toBe(true)
+    expect(validateDocument(summary(text, "AND_LED"), FACTS, null, null, new Set([text]), GUARD)).toEqual({ ok: true })
   })
 
   it("the whole fact text is exempt, and adds nothing", () => {
@@ -82,7 +85,7 @@ describe("QA-B1 variants: scope verbs (Revision 1, R1)", () => {
   // BLOCKER QA2-B1a: R1 says only the fact's own text counts, but `unsupportedScopeVerbs` scans the
   // validation value, which carries the section heading. The organisation follows ", " (a clause start),
   // so an employer named "Pioneer…", "Lead…" or "Drive…" makes the verb the Candidate's own.
-  it.fails.each([
+  it.each([
     ["Pioneered the payments migration", "PIONEER", "Pioneer Natural Resources"],
     ["Led the payments migration", "LEAD_BANK", "Lead Bank"],
     ["Drove the payments migration", "DRIVE", "Drive Capital"],
@@ -92,7 +95,7 @@ describe("QA-B1 variants: scope verbs (Revision 1, R1)", () => {
 
   // BLOCKER QA2-B1b: the doer test reads a noun as a verb after "and" or a comma, and checks "by" only
   // as the very next word.
-  it.fails.each([
+  it.each([
     ["Led sales tools", "LEAD_GEN", "fact: 'Built tools for sales and lead generation'"],
     ["Supported billing and headed office moves", "HEAD_OFFICE", "fact: 'Supported billing, head office moves and audits'"],
     ["Led a migration", "JOINTLY", "fact: 'Supported a migration, led jointly by two platform leads'"],
@@ -133,8 +136,9 @@ describe("QA-B3 variants: direction span on whole tokens (Revision 1, R3)", () =
   ])("%s fails", (_name, text) => {
     expect(passes(text)).toBe(false)
   })
-  it("a whole-token run passes", () => {
-    expect(passes(`Your plan to “water use by 40%” is clear. ${FACT_LINE}`)).toBe(true)
+  it("a whole-token run passes when judged", () => {
+    const text = `Your plan to “water use by 40%” is clear. ${FACT_LINE}`
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD).ok).toBe(true)
   })
 })
 
@@ -147,14 +151,15 @@ describe("QA-B4 variants: a direction sentence carries no claim (Revision 1, R4)
   ])("%s keeps the quote in and fails", (_name, text) => {
     expect(passes(text)).toBe(false)
   })
-  it("frame words only pass: 'Your stated public target is “…”.'", () => {
-    expect(passes(`Your stated public target is “halve operational emissions by 2030”. ${FACT_LINE}`)).toBe(true)
+  it("frame words only pass when judged: 'Your stated public target is “…”.'", () => {
+    const text = `Your stated public target is “halve operational emissions by 2030”. ${FACT_LINE}`
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD).ok).toBe(true)
   })
 
   // BLOCKER QA2-B4: R4 moves the link to a separate sentence "checked like any line". That sentence can
   // present the goal as met using only free words ("that", "target", "was", "met", fact words), so the
   // letter still says the Candidate met the employer's 2030 goal, with no meaning check.
-  it.fails.each([
+  it.each([
     ["That target was met", "Your plan to “halve operational emissions by 2030” is clear. That target was met by these wind farm financial models built for offshore projects."],
     ["It was met", "Your plan to “halve operational emissions by 2030” is clear. It was met by these wind farm financial models built for offshore projects."],
   ])("BLOCKER QA2-B4: '%s' in the next sentence reaches the judge", (_name, text) => {
@@ -226,7 +231,7 @@ describe("QA-B6 and QA-R1 variants: density repair and the letter cap (Revision 
 
   // BLOCKER QA2-B6: `repairDenseLines` only compares a repaired line with lines kept before it. A crowded
   // first bullet repaired to the fact's wording, followed by the model's verbatim copy of that fact, prints twice.
-  it.fails("BLOCKER QA2-B6: a repaired line never duplicates a later unrepaired line", () => {
+  it("BLOCKER QA2-B6: a repaired line never duplicates a later unrepaired line", () => {
     const content: ResumeContent = {
       kind: "resume",
       summary: [],

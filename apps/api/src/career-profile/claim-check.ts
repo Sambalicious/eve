@@ -229,37 +229,67 @@ export const SCOPE_VERB_FAMILIES: ReadonlyMap<string, string> = new Map([
   ["steer", "steer"], ["steers", "steer"], ["steered", "steer"], ["steering", "steer"],
   // Co-led is the Candidate's own verb only when the fact says "co-led", never when it says "led".
   ["co-led", "co-lead"], ["co-leads", "co-lead"], ["co-leading", "co-lead"],
+  // EPIC-0012 Revision 2, R8: the verbs from before the epic that claimed more scope than "supported".
+  ["launch", "launch"], ["launches", "launch"], ["launched", "launch"], ["launching", "launch"],
+  ["coordinate", "coordinate"], ["coordinates", "coordinate"], ["coordinated", "coordinate"], ["coordinating", "coordinate"],
+  ["deliver", "deliver"], ["delivers", "deliver"], ["delivered", "deliver"], ["delivering", "deliver"],
+  ["ship", "ship"], ["ships", "ship"], ["shipped", "ship"], ["shipping", "ship"],
+  ["build", "build"], ["builds", "build"], ["built", "build"], ["building", "build"],
+  ["create", "create"], ["creates", "create"], ["created", "create"], ["creating", "create"],
 ])
 
-/** Words a scope verb may follow and still count as the Candidate's own verb (design Revision 1, R1). */
-const DOER_PRECEDERS: ReadonlySet<string> = new Set(["and", "then", "also", "later", "i"])
+/**
+ * EPIC-0012 Revision 2, R8: support roles. A line that claims a bigger verb than a fact which opens with
+ * one of these is support-role inflation, a hard fail no judge answer can release.
+ */
+export const SUPPORT_VERBS: ReadonlySet<string> = new Set([
+  "supported", "assisted", "helped", "contributed", "participated", "collaborated", "tested", "joined",
+  "worked", "shadowed",
+])
 
-/** A word of a fact, with the words around it, for the doer-position test. */
-type ScopeWord = Readonly<{ word: string; previous: string | null; gap: string; next: string | null }>
+/**
+ * Words that open a line but are not verbs, so the support-inflation test can find the line's first verb.
+ * They are the function words, pronouns and discourse adverbs on `OPENING_WORDS`.
+ */
+const NON_VERB_OPENERS: ReadonlySet<string> = new Set([
+  "a", "an", "the", "this", "that", "these", "those", "in", "on", "at", "for", "from", "with", "by", "as",
+  "over", "under", "across", "after", "before", "during", "since", "while", "and", "also", "both", "then",
+  "using", "via", "my", "our", "their", "its", "we", "it", "they", "there", "here", "what", "which", "when",
+  "where", "you", "your", "earlier", "recently", "notably", "ultimately", "previously", "additionally",
+  "together", "today", "most", "currently", "later", "now", "finally", "overall", "initially", "subsequently",
+  "meanwhile", "however", "moreover", "furthermore", "similarly", "likewise", "besides", "still", "yet", "so",
+  "but", "because", "although", "though", "outside", "beyond", "beside", "throughout", "within", "through",
+  "alongside", "thank", "thanks", "dear", "please", "i'm", "i've", "skilled", "experienced", "proficient",
+  "familiar", "fluent", "certified", "responsible",
+])
 
-function scopeWords(text: string): ScopeWord[] {
-  const matches = [...text.matchAll(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu)]
-  return matches.map((match, index) => {
-    const previous = matches[index - 1]
-    return {
-      word: match[0].toLowerCase(),
-      previous: previous?.[0].toLowerCase() ?? null,
-      gap: previous === undefined ? "" : text.slice((previous.index ?? 0) + previous[0].length, match.index),
-      next: matches[index + 1]?.[0].toLowerCase() ?? null,
-    }
-  })
+/** The line's first verb, after an optional leading "I", or null when it opens with no verb at all. */
+export function firstVerb(text: string): string | null {
+  for (const word of claimWords(text)) {
+    if (word === "i") continue
+    if (NON_VERB_OPENERS.has(word)) continue
+    if (SCOPE_VERB_FAMILIES.has(word) || SUPPORT_VERBS.has(word) || OPENING_WORDS.has(word)) return word
+  }
+  return null
 }
 
-/** True when a cited fact uses a verb of `family` in a doer position: first word, after and/then/also/later/I, or a clause start. */
-function usedAsDoer(words: readonly ScopeWord[], family: string): boolean {
-  return words.some((each, index) => {
-    if (SCOPE_VERB_FAMILIES.get(each.word) !== family) return false
-    // "led by the platform team" is the platform team's work, never the Candidate's, even at the start.
-    if (each.next === "by") return false
-    if (index === 0) return true
-    if (each.previous !== null && DOER_PRECEDERS.has(each.previous)) return true
-    return /[,;]/.test(each.gap)
-  })
+/** True when the fact's own wording opens, after an optional "I", with a support verb (Revision 2, R8). */
+export function opensWithSupportVerb(text: string): boolean {
+  const words = claimWords(text)
+  const first = words[0] === "i" ? words[1] : words[0]
+  return first !== undefined && SUPPORT_VERBS.has(first)
+}
+
+/**
+ * EPIC-0012 Revision 2, R8: the line's first verb when it inflates a support role. Every cited fact's
+ * own wording must open with a `SUPPORT_VERBS` word, and the line's first verb must be a bigger one (a
+ * scope verb, or any `OPENING_WORDS` verb that is not itself a support verb).
+ */
+export function supportInflationVerb(text: string, factWordings: readonly string[]): string | null {
+  const facts = factWordings.filter((wording) => wording.trim() !== "")
+  if (facts.length === 0 || !facts.every(opensWithSupportVerb)) return null
+  const verb = firstVerb(text)
+  return verb !== null && !SUPPORT_VERBS.has(verb) ? verb : null
 }
 
 /**
@@ -353,24 +383,19 @@ export function postingTermsIn(text: string, support: string, postingText: strin
 }
 
 /**
- * EPIC-0012 rule 2 (design Revision 1, R1): scope verbs a line uses that no cited fact uses as the
- * Candidate's own verb. The fact's section heading does not count: `support` holds each cited fact (its text
- * plus heading, as the service builds it) and only a word after and/then/also/later/I, at a clause start, or
- * as the fact's first word is a doer position, never before "by". Only a line that is the whole text of a
- * cited fact is that fact's own wording and adds no scope, so the fallback repair can print the Candidate's
- * approved wording. A shorter run of the fact's words is not exempt: a cut can drop a negation or a "by".
+ * EPIC-0012 Revision 2, R8 (replaces R1's doer-position test): the scope verbs a line uses. A scope
+ * verb passes unjudged only when the whole line is mechanical (see `isMechanicalLine` in
+ * document-claims.ts); the caller skips this test for such a line. The direct callers here keep the
+ * narrower whole-fact exemption: only the whole text of one cited fact is that fact's own wording.
+ * A shorter run is not exempt, because a cut can drop a negation or a "by", and the fact's section
+ * heading or employer never counts.
  */
 export function unsupportedScopeVerbs(text: string, support: readonly string[]): string[] {
   if (support.some((fact) => sameFactText(text, fact))) return []
-  const facts = support.map(scopeWords)
   return [
     ...new Set(
       tokenise(text)
         .filter((claim) => claim.isWord && SCOPE_VERB_FAMILIES.has(claim.value))
-        .filter((claim) => {
-          const family = SCOPE_VERB_FAMILIES.get(claim.value)
-          return family !== undefined && !facts.some((fact) => usedAsDoer(fact, family))
-        })
         .map((claim) => claim.value)
     ),
   ]

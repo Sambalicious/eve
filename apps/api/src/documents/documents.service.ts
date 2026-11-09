@@ -213,27 +213,29 @@ export class DocumentsService implements OnApplicationBootstrap {
 
   /**
    * The meaning check: lines that fail the word check only on lower-case wording go to one model call.
-   * Returns the texts it explicitly marked supported. Any failure returns none, so nothing extra passes.
+   * Returns the memo keys it explicitly marked supported, and whether the call itself failed. Any failure
+   * returns none, so nothing extra passes.
    */
   private async checkMeaning(
     applicationId: string,
     resume: ResumeContent,
     letter: CoverLetterContent,
     facts: ReadonlyMap<string, string>,
+    wording: ReadonlyMap<string, string>,
     letterTarget: LetterTarget,
     contact: ContactHeader,
     posting: PostingGuard
-  ): Promise<Set<string>> {
+  ): Promise<Readonly<{ supported: Set<string>; failed: boolean }>> {
     const resumeLines: ReadonlyArray<Readonly<{ line: DocumentLine; kind: LineKind }>> = [
       ...resume.summary.map((line) => ({ line, kind: "summary" as const })),
       ...resume.experience.flatMap((entry) => entry.bullets.map((line) => ({ line, kind: "experience_bullet" as const }))),
       ...resume.skills.map((line) => ({ line, kind: "skills" as const })),
     ]
     const items: MeaningCheckItem[] = [
-      ...resumeLines.filter(({ line, kind }) => needsMeaningCheck(line, facts, null, contact, kind, posting)),
-      ...letter.paragraphs.map((line) => ({ line, kind: "letter_paragraph" as const })).filter(({ line, kind }) => needsMeaningCheck(line, facts, letterTarget, contact, kind, posting)),
+      ...resumeLines.filter(({ line, kind }) => needsMeaningCheck(line, facts, null, contact, kind, posting, wording)),
+      ...letter.paragraphs.map((line) => ({ line, kind: "letter_paragraph" as const })).filter(({ line, kind }) => needsMeaningCheck(line, facts, letterTarget, contact, kind, posting, wording)),
     ].map(({ line }) => ({ line, facts: line.factIds.map((factId) => facts.get(factId) ?? ""), postingTerms: postingTerms(line, facts, posting) }))
-    if (items.length === 0) return new Set()
+    if (items.length === 0) return { supported: new Set(), failed: false }
     const result = await this.gateway.generateObject({
       purpose: MEANING_CHECK_PURPOSE,
       system: MEANING_CHECK_SYSTEM_PROMPT,
@@ -247,11 +249,11 @@ export class DocumentsService implements OnApplicationBootstrap {
     })
     if (!result.ok) {
       this.logger.log(JSON.stringify({ event: "documents.meaning_check_failed", applicationId, failure: result.failure }))
-      return new Set()
+      return { supported: new Set(), failed: true }
     }
     const supported = supportedTexts(items, result.object)
     this.logger.log(JSON.stringify({ event: "documents.meaning_checked", applicationId, checked: items.length, supported: supported.size }))
-    return supported
+    return { supported, failed: false }
   }
 
   /** Waits for generations started by this process. Used by tests. */
@@ -323,9 +325,10 @@ export class DocumentsService implements OnApplicationBootstrap {
     const wording = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, fact.text] as const)))
     const draftResume = withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact)
     const draftLetter = toCoverLetterContent(generated.coverLetter, target)
-    const meaningChecked = await this.checkMeaning(id, draftResume, draftLetter, facts, letterTarget, contact, postingTermsGuard)
+    const meaning = await this.checkMeaning(id, draftResume, draftLetter, facts, wording, letterTarget, contact, postingTermsGuard)
+    const meaningChecked = meaning.supported
     const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked, postingTermsGuard)
-    const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard)
+    const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)
     if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
     if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
     // EPIC-0012 rule 3 (Revision 1, R7): the letter holds at most three mentions of one keyword. From the
@@ -359,7 +362,7 @@ export class DocumentsService implements OnApplicationBootstrap {
       ["cover_letter", cappedLetter.letter],
     ]
     for (const [kind, content] of documents) {
-      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked, postingTermsGuard)
+      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked, postingTermsGuard, wording)
       if (!validation.ok) {
         await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
         return "blocked"
