@@ -331,11 +331,12 @@ export class DocumentsService implements OnApplicationBootstrap {
     const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)
     if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
     if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
-    // EPIC-0012 rule 3 (Revision 1, R7): the letter holds at most three mentions of one keyword. From the
-    // fourth on, the sentence holding it is dropped while its paragraph keeps a sentence. It never blocks.
+    // EPIC-0012 rule 3 (Revision 2, R14): the letter holds at most three mentions of one keyword. From the
+    // fourth on, the sentence holding it is dropped and a paragraph left empty is dropped while another
+    // remains. The letter's last body sentence is never dropped. It never blocks.
     const cappedLetter = capLetterKeywords(tailoredLetter.letter, keywords)
-    if (cappedLetter.dropped > 0) {
-      this.logger.log(JSON.stringify({ event: "documents.letter_keyword_cap", applicationId: id, mentions: cappedLetter.mentions, dropped: cappedLetter.dropped }))
+    if (cappedLetter.dropped > 0 || cappedLetter.overCap) {
+      this.logger.log(JSON.stringify({ event: "documents.letter_keyword_cap", applicationId: id, mentions: cappedLetter.mentions, dropped: cappedLetter.dropped, overCap: cappedLetter.overCap }))
     }
     // EPIC-0012 rule 3: a repeated keyword, or a line packed with keywords, falls back to its plain fact
     // wording. Stuffing never blocks; the score below is taken on the repaired text.

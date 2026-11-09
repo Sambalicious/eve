@@ -264,13 +264,12 @@ describe("QA-B6 and QA-R1 variants: density repair and the letter cap (Revision 
     expect(capped.letter.paragraphs[0]?.text).toBe("I built React screens. I tested ReactJS code. I shipped React.js apps. Done here.")
   })
 
-  // BLOCKER QA2-B8 (owner decision D4, as decided for this gate: the cap of 3 is enforced in code by
-  // dropping the extra sentence): a one-sentence paragraph always keeps its sentence, so a letter written
-  // as short paragraphs holds any number of mentions.
-  it.fails("BLOCKER QA2-B8a: six mentions in six one-sentence paragraphs are cut to three", () => {
+  // QA2-B8, fixed by Revision 2, R14 (owner decision D4: the cap of 3 is enforced in code by dropping the
+  // extra sentence): a paragraph left empty is dropped while another body paragraph remains.
+  it("BLOCKER QA2-B8a: six mentions in six one-sentence paragraphs are cut to three", () => {
     expect(mentions(capLetterKeywords(letter(sentences(6)), [kw("React")]).letter)).toBeLessThanOrEqual(3)
   })
-  it.fails("BLOCKER QA2-B8b: the 4th mention, alone in its paragraph, is not kept", () => {
+  it("BLOCKER QA2-B8b: the 4th mention, alone in its paragraph, is not kept", () => {
     const capped = capLetterKeywords(letter(["I built React screens. I tested React code.", "I shipped React apps. I like plain work.", "I wrote React docs."]), [kw("React")])
     expect(mentions(capped.letter)).toBeLessThanOrEqual(3)
   })

@@ -17,7 +17,7 @@ const letter = (paragraphs: readonly string[], greeting = "Dear Hiring Team,", c
   closing,
 })
 
-describe("letter keyword cap (EPIC-0012 rule 3, Revision 1 R7)", () => {
+describe("letter keyword cap (EPIC-0012 rule 3, Revision 2 R14)", () => {
   it("keeps the cap explicit", () => {
     expect(LETTER_KEYWORD_LIMIT).toBe(3)
   })
@@ -25,7 +25,7 @@ describe("letter keyword cap (EPIC-0012 rule 3, Revision 1 R7)", () => {
   it("leaves three mentions untouched", () => {
     const input = letter(["I built React dashboards.", "React features shipped.", "My React work."])
     const result = capLetterKeywords(input, [REACT])
-    expect(result).toMatchObject({ mentions: 3, dropped: 0 })
+    expect(result).toMatchObject({ mentions: 3, dropped: 0, overCap: false })
     expect(result.letter).toEqual(input)
   })
 
@@ -46,11 +46,17 @@ describe("letter keyword cap (EPIC-0012 rule 3, Revision 1 R7)", () => {
     ])
   })
 
-  it("keeps the only sentence of a paragraph, so no paragraph is left empty", () => {
+  // Revision 2, R14 replaces R7's "a paragraph always keeps a sentence": a paragraph left empty by the cap
+  // is dropped while another body paragraph remains.
+  it("drops a paragraph left empty, while another body paragraph remains", () => {
     const input = letter(["I built React dashboards.", "React features shipped.", "My React work.", "React again."])
     const result = capLetterKeywords(input, [REACT])
-    expect(result).toMatchObject({ mentions: 4, dropped: 0 })
-    expect(result.letter).toEqual(input)
+    expect(result).toMatchObject({ mentions: 4, dropped: 1, overCap: false })
+    expect(result.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([
+      "I built React dashboards.",
+      "React features shipped.",
+      "My React work.",
+    ])
   })
 
   it("neither counts nor changes a keyword in the greeting or the sign-off", () => {

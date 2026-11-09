@@ -1,7 +1,11 @@
 /**
- * Rule 3 (EPIC-0012), Revision 1 R7: the cover letter holds at most three mentions of one keyword (owner
- * decision D4). Stuffing never blocks: from the fourth mention on, the sentence that holds it is dropped
- * while its paragraph keeps at least one sentence, so the letter still reads and no claim check changes.
+ * Rule 3 (EPIC-0012), Revision 2 R14: the cover letter holds at most three mentions of one keyword (owner
+ * decision D4), enforced in code and never by blocking. Mentions are counted across the body paragraphs in
+ * reading order, and the sentence holding the fourth and later mention of a keyword is dropped.
+ *
+ * A paragraph left without a sentence is dropped too, while another body paragraph remains. The letter's
+ * last body sentence is never dropped: when the cap would empty the body, that sentence stays and the result
+ * reports `overCap` for the log line. Stuffing is trimmed, never a claim check.
  *
  * Only the body paragraphs are counted and trimmed. The greeting, opening, closing line and sign-off are
  * backend text, not model lines: a keyword there is neither counted nor changed.
@@ -11,7 +15,7 @@
  */
 import { type AtsKeyword, containsKeyword, normaliseForAts } from "../ats/ats-score.js"
 import { sentencesOf } from "./company-direction.js"
-import type { CoverLetterContent } from "./document-model.js"
+import type { CoverLetterContent, DocumentLine } from "./document-model.js"
 
 /** At most this many mentions of one keyword in a letter's body paragraphs (owner decision D4). */
 export const LETTER_KEYWORD_LIMIT = 3
@@ -22,6 +26,8 @@ export type LetterKeywordCap = Readonly<{
   mentions: number
   /** Body sentences dropped because their keyword was already at the limit. */
   dropped: number
+  /** True when the cap would have emptied the body, so one over-cap sentence stayed (R14). */
+  overCap: boolean
 }>
 
 /** Drops the body sentences holding the fourth and later mentions of a keyword. Never blocks. */
@@ -32,32 +38,36 @@ export function capLetterKeywords(letter: CoverLetterContent, keywords: readonly
   const counted = new Map<string, number>()
   let mentions = 0
   let dropped = 0
-  const paragraphs = letter.paragraphs.map((paragraph) => {
+  const capped = letter.paragraphs.map((paragraph): DocumentLine | null => {
     const sentences = sentencesOf(paragraph.text)
     const kept: string[] = []
-    let cut = 0
     for (const sentence of sentences) {
       const holding = keywordsIn(sentence, distinct)
       mentions += holding.length
       if (holding.some((keyword) => atLimit(counted, keyword))) {
-        cut += 1
+        dropped += 1
         continue
       }
       for (const keyword of holding) countMention(counted, keyword)
       kept.push(sentence)
     }
-    if (kept.length === 0) {
-      // A paragraph always keeps a sentence, so the only sentence of a paragraph stays even at the cap.
-      const only = sentences[0] ?? paragraph.text
-      for (const keyword of keywordsIn(only, distinct)) countMention(counted, keyword)
-      kept.push(only)
-      cut = Math.max(0, cut - 1)
-    }
-    if (cut === 0) return paragraph
-    dropped += cut
+    if (kept.length === 0) return null
+    if (kept.length === sentences.length) return paragraph
     return { ...paragraph, text: kept.join(" ") }
   })
-  return { letter: { ...letter, paragraphs }, mentions, dropped }
+  const paragraphs = capped.filter((paragraph): paragraph is DocumentLine => paragraph !== null)
+  if (paragraphs.length > 0) return { letter: { ...letter, paragraphs }, mentions, dropped, overCap: false }
+  // Never drop the letter's last body sentence: the body stays, over the cap, and the caller logs `overCap`.
+  const last = letter.paragraphs[letter.paragraphs.length - 1]
+  if (last === undefined) return { letter, mentions, dropped, overCap: false }
+  const lastSentences = sentencesOf(last.text)
+  const lastSentence = lastSentences[lastSentences.length - 1] ?? last.text
+  return {
+    letter: { ...letter, paragraphs: [{ ...last, text: lastSentence }] },
+    mentions,
+    dropped: Math.max(0, dropped - 1),
+    overCap: true,
+  }
 }
 
 function keywordsIn(sentence: string, keywords: readonly AtsKeyword[]): string[] {
