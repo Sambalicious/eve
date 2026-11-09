@@ -128,7 +128,10 @@ export const OPENING_WORDS: ReadonlySet<string> = new Set([
   // F-QA4-07 (2026-10-19): sentence openers in cover-letter prose. Possessives and
   // pronouns, and discourse adverbs. None is a title, employer, skill or
   // qualification; every later capitalised word in the sentence is still a claim.
+  // EPIC-0012 rule 4: a direction sentence opens with "Your" ("Your aim to ..."),
+  // so the second-person pronouns join this group. They carry no claim either.
   "my", "our", "their", "its", "we", "it", "they", "there", "here", "what", "which", "when", "where",
+  "you", "your",
   "earlier", "recently", "notably", "ultimately", "previously", "additionally", "together", "today", "most",
   "currently", "later", "now", "finally", "overall", "initially", "subsequently", "meanwhile", "however",
   "moreover", "furthermore", "similarly", "likewise", "besides", "still", "yet", "so", "but", "because",

@@ -287,7 +287,10 @@ export class DocumentsService implements OnApplicationBootstrap {
       posting?.posting_text ?? "",
       application.role_title,
       keywords.filter(({ keyword }) => !containsKeyword(normalisedProfile, keyword)).map(({ keyword }) => keyword),
-      keywords.length > 0
+      keywords.length > 0,
+      // EPIC-0012 rule 4: the posting's verified forward-looking quotes. A quote that names the target was
+      // dropped when the generation prompt was built (design 2b), so a letter never quotes the employer.
+      posting?.forward_statements ?? []
     )
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,

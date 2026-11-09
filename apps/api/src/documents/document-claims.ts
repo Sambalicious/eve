@@ -1,5 +1,6 @@
 import { containsKeyword, normaliseForAts } from "../ats/ats-score.js"
 import { factClaimsMissing, numbersIn, postingTermsIn, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
+import { type DirectionAllowance, directionAllowance, sentencesOf, withoutDirectionQuote } from "./company-direction.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent } from "./document-model.js"
 
@@ -44,19 +45,27 @@ const TITLE_NUMBER = /^(?:\d+|i{1,3}|iv|v|vi{0,3}|ix|x)$/
 /**
  * EPIC-0012 rule 2 (design 1a, 1c): what the posting lends the truth guard. `text` is normalised and empty
  * when the posting lends no terms; `gaps` are the posting's ATS keywords the profile does not state;
- * `roleNouns` are the posting title's last meaningful word plus `ROLE_NOUNS`.
+ * `roleNouns` are the posting title's last meaningful word plus `ROLE_NOUNS`; `direction` holds the
+ * posting's verified forward-looking quotes (rule 4, design 2b), already filtered of the target's names.
  */
 export type PostingGuard = Readonly<{
   text: string
   gaps: readonly string[]
   roleNouns: readonly string[]
+  direction: readonly string[]
 }>
 
 /**
  * Builds the posting side of the guard. `hasKeywords` is false for a pasted posting whose keywords are not
  * known yet: risk R2 says it lends no posting terms, since the gap list cannot run either.
  */
-export function postingGuard(postingText: string, roleTitle: string | null, gapKeywords: readonly string[] = [], hasKeywords = true): PostingGuard {
+export function postingGuard(
+  postingText: string,
+  roleTitle: string | null,
+  gapKeywords: readonly string[] = [],
+  hasKeywords = true,
+  direction: readonly string[] = []
+): PostingGuard {
   // "(m/f/d)" and "[remote]" are not title words.
   const title = (roleTitle ?? "").replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ")
   const words = normaliseForAts(title)
@@ -67,6 +76,7 @@ export function postingGuard(postingText: string, roleTitle: string | null, gapK
     text: hasKeywords ? normaliseForAts(postingText.slice(0, POSTING_TEXT_LIMIT)) : "",
     gaps: gapKeywords,
     roleNouns: [...new Set([...(titleNoun === undefined ? [] : [titleNoun]), ...ROLE_NOUNS])],
+    direction,
   }
 }
 
@@ -97,6 +107,9 @@ const POSTING_TERM_KINDS: ReadonlySet<LineKind> = new Set(["summary", "experienc
  * capitalised word, acronym, listed skill, title, qualification, ATS gap keyword, role noun or out of
  * place posting term fails in code and no meaning check can lend it.
  *
+ * EPIC-0012 rule 4: a cover letter may quote one verified direction of the employer (design 2d, 2e). The
+ * quoted span is removed before the claim and number checks; the rest of the line is checked as usual.
+ *
  * `facts` must hold the approved version's facts only; a draft fact ID is
  * therefore "unknown_fact".
  */
@@ -108,8 +121,10 @@ export function validateDocument(
   meaningChecked: ReadonlySet<string> = new Set(),
   posting: PostingGuard | null = null
 ): DocumentValidation {
+  // One direction allowance per pass over the letter (design 2d): a second quoted direction sentence fails.
+  const allowance = directionAllowance()
   for (const { line, kind } of kindedLines(content)) {
-    const failure = checkLine(line, facts, target, contact, meaningChecked, kind, posting)
+    const failure = checkLine(line, facts, target, contact, meaningChecked, kind, posting, allowance)
     if (failure) return failure
   }
   return { ok: true }
@@ -195,9 +210,11 @@ export function needsMeaningCheck(
   posting: PostingGuard | null = null
 ): boolean {
   if (line.factIds.length === 0) return false
-  const strict = checkLine(line, facts, target, contact, new Set(), kind, posting)
+  // Each check gets its own direction allowance: the meaning check judges this line alone, and the letter
+  // wide cap is enforced when the letter is trimmed and validated (design 2d).
+  const strict = checkLine(line, facts, target, contact, new Set(), kind, posting, directionAllowance())
   if (strict === null || strict.ok || strict.reason !== "unsupported_claim") return false
-  return checkLine(line, facts, target, contact, new Set([line.text]), kind, posting) === null
+  return checkLine(line, facts, target, contact, new Set([line.text]), kind, posting, directionAllowance()) === null
 }
 
 /**
@@ -217,13 +234,18 @@ export function dropUnsupportedSentences(
 ): Readonly<{ letter: CoverLetterContent; dropped: number }> {
   let dropped = 0
   const kept: DocumentLine[] = []
+  // One allowance for the whole letter (design 2d). A failed trial does not spend it, so trimming below
+  // still sees it free; only a line that keeps its quoted direction commits the spend.
+  const allowance = directionAllowance()
   letter.paragraphs.forEach((paragraph, index) => {
-    const failure = checkLine(paragraph, facts, target, contact, meaningChecked, "letter_paragraph", posting)
+    const trial: DirectionAllowance = { used: allowance.used }
+    const failure = checkLine(paragraph, facts, target, contact, meaningChecked, "letter_paragraph", posting, trial)
     if (failure === null || failure.ok || failure.reason !== "unsupported_claim") {
+      allowance.used = trial.used
       kept.push(paragraph)
       return
     }
-    const trimmed = supportedSentences(paragraph, facts, contact, target, "letter_paragraph", posting)
+    const trimmed = supportedSentences(paragraph, facts, contact, target, "letter_paragraph", posting, allowance)
     dropped += 1
     if (trimmed !== null) kept.push(trimmed)
     else if (kept.length === 0 && index === letter.paragraphs.length - 1) kept.push(paragraph)
@@ -238,15 +260,27 @@ function supportedSentences(
   contact: ContactHeader | null,
   target: LetterTarget | null = null,
   kind: LineKind = "experience_bullet",
-  posting: PostingGuard | null = null
+  posting: PostingGuard | null = null,
+  allowance: DirectionAllowance | null = null
 ): DocumentLine | null {
-  // Split after ".", "!" or "?" before a capital, but not after an abbreviation ("e.g.", "U.S.", "Dr.").
-  const sentences = line.text.split(/(?<![A-Za-z]\.[A-Za-z]\.)(?<!\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|Inc|Ltd|Co|No|[A-Z]))(?<=[.!?])\s+(?=[A-Z])/)
+  const sentences = sentencesOf(line.text)
   if (sentences.length < 2) return null
-  const passing = sentences.filter((sentence) => checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact, new Set(), kind, posting) === null)
+  // `working` lets only the first direction sentence pass on its own; `allowance` is committed only once
+  // the joined line passes, because the joined line carries that same sentence and must strip it again.
+  const working: DirectionAllowance = { used: allowance?.used ?? false }
+  const passing = sentences.filter((sentence) => {
+    const trial: DirectionAllowance = { used: working.used }
+    const checked = checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact, new Set(), kind, posting, allowance === null ? null : trial)
+    if (checked !== null) return false
+    working.used = trial.used
+    return true
+  })
   if (passing.length === 0 || passing.length === sentences.length) return null
   const joined: DocumentLine = { text: passing.join(" "), factIds: line.factIds }
-  return checkLine(joined, facts, target, contact, new Set(), kind, posting) === null ? joined : null
+  const committed: DirectionAllowance = { used: allowance?.used ?? false }
+  if (checkLine(joined, facts, target, contact, new Set(), kind, posting, allowance === null ? null : committed) !== null) return null
+  if (allowance !== null) allowance.used = committed.used
+  return joined
 }
 
 function checkLine(
@@ -256,29 +290,37 @@ function checkLine(
   contact: ContactHeader | null,
   meaningChecked: ReadonlySet<string> = new Set(),
   kind: LineKind = "experience_bullet",
-  posting: PostingGuard | null = null
+  posting: PostingGuard | null = null,
+  allowance: DirectionAllowance | null = null
 ): DocumentValidation | null {
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
   if (target !== null && namesTarget(line.text, target)) return { ok: false, reason: "names_target", claim: line.text, unsupported: [] }
+  // EPIC-0012 rule 4 (design 2e): names_target ran on the full line first. Then one exactly quoted
+  // direction span is removed before the claim and number checks, so the employer's goal is not read as a
+  // claim about the Candidate. An unquoted or altered quote stays in and fails as before.
+  const checked =
+    posting !== null && allowance !== null && kind === "letter_paragraph"
+      ? (withoutDirectionQuote(line.text, posting.direction, allowance) ?? line.text)
+      : line.text
   const support = supportText(line, facts)
   if (posting !== null) {
     // EPIC-0012 rule 2 (design 1c): hard fails, checked before the meaning check can lend anything.
-    const gap = gapKeywordIn(line.text, support, posting.gaps)
+    const gap = gapKeywordIn(checked, support, posting.gaps)
     if (gap !== undefined) return unsupportedClaim(line, [gap])
-    const noun = roleNounIn(line.text, support, posting.roleNouns)
+    const noun = roleNounIn(checked, support, posting.roleNouns)
     if (noun !== undefined) return unsupportedClaim(line, [noun])
-    const terms = postingTermsIn(line.text, support, posting.text)
+    const terms = postingTermsIn(checked, support, posting.text)
     if (terms.length > POSTING_TERM_LIMIT || (terms.length > 0 && !POSTING_TERM_KINDS.has(kind))) return unsupportedClaim(line, terms)
   }
-  const unsupported = factClaimsMissing(line.text, support, { documentWords: true, meaningChecked: meaningChecked.has(line.text) })
+  const unsupported = factClaimsMissing(checked, support, { documentWords: true, meaningChecked: meaningChecked.has(line.text) })
   if (unsupported.length === 0) {
     // EPIC-0012 rule 2 (design 1d): an added scope verb is unsupported lower-case wording, so the line goes
     // to the meaning check instead of passing as an opening verb. An explicit supported answer releases it.
-    const scope = meaningChecked.has(line.text) ? [] : unsupportedScopeVerbs(line.text, support)
+    const scope = meaningChecked.has(line.text) ? [] : unsupportedScopeVerbs(checked, support)
     const cited = line.factIds.map((id) => facts.get(id) ?? "")
-    if (scope.length === 0 && numbersFromOneFact(line.text, cited)) return null
-    return unsupportedClaim(line, scope.length > 0 ? scope : numbersIn(line.text))
+    if (scope.length === 0 && numbersFromOneFact(checked, cited)) return null
+    return unsupportedClaim(line, scope.length > 0 ? scope : numbersIn(checked))
   }
   if (line.factIds.length === 0) return { ok: false, reason: "no_fact", claim: line.text, unsupported }
   return unsupportedClaim(line, unsupported)

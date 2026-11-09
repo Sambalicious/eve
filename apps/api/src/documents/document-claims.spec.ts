@@ -596,3 +596,98 @@ describe("EPIC-0012 rule 2: posting terms, hard fails and the scope-verb fix", (
     expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", guard)).toBe(false)
   })
 })
+
+// EPIC-0012 rule 4 (design 2c to 2g): one sentence of the cover letter may quote the employer's own
+// verified direction, word for word, in a "you/your" sentence with no first person. The span leaves the
+// claim and number checks; every other word is checked against the cited facts as before. The resume and
+// a second direction sentence never get the allowance.
+describe("EPIC-0012 rule 4: one quoted direction sentence in the cover letter", () => {
+  const FACTS = new Map([["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"]])
+  const POSTING = "Our aim is to halve operational emissions by 2030. We will cut water use by 40% across the group."
+  const QUOTES = ["Our aim is to halve operational emissions by 2030", "We will cut water use by 40% across the group"]
+  const GUARD = postingGuard(POSTING, "Sustainability Consultant", [], true, QUOTES)
+  const TARGET = { employer: "Acme Payments", roleTitle: "Sustainability Consultant" }
+  const FACT_LINE = "I built wind farm financial models for offshore projects, forecasting revenue and cost."
+  const letter = (paragraphs: readonly string[]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team,",
+    opening: null,
+    paragraphs: paragraphs.map((text) => ({ text, factIds: ["WIND"] })),
+    closingLine: null,
+    closing: "Kind regards,",
+  })
+
+  it("a copied span passes in a you/your sentence, with the next sentence tied to a fact", () => {
+    const text = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), GUARD)).toEqual({ ok: true })
+  })
+
+  it("the design's example sentence needs the meaning check, and passes when the judge supports it", () => {
+    const text = `Your aim to “halve operational emissions by 2030” sets a clear test for any model. ${FACT_LINE}`
+    expect(needsMeaningCheck({ text, factIds: ["WIND"] }, FACTS, TARGET, null, "letter_paragraph", GUARD)).toBe(true)
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), GUARD)).toMatchObject({ ok: false })
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD)).toEqual({ ok: true })
+  })
+
+  it("no stored quote means no allowance: the same line fails on its year", () => {
+    const text = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
+    const bare = postingGuard(POSTING, "Sustainability Consultant", [], true, [])
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), bare)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it.each([
+    // An invented year or programme is in no stored quote and in no fact.
+    ["an invented year", `Your plan to “35 by 35” is clear. ${FACT_LINE}`],
+    ["an unquoted year", `Your plan for 2030 is clear. ${FACT_LINE}`],
+    ["an altered quote", `Your plan to “halve operational emissions by 2035” is clear. ${FACT_LINE}`],
+  ])("%s stays in the line and fails", (_name, text) => {
+    const result = validateDocument(letter([text]), FACTS, TARGET, null, new Set(), GUARD)
+    expect(result).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("an unquoted year the facts do not state is reported as a number", () => {
+    const result = validateDocument(letter([`Your plan for 2030 is clear. ${FACT_LINE}`]), FACTS, TARGET, null, new Set(), GUARD)
+    expect(result).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported: ["2030"] })
+  })
+
+  it("a direction sentence that claims first person delivery is not stripped", () => {
+    const text = `Your aim to “halve operational emissions by 2030” is one I helped deliver. ${FACT_LINE}`
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("a second direction sentence is not stripped and drops, leaving the first in place", () => {
+    const first = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
+    const second = "Your next target to “cut water use by 40%” is clear."
+    const result = dropUnsupportedSentences(letter([first, second]), FACTS, TARGET, null, new Set(), GUARD)
+    expect(result.dropped).toBe(1)
+    expect(result.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([first])
+    expect(validateDocument(letter([first, second]), FACTS, TARGET, null, new Set(), GUARD)).toMatchObject({ ok: false })
+    expect(validateDocument(result.letter, FACTS, TARGET, null, new Set(), GUARD)).toEqual({ ok: true })
+  })
+
+  it("two direction sentences in one paragraph leave one: the second drops", () => {
+    const first = "Your plan to “halve operational emissions by 2030” is clear."
+    const second = "Your next target to “cut water use by 40%” is clear."
+    const result = dropUnsupportedSentences(letter([`${first} ${second} ${FACT_LINE}`]), FACTS, TARGET, null, new Set(), GUARD)
+    expect(result.dropped).toBe(1)
+    expect(result.letter.paragraphs[0]?.text.replace(/\s+/g, " ")).toBe(`${first} ${FACT_LINE}`)
+  })
+
+  it("a quoted direction never passes in the resume", () => {
+    const content: ResumeContent = {
+      kind: "resume",
+      summary: [{ text: "Your plan to “halve operational emissions by 2030” is clear.", factIds: ["WIND"] }],
+      experience: [],
+      skills: [],
+      education: [],
+    }
+    expect(validateDocument(content, FACTS, null, null, new Set(), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("a quote that names the employer blocks the letter before any span is removed", () => {
+    const naming = ["Acme Payments aims to reach net zero by 2030"]
+    const guard = postingGuard(POSTING, "Sustainability Consultant", [], true, naming)
+    const text = `Your aim to “Acme Payments aims to reach net zero by 2030” is clear. ${FACT_LINE}`
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), guard)).toMatchObject({ ok: false, reason: "names_target" })
+  })
+})
