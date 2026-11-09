@@ -30,7 +30,7 @@ import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/rete
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
-import { type LetterTarget, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
+import { type LetterTarget, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, validateDocument } from "./document-claims.js"
 import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_SYSTEM_PROMPT, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, supportedTexts } from "./meaning-check.js"
 import {
   GENERATION_EFFORT,
@@ -275,6 +275,15 @@ export class DocumentsService implements OnApplicationBootstrap {
       const stating = aliased.sections.flatMap((section) => section.facts.filter((fact) => containsKeyword(normaliseForAts(fact.text), keyword)).map((fact) => fact.id))
       return stating.length > 0 ? [{ keyword, factIds: stating.slice(0, 3) }] : []
     })
+    // EPIC-0012 rule 2: the posting lends lower-case domain wording, never evidence. Gaps are keywords the
+    // posting asks for and the profile does not state; a pasted posting has none until evaluated (risk R2).
+    const normalisedProfile = normaliseForAts(profileText)
+    const postingTermsGuard = postingGuard(
+      posting?.posting_text ?? "",
+      application.role_title,
+      keywords.filter(({ keyword }) => !containsKeyword(normalisedProfile, keyword)).map(({ keyword }) => keyword),
+      keywords.length > 0
+    )
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
       system: GENERATION_SYSTEM_PROMPT,
@@ -306,8 +315,8 @@ export class DocumentsService implements OnApplicationBootstrap {
     const draftResume = withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact)
     const draftLetter = toCoverLetterContent(generated.coverLetter, target)
     const meaningChecked = await this.checkMeaning(id, draftResume, draftLetter, facts, letterTarget, contact)
-    const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked)
-    const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked)
+    const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked, postingTermsGuard)
+    const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard)
     if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
     if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
     // EPIC-0012 rule 3: a repeated keyword, or a line packed with keywords, falls back to its plain fact
@@ -335,7 +344,7 @@ export class DocumentsService implements OnApplicationBootstrap {
       ["cover_letter", tailoredLetter.letter],
     ]
     for (const [kind, content] of documents) {
-      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked)
+      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked, postingTermsGuard)
       if (!validation.ok) {
         await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
         return "blocked"

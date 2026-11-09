@@ -1,6 +1,7 @@
-import { factClaimsMissing, numbersIn } from "../career-profile/claim-check.js"
+import { containsKeyword, normaliseForAts } from "../ats/ats-score.js"
+import { factClaimsMissing, numbersIn, postingTermsIn, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
 import { containsContactDetail } from "./contact-detail.js"
-import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent, linesOf } from "./document-model.js"
+import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent } from "./document-model.js"
 
 export type ClaimFailureReason = "unsupported_claim" | "unknown_fact" | "no_fact" | "contact_detail" | "names_target"
 
@@ -17,6 +18,60 @@ export type DocumentValidation =
 
 /** What a cover letter may name without a fact: the employer and role it is addressed to. */
 export type LetterTarget = Readonly<{ employer: string; roleTitle: string }>
+
+/**
+ * EPIC-0012 rule 2 (design 1c): role nouns a line may not add. The posting's own title adds its last
+ * meaningful word at the call site. These are hard fails, so the meaning check never lends them.
+ */
+export const ROLE_NOUNS: ReadonlySet<string> = new Set([
+  "consultant", "analyst", "engineer", "developer", "designer", "specialist", "officer", "advisor", "adviser",
+  "associate", "coordinator", "scientist", "researcher", "administrator", "accountant", "auditor", "strategist",
+  "executive", "partner", "technician", "assistant",
+])
+
+/** At most this many posting terms per line (design 1b). A line with more falls back instead of borrowing. */
+export const POSTING_TERM_LIMIT = 2
+
+/** The posting window the generation prompt uses; posting terms are drawn from the same first 12,000 characters. */
+const POSTING_TEXT_LIMIT = 12_000
+
+/** Title words that carry no role meaning ("Head of Finance" ends on "finance"). */
+const POSTING_STOPWORDS: ReadonlySet<string> = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "to", "with", "on", "or"])
+
+/**
+ * EPIC-0012 rule 2 (design 1a, 1c): what the posting lends the truth guard. `text` is normalised and empty
+ * when the posting lends no terms; `gaps` are the posting's ATS keywords the profile does not state;
+ * `roleNouns` are the posting title's last meaningful word plus `ROLE_NOUNS`.
+ */
+export type PostingGuard = Readonly<{
+  text: string
+  gaps: readonly string[]
+  roleNouns: readonly string[]
+}>
+
+/**
+ * Builds the posting side of the guard. `hasKeywords` is false for a pasted posting whose keywords are not
+ * known yet: risk R2 says it lends no posting terms, since the gap list cannot run either.
+ */
+export function postingGuard(postingText: string, roleTitle: string | null, gapKeywords: readonly string[] = [], hasKeywords = true): PostingGuard {
+  // "(m/f/d)" and "[remote]" are not title words.
+  const title = (roleTitle ?? "").replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ")
+  const words = normaliseForAts(title)
+    .split(" ")
+    .filter((word) => word.length > 1 && !POSTING_STOPWORDS.has(word))
+  const titleNoun = words.at(-1)
+  return {
+    text: hasKeywords ? normaliseForAts(postingText.slice(0, POSTING_TEXT_LIMIT)) : "",
+    gaps: gapKeywords,
+    roleNouns: [...new Set([...(titleNoun === undefined ? [] : [titleNoun]), ...ROLE_NOUNS])],
+  }
+}
+
+/** Where a line sits: the bridge allowance differs by section (design 1b, 1c). */
+export type LineKind = "summary" | "experience_heading" | "experience_bullet" | "skills" | "education" | "letter_paragraph"
+
+/** Only prose lines may lend a posting term; a skills, education or heading line may not. */
+const POSTING_TERM_KINDS: ReadonlySet<LineKind> = new Set(["summary", "experience_bullet", "letter_paragraph"])
 
 /**
  * AC 5.3, in code: every line must cite approved Career Profile facts, and
@@ -42,10 +97,11 @@ export function validateDocument(
   facts: ReadonlyMap<string, string>,
   target: LetterTarget | null = null,
   contact: ContactHeader | null = null,
-  meaningChecked: ReadonlySet<string> = new Set()
+  meaningChecked: ReadonlySet<string> = new Set(),
+  posting: PostingGuard | null = null
 ): DocumentValidation {
-  for (const line of linesOf(content)) {
-    const failure = checkLine(line, facts, target, contact, meaningChecked)
+  for (const { line, kind } of kindedLines(content)) {
+    const failure = checkLine(line, facts, target, contact, meaningChecked, kind, posting)
     if (failure) return failure
   }
   return { ok: true }
@@ -66,15 +122,16 @@ export function fallBackToFactWording(
   facts: ReadonlyMap<string, string>,
   wording: ReadonlyMap<string, string>,
   contact: ContactHeader | null,
-  meaningChecked: ReadonlySet<string> = new Set()
+  meaningChecked: ReadonlySet<string> = new Set(),
+  posting: PostingGuard | null = null
 ): Readonly<{ resume: ResumeContent; replaced: number }> {
   let replaced = 0
   // Bullets fall back to their fact's wording; a summary or skills line that fails is dropped, as a
   // role's fact would read wrongly there.
-  const repair = (lines: readonly DocumentLine[], mode: "fallback" | "drop" = "fallback"): DocumentLine[] => {
+  const repair = (lines: readonly DocumentLine[], mode: "fallback" | "drop", kind: LineKind): DocumentLine[] => {
     const out: DocumentLine[] = []
     for (const line of lines) {
-      const failure = checkLine(line, facts, null, contact, meaningChecked)
+      const failure = checkLine(line, facts, null, contact, meaningChecked, kind, posting)
       const first = line.factIds[0]
       const original = first === undefined ? undefined : wording.get(first)
       if (failure === null || failure.ok || failure.reason !== "unsupported_claim" || first === undefined || original === undefined) {
@@ -82,7 +139,7 @@ export function fallBackToFactWording(
         continue
       }
       // First keep the line's own sentences that pass; only when none does, use the fact's wording.
-      const trimmed = supportedSentences(line, facts, contact)
+      const trimmed = supportedSentences(line, facts, contact, null, kind, posting)
       if (trimmed !== null) {
         replaced += 1
         out.push(trimmed)
@@ -93,7 +150,7 @@ export function fallBackToFactWording(
         continue
       }
       const fallback: DocumentLine = { text: original, factIds: [first] }
-      if (checkLine(fallback, facts, null, contact) !== null) {
+      if (checkLine(fallback, facts, null, contact, new Set(), kind, posting) !== null) {
         out.push(line)
         continue
       }
@@ -106,9 +163,9 @@ export function fallBackToFactWording(
   return {
     resume: {
       ...resume,
-      summary: repair(resume.summary, "drop"),
-      experience: resume.experience.map((entry) => ({ ...entry, bullets: repair(entry.bullets) })),
-      skills: repair(resume.skills, "drop"),
+      summary: repair(resume.summary, "drop", "summary"),
+      experience: resume.experience.map((entry) => ({ ...entry, bullets: repair(entry.bullets, "fallback", "experience_bullet") })),
+      skills: repair(resume.skills, "drop", "skills"),
       education: resume.education,
     },
     replaced,
@@ -121,11 +178,18 @@ export function fallBackToFactWording(
  * and they cite only known facts, hold no contact detail and don't name the target. Everything else is
  * decided by code alone.
  */
-export function needsMeaningCheck(line: DocumentLine, facts: ReadonlyMap<string, string>, target: LetterTarget | null, contact: ContactHeader | null): boolean {
+export function needsMeaningCheck(
+  line: DocumentLine,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget | null,
+  contact: ContactHeader | null,
+  kind: LineKind = "experience_bullet",
+  posting: PostingGuard | null = null
+): boolean {
   if (line.factIds.length === 0) return false
-  const strict = checkLine(line, facts, target, contact)
+  const strict = checkLine(line, facts, target, contact, new Set(), kind, posting)
   if (strict === null || strict.ok || strict.reason !== "unsupported_claim") return false
-  return checkLine(line, facts, target, contact, new Set([line.text])) === null
+  return checkLine(line, facts, target, contact, new Set([line.text]), kind, posting) === null
 }
 
 /**
@@ -140,17 +204,18 @@ export function dropUnsupportedSentences(
   facts: ReadonlyMap<string, string>,
   target: LetterTarget,
   contact: ContactHeader | null,
-  meaningChecked: ReadonlySet<string> = new Set()
+  meaningChecked: ReadonlySet<string> = new Set(),
+  posting: PostingGuard | null = null
 ): Readonly<{ letter: CoverLetterContent; dropped: number }> {
   let dropped = 0
   const kept: DocumentLine[] = []
   letter.paragraphs.forEach((paragraph, index) => {
-    const failure = checkLine(paragraph, facts, target, contact, meaningChecked)
+    const failure = checkLine(paragraph, facts, target, contact, meaningChecked, "letter_paragraph", posting)
     if (failure === null || failure.ok || failure.reason !== "unsupported_claim") {
       kept.push(paragraph)
       return
     }
-    const trimmed = supportedSentences(paragraph, facts, contact, target)
+    const trimmed = supportedSentences(paragraph, facts, contact, target, "letter_paragraph", posting)
     dropped += 1
     if (trimmed !== null) kept.push(trimmed)
     else if (kept.length === 0 && index === letter.paragraphs.length - 1) kept.push(paragraph)
@@ -159,14 +224,21 @@ export function dropUnsupportedSentences(
 }
 
 /** The line's sentences that pass the claim check alone, joined, or null when none does or nothing was cut. */
-function supportedSentences(line: DocumentLine, facts: ReadonlyMap<string, string>, contact: ContactHeader | null, target: LetterTarget | null = null): DocumentLine | null {
+function supportedSentences(
+  line: DocumentLine,
+  facts: ReadonlyMap<string, string>,
+  contact: ContactHeader | null,
+  target: LetterTarget | null = null,
+  kind: LineKind = "experience_bullet",
+  posting: PostingGuard | null = null
+): DocumentLine | null {
   // Split after ".", "!" or "?" before a capital, but not after an abbreviation ("e.g.", "U.S.", "Dr.").
   const sentences = line.text.split(/(?<![A-Za-z]\.[A-Za-z]\.)(?<!\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|Inc|Ltd|Co|No|[A-Z]))(?<=[.!?])\s+(?=[A-Z])/)
   if (sentences.length < 2) return null
-  const passing = sentences.filter((sentence) => checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact) === null)
+  const passing = sentences.filter((sentence) => checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact, new Set(), kind, posting) === null)
   if (passing.length === 0 || passing.length === sentences.length) return null
   const joined: DocumentLine = { text: passing.join(" "), factIds: line.factIds }
-  return checkLine(joined, facts, target, contact) === null ? joined : null
+  return checkLine(joined, facts, target, contact, new Set(), kind, posting) === null ? joined : null
 }
 
 function checkLine(
@@ -174,20 +246,86 @@ function checkLine(
   facts: ReadonlyMap<string, string>,
   target: LetterTarget | null,
   contact: ContactHeader | null,
-  meaningChecked: ReadonlySet<string> = new Set()
+  meaningChecked: ReadonlySet<string> = new Set(),
+  kind: LineKind = "experience_bullet",
+  posting: PostingGuard | null = null
 ): DocumentValidation | null {
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
   if (target !== null && namesTarget(line.text, target)) return { ok: false, reason: "names_target", claim: line.text, unsupported: [] }
-  const support = line.factIds.map((id) => facts.get(id) ?? "").join(". ")
+  const support = supportText(line, facts)
+  if (posting !== null) {
+    // EPIC-0012 rule 2 (design 1c): hard fails, checked before the meaning check can lend anything.
+    const gap = gapKeywordIn(line.text, support, posting.gaps)
+    if (gap !== undefined) return unsupportedClaim(line, [gap])
+    const noun = roleNounIn(line.text, support, posting.roleNouns)
+    if (noun !== undefined) return unsupportedClaim(line, [noun])
+    const terms = postingTermsIn(line.text, support, posting.text)
+    if (terms.length > POSTING_TERM_LIMIT || (terms.length > 0 && !POSTING_TERM_KINDS.has(kind))) return unsupportedClaim(line, terms)
+  }
   const unsupported = factClaimsMissing(line.text, support, { documentWords: true, meaningChecked: meaningChecked.has(line.text) })
   if (unsupported.length === 0) {
+    // EPIC-0012 rule 2 (design 1d): an added scope verb is unsupported lower-case wording, so the line goes
+    // to the meaning check instead of passing as an opening verb. An explicit supported answer releases it.
+    const scope = meaningChecked.has(line.text) ? [] : unsupportedScopeVerbs(line.text, support)
     const cited = line.factIds.map((id) => facts.get(id) ?? "")
-    if (numbersFromOneFact(line.text, cited)) return null
-    return { ok: false, reason: "unsupported_claim", claim: line.text, unsupported: numbersIn(line.text) }
+    if (scope.length === 0 && numbersFromOneFact(line.text, cited)) return null
+    return unsupportedClaim(line, scope.length > 0 ? scope : numbersIn(line.text))
   }
   if (line.factIds.length === 0) return { ok: false, reason: "no_fact", claim: line.text, unsupported }
+  return unsupportedClaim(line, unsupported)
+}
+
+/** The posting terms a line would borrow, for the meaning-check prompt (EPIC-0012 rule 2, design 1a). */
+export function postingTerms(line: DocumentLine, facts: ReadonlyMap<string, string>, posting: PostingGuard | null): string[] {
+  return posting === null ? [] : postingTermsIn(line.text, supportText(line, facts), posting.text)
+}
+
+function supportText(line: DocumentLine, facts: ReadonlyMap<string, string>): string {
+  return line.factIds.map((id) => facts.get(id) ?? "").join(". ")
+}
+
+function unsupportedClaim(line: DocumentLine, unsupported: string[]): DocumentValidation {
   return { ok: false, reason: "unsupported_claim", claim: line.text, unsupported }
+}
+
+/** An ATS keyword the posting asks for, the profile does not state, and the line's cited facts don't state. */
+function gapKeywordIn(text: string, support: string, gaps: readonly string[]): string | undefined {
+  if (gaps.length === 0) return undefined
+  const line = normaliseForAts(text)
+  const cited = normaliseForAts(support)
+  return gaps.find((keyword) => containsKeyword(line, keyword) && !containsKeyword(cited, keyword))
+}
+
+/** A role noun in the line that its cited facts do not state, matched whole and across a plural. */
+function roleNounIn(text: string, support: string, nouns: readonly string[]): string | undefined {
+  if (nouns.length === 0) return undefined
+  const cited = new Set(normaliseForAts(support).split(" ").map(singular))
+  const wanted = new Set(nouns.map(singular))
+  return normaliseForAts(text)
+    .split(" ")
+    .find((word) => wanted.has(singular(word)) && !cited.has(singular(word)))
+}
+
+/** "consultants" and "consultant" are one noun; "partnered" is a verb, not the noun "partner". */
+function singular(word: string): string {
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1)
+  return word
+}
+
+/** Every claim-bearing line of a document with the section it sits in, for the bridge allowance and its hard fails. */
+function kindedLines(content: DocumentContent): Array<Readonly<{ line: DocumentLine; kind: LineKind }>> {
+  if (content.kind === "cover_letter") return content.paragraphs.map((line) => ({ line, kind: "letter_paragraph" }))
+  return [
+    ...content.summary.map((line) => ({ line, kind: "summary" as const })),
+    ...content.experience.flatMap((entry) => [
+      { line: entry.heading, kind: "experience_heading" as const },
+      ...entry.bullets.map((line) => ({ line, kind: "experience_bullet" as const })),
+    ]),
+    ...content.skills.map((line) => ({ line, kind: "skills" as const })),
+    ...content.education.map((line) => ({ line, kind: "education" as const })),
+  ]
 }
 
 /**

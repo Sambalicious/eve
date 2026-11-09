@@ -195,6 +195,17 @@ export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
   "android", "ios", "flutter", "solidity", "blockchain", "ml", "ai", "tensorflow", "pytorch", "sql", "nosql",
 ])
 
+/**
+ * EPIC-0012 rule 2 (design 1d): verbs that claim scope, seniority or ownership. A tailored line that uses
+ * one its cited facts don't use must go to the meaning check, which already refuses added scope. Without
+ * this list a capitalised "Led" passes as an opening verb when the fact says "Supported".
+ */
+export const SCOPE_VERBS: ReadonlySet<string> = new Set([
+  "led", "lead", "leads", "leading", "managed", "manages", "owned", "owns", "directed", "oversaw", "supervised",
+  "headed", "spearheaded", "founded", "co-founded", "pioneered", "championed", "drove", "drives", "established",
+  "hired", "ran", "runs", "architected", "orchestrated", "steered",
+])
+
 /** Fragments a contraction leaves after tokenising ("it's", "I've", "don't"). */
 const CONTRACTION_FRAGMENTS = new Set(["s", "t", "d", "m", "ll", "ve", "re"])
 
@@ -210,7 +221,7 @@ const CONTRACTION_FRAGMENTS = new Set(["s", "t", "d", "m", "ll", "ve", "re"])
 export function factClaimsMissing(fact: string, quote: string, options: { documentWords?: boolean; meaningChecked?: boolean } = {}): string[] {
   const support = supportOf(quote)
   // Roots of the quote's words, with hyphenated words also read joined ("re-use" supports "reusable").
-  const supportStems = new Set([...support, ...supportOf(quote.replace(/(\p{L})-(\p{L})/gu, "$1$2"))].flatMap((word) => [stem(word), root(word)]))
+  const supportStems = stemsOf(quote)
   const claims = tokenise(fact).filter((claim) => {
     if (!claim.isWord) return claim.value !== "1" || !claim.fromWord
     if (claim.value === "i") return false
@@ -233,6 +244,58 @@ function isUnsupportedNoun(word: string, support: ReadonlySet<string>, supportSt
   if (EVERYDAY_WORDS.has(word) || EVERYDAY_WORDS.has(stem(word)) || EVERYDAY_STEMS.has(stem(word))) return false
   return !supportStems.has(stem(word)) && !supportStems.has(root(word))
 }
+
+/** Stems and roots of a text's words, with hyphenated words also read joined ("re-use" supports "reusable"). */
+function stemsOf(text: string): ReadonlySet<string> {
+  return new Set([...supportOf(text), ...supportOf(text.replace(/(\p{L})-(\p{L})/gu, "$1$2"))].flatMap((word) => [stem(word), root(word)]))
+}
+
+/**
+ * EPIC-0012 rule 2 (design 1a): the lower-case words of a tailored line that its cited facts do not
+ * support, in order of first appearance and without duplicates. These are the only words a bridge may
+ * lend; numbers, capitalised names, listed skills, titles and qualifications are claims, never bridge words.
+ */
+export function unsupportedDocumentWords(text: string, support: string): string[] {
+  const supportWords = supportOf(support)
+  const supportStems = stemsOf(support)
+  return [
+    ...new Set(
+      tokenise(text)
+        .filter((claim) => claim.isWord && !claim.capitalised && claim.value !== "i")
+        .filter((claim) => !DOCUMENT_CLAIM_WORDS.has(claim.value))
+        .filter((claim) => isUnsupportedNoun(claim.value, supportWords, supportStems))
+        .map((claim) => claim.value)
+    ),
+  ]
+}
+
+/**
+ * EPIC-0012 rule 2 (design 1a): the posting terms of a line: its unsupported lower-case words whose stem
+ * the posting text states. The posting lends wording only. An empty posting text means no terms (risk R2:
+ * a pasted posting has no keywords until it is evaluated).
+ */
+export function postingTermsIn(text: string, support: string, postingText: string): string[] {
+  if (postingText === "") return []
+  const postingStems = stemsOf(postingText)
+  return unsupportedDocumentWords(text, support).filter((word) => postingStems.has(stem(word)) || postingStems.has(root(word)))
+}
+
+/**
+ * EPIC-0012 rule 2 (design 1d): scope verbs in a line whose stem no cited fact uses. The line then needs a
+ * meaning check instead of passing as a capitalised opening verb.
+ */
+export function unsupportedScopeVerbs(text: string, support: string): string[] {
+  const supportStems = stemsOf(support)
+  return [
+    ...new Set(
+      tokenise(text)
+        .filter((claim) => claim.isWord && SCOPE_VERBS.has(claim.value))
+        .filter((claim) => !supportStems.has(stem(claim.value)) && !supportStems.has(root(claim.value)))
+        .map((claim) => claim.value)
+    ),
+  ]
+}
+
 
 /**
  * Plain past-tense verbs a rewording uses for what a fact already says ("fixed" for "resolved", "sped up"

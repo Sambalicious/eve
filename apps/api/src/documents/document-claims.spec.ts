@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import type { CoverLetterContent, ResumeContent } from "./document-model.js"
-import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
+import type { CoverLetterContent, DocumentLine, ResumeContent } from "./document-model.js"
+import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, postingTerms, validateDocument } from "./document-claims.js"
 
 /** Gherkin r5 tailored-documents.feature background. */
 const FACTS = new Map([
@@ -478,5 +478,114 @@ describe("smarter word matching and the meaning check", () => {
   it("a meaning-checked line still needs its numbers from one fact", () => {
     const checked = new Set(["Mentored 6 junior developers weekly for 3 days."])
     expect(validateDocument(resume("Mentored 6 junior developers weekly for 3 days.", ["F3"]), FACTS, null, null, checked).ok).toBe(false)
+  })
+})
+
+// EPIC-0012 rule 2 (design 1a to 1f): the posting lends lower-case wording only, and only when the
+// meaning check says the same work is described. Every other borrowed word fails in code first. The
+// service passes an empty `meaningChecked` set both when the judge answers false and when the call fails.
+describe("EPIC-0012 rule 2: posting terms, hard fails and the scope-verb fix", () => {
+  const FACTS = new Map([
+    ["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"],
+    ["PAY", "Supported the payments migration"],
+  ])
+  const POSTING =
+    "Renewable energy developer. Build wind farm models and report on renewable energy projects. Carbon accounting and sustainability reporting matter. We seek a sustainability consultant."
+  const GUARD = postingGuard(POSTING, "Sustainability Consultant", ["carbon accounting"])
+  const BRIDGE = "Built wind farm financial models for renewable energy projects, forecasting revenue and cost."
+
+  const summary = (text: string, factId = "WIND"): ResumeContent => ({ kind: "resume", summary: [{ text, factIds: [factId] }], experience: [], skills: [], education: [] })
+  const bullet = (text: string, factId = "WIND"): ResumeContent => ({
+    kind: "resume",
+    summary: [],
+    experience: [{ heading: { text: "Built wind farm financial models", factIds: [factId] }, bullets: [{ text, factIds: [factId] }] }],
+    skills: [],
+    education: [],
+  })
+  const line = (text: string, factId = "WIND"): DocumentLine => ({ text, factIds: [factId] })
+  const checked = (text: string) => new Set([text])
+
+  it("derives at most two posting terms from the line and the posting", () => {
+    expect(postingTerms(line(BRIDGE), FACTS, GUARD)).toEqual(["renewable", "energy"])
+    expect(postingTerms(line(BRIDGE), FACTS, postingGuard(POSTING, "Sustainability Consultant", [], false))).toEqual([])
+  })
+
+  it("a supported bridge passes only after supported: true, and falls back when refused or the call fails", () => {
+    expect(validateDocument(summary(BRIDGE), FACTS, null, null, new Set(), GUARD)).toMatchObject({
+      ok: false,
+      reason: "unsupported_claim",
+      unsupported: ["renewable", "energy"],
+    })
+    expect(needsMeaningCheck(line(BRIDGE), FACTS, null, null, "summary", GUARD)).toBe(true)
+    // supported: true, so the meaning check reported the line supported.
+    expect(validateDocument(summary(BRIDGE), FACTS, null, null, checked(BRIDGE), GUARD)).toEqual({ ok: true })
+    expect(fallBackToFactWording(bullet(BRIDGE), FACTS, FACTS, null, checked(BRIDGE), GUARD)).toMatchObject({ replaced: 0 })
+    // false and a failed call both arrive as an empty set, and the bullet takes its fact's wording.
+    const refused = fallBackToFactWording(bullet(BRIDGE), FACTS, FACTS, null, new Set(), GUARD)
+    expect(refused.replaced).toBe(1)
+    expect(refused.resume.experience[0]?.bullets[0]).toEqual({ text: FACTS.get("WIND"), factIds: ["WIND"] })
+  })
+
+  it.each([
+    ["a number", "Built wind farm financial models for 40 renewable energy projects.", "40"],
+    ["a capitalised title", "Built wind farm financial models for Renewable Energy programmes.", "renewable"],
+    ["an employer", "Built wind farm financial models for Orsted renewable energy projects.", "orsted"],
+    ["a tool", "Built wind farm financial models in Rust for renewable energy projects.", "rust"],
+    ["a qualification", "Certified in wind farm financial models for renewable energy projects.", "certified"],
+  ])("fails in code before any meaning check: %s", (_name, text, unsupported) => {
+    const result = validateDocument(summary(text), FACTS, null, null, checked(text), GUARD)
+    expect(result).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    if (!result.ok) expect(result.unsupported).toContain(unsupported)
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", GUARD)).toBe(false)
+  })
+
+  it("a scope verb the facts do not use sends the line to the meaning check, so Led for Supported falls back", () => {
+    const text = "Led the payments migration"
+    expect(validateDocument(summary(text, "PAY"), FACTS, null, null, new Set(), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported: ["led"] })
+    expect(needsMeaningCheck(line(text, "PAY"), FACTS, null, null, "summary", GUARD)).toBe(true)
+    expect(validateDocument(summary(text, "PAY"), FACTS, null, null, checked(text), GUARD)).toEqual({ ok: true })
+    expect(fallBackToFactWording(bullet(text, "PAY"), FACTS, FACTS, null, new Set(), GUARD).resume.experience[0]?.bullets[0]?.text).toBe(FACTS.get("PAY"))
+  })
+
+  it("an ATS gap keyword is a hard fail, even when the meaning check would accept the line", () => {
+    const text = "Built wind farm models with carbon accounting, forecasting revenue and cost."
+    expect(validateDocument(summary(text), FACTS, null, null, checked(text), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported: ["carbon accounting"] })
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", GUARD)).toBe(false)
+  })
+
+  it("a role noun the facts do not state is a hard fail: sustainability consultant for an energy analyst", () => {
+    const text = "Built wind farm financial models as a sustainability consultant, forecasting revenue and cost."
+    expect(validateDocument(summary(text), FACTS, null, null, checked(text), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported: ["consultant"] })
+  })
+
+  it("a posting term in a skills line is never lent", () => {
+    const content: ResumeContent = { kind: "resume", summary: [], experience: [], skills: [{ text: "wind farm models, renewable energy", factIds: ["WIND"] }], education: [] }
+    expect(validateDocument(content, FACTS, null, null, checked("wind farm models, renewable energy"), GUARD)).toMatchObject({
+      ok: false,
+      reason: "unsupported_claim",
+      unsupported: ["renewable", "energy"],
+    })
+  })
+
+  it("a posting term in an experience heading or an education line is never lent", () => {
+    const heading: ResumeContent = {
+      kind: "resume",
+      summary: [],
+      experience: [{ heading: { text: "Renewable energy models", factIds: ["WIND"] }, bullets: [] }],
+      skills: [],
+      education: [],
+    }
+    expect(validateDocument(heading, FACTS, null, null, checked("Renewable energy models"), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    const education: ResumeContent = { kind: "resume", summary: [], experience: [], skills: [], education: [{ text: "wind farm models, renewable energy", factIds: ["WIND"] }] }
+    expect(validateDocument(education, FACTS, null, null, checked("wind farm models, renewable energy"), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("three posting terms in one line exceed the cap and fall back even when supported is true", () => {
+    const text = "Built wind farm models for renewable energy projects with carbon accounting and sustainability reporting."
+    const guard = postingGuard("renewable energy carbon accounting sustainability reporting", "Sustainability Consultant", [])
+    const result = validateDocument(summary(text), FACTS, null, null, checked(text), guard)
+    expect(result).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    if (!result.ok) expect(result.unsupported.length).toBeGreaterThan(2)
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", guard)).toBe(false)
   })
 })
