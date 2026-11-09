@@ -168,12 +168,12 @@ describe("1. R23: fabricated quotations that still reach storage", () => {
       expect(isQuoteLike(char.normalize("NFC")), `NFC of U+${char.codePointAt(0)!.toString(16)}`).toBe(true)
     }
   })
-  it.fails.each([["´"], ["`"], ["ʹ"]])("BLOCKER QA6-B1: isQuoteLike(%s) is true (canonical twin of a listed mark)", (char) => {
+  it.each([["´"], ["`"], ["ʹ"]])("QA6-B1 fixed by R24 step 1: isQuoteLike(%s) is true (canonical twin of a listed mark)", (char) => {
     expect(isQuoteLike(char)).toBe(true)
   })
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["´…´ U+1FFD (canonical ´ U+00B4)", `Your plan to ´${FAB}´ is clear.`],
       ["`…` U+1FEF (canonical ` U+0060)", `Your plan to `${FAB}` is clear.`],
       ["ʹ…ʹ U+0374 (canonical ʹ U+02B9)", `Your plan to ʹ${FAB}ʹ is clear.`],
@@ -193,7 +193,7 @@ describe("1. R23: fabricated quotations that still reach storage", () => {
   // renders exactly as the QA5-B2 rows, which R23 catches without the invisible character.
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["ZWSP after each straight mark", `Your plan'\u200b${FAB}'\u200bis clear.`],
       ["ZWSP after each curly mark", `Your plan’\u200b${FAB}’\u200bis clear.`],
       ["word joiner", `Your plan'\u2060${FAB}'\u2060is clear.`],
@@ -223,9 +223,14 @@ describe("1. R23: fabricated quotations that still reach storage", () => {
       ["spaced closer, then em dash", `Your plan to ${FAB} ”—“analyst of the year” too.`],
       ["unclosed opener after a colon and an ellipsis", `I won the “analyst of the year” award:“…${FAB}.`],
       ["unclosed opener between em dashes", `I won the “analyst of the year” award—“—${FAB}.`],
+    ])("BLOCKER QA6-B3: %s is never stored", (_name, frame) => {
+      expect(quotedStored(frame, posting)).toBe(false)
+    })
+    // R24 step 1 (Part A): an invisible character is a mark, so both rows are caught by the class change.
+    it.each([
       ["N3 with ZWSP (renders FAB”“is)", `Your plan to ${FAB}\u200b”“\u200bis clear.`],
       ["N5 with ZWSP (renders plan”the“FAB)", `Your plan\u200b”the“\u200b${FAB}.`],
-    ])("BLOCKER QA6-B3: %s is never stored", (_name, frame) => {
+    ])("QA6-B3 fixed by R24 step 1: %s is never stored", (_name, frame) => {
       expect(quotedStored(frame, posting)).toBe(false)
     })
   })

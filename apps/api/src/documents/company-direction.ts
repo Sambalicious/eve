@@ -150,54 +150,67 @@ function quoteTokens(text: string): string[] {
 }
 
 /**
- * The characters drawn as a tick or a double tick that Unicode does not put in a quotation or bracket
- * category (EPIC-0012 Revision 5, R23 step 1). Some are letters or symbols: the list only adds marks, so a
- * missing entry only matters for a character outside Pi, Pf, Ps and Pe.
+ * EPIC-0012 Revision 6, R24 step 1: the closed alphabet. Each code point gets exactly one class, decided by
+ * its NFKC form, and everything off the allowlists is a mark whether or not Unicode has assigned it a name.
+ * Default-deny is the point: an unseen glyph, an invisible format character, a combining mark or an emoji can
+ * never be plain text that slips past the provenance check.
  */
-const QUOTE_LOOK_ALIKES: ReadonlySet<string> = new Set([
-  `"`, `'`, "`", "´", "˝",
-  "′", "″", "‴", "‵", "‶", "‷", "⁗",
-  "＂", "＇", "｀",
-  "ʹ", "ʺ", "ʻ", "ʼ", "ʽ", "ʾ", "ʿ", "ˈ", "ˊ", "ˋ", "ˮ",
-  "〃",
-  "❛", "❜", "❝", "❞", "❟", "❠",
-  "🙶", "🙷", "🙸",
-  "׳", "״",
-  "Ꞌ", "ꞌ",
+const SPACE_CHARACTERS: ReadonlySet<string> = new Set([" ", "\t", "\n", "\r"])
+
+/** Letters drawn as ticks that are still Latin letters but never word characters (U+A78B/C, the saltillo). */
+const NOT_WORD_LETTERS: ReadonlySet<string> = new Set(["\uA78B", "\uA78C"])
+
+/** Plain punctuation and symbols (R24 step 1): `( ) [ ] { } * | ~` stay plain in every width. */
+const PLAIN_PUNCTUATION: ReadonlySet<string> = new Set([
+  ".", ",", ";", ":", "!", "?", "-", "/", "&", "%", "$", "#", "+", "(", ")", "[", "]", "{", "}", "*", "|", "~",
+  "‐", "‒", "–", "—", "―", "−", "·", "•", "°", "×", "±", "‰", "©", "®", "§", "⁄",
 ])
 
-/** Brackets that stay plain text in every width (R23 step 1b); every other bracket counts as a mark. */
-const PLAIN_BRACKETS: ReadonlySet<string> = new Set([..."()[]{}"])
+const DIGIT_CODE_POINT = /^\p{Nd}$/u
+const WORD_LETTER_CODE_POINT = /^[\p{Lu}\p{Ll}\p{Lt}]$/u
+const THREE_SCRIPTS = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]$/u
+const CURRENCY_CODE_POINT = /^\p{Sc}$/u
 
-const QUOTATION_CATEGORY = /^[\p{Pi}\p{Pf}\p{Ps}\p{Pe}]$/u
-const BRACKET_CATEGORY = /^[\p{Ps}\p{Pe}]$/u
+/** True for one NFKC code point that is a word character: a digit, or a letter of Latin, Greek or Cyrillic. */
+function isWordCodePoint(char: string): boolean {
+  if (DIGIT_CODE_POINT.test(char)) return true
+  return WORD_LETTER_CODE_POINT.test(char) && !NOT_WORD_LETTERS.has(char) && THREE_SCRIPTS.test(char)
+}
 
-/**
- * True when one code point can hold a quotation (EPIC-0012 Revision 5, R23 step 1). It reads a single code
- * point, so callers iterate with `[...text]`: marks in the astral plane (🙶) are one character there and two
- * UTF-16 units in a `string`. Ordinary brackets, in every width, are plain text: parentheses, square and
- * curly brackets say nothing about provenance. Everything else in Pi, Pf, Ps or Pe is a mark, and so is every
- * tick look-alike in `QUOTE_LOOK_ALIKES`.
- */
-export function isQuoteLike(char: string): boolean {
-  if (QUOTE_LOOK_ALIKES.has(char)) return true
-  if (!QUOTATION_CATEGORY.test(char)) return false
-  return !(BRACKET_CATEGORY.test(char) && PLAIN_BRACKETS.has(char.normalize("NFKC")))
+/** The class of one code point (R24 step 1): word, space, plain or mark. */
+export function charClassOf(char: string): "word" | "space" | "plain" | "mark" {
+  const folded = char.normalize("NFKC")
+  if (SPACE_CHARACTERS.has(char) || folded === " ") return "space"
+  const points = [...folded]
+  if (points.length > 0 && points.every(isWordCodePoint)) return "word"
+  if (points.every((point) => isWordCodePoint(point) || PLAIN_PUNCTUATION.has(point) || CURRENCY_CODE_POINT.test(point))) return "plain"
+  return "mark"
 }
 
 /**
- * EPIC-0012 Revision 5, R23: the first part of `text` that reads as a quotation and no source backs, or
+ * True when one code point can hold a quotation (EPIC-0012 Revision 6, R24 step 1; supersedes R23's category
+ * list). It is exactly the mark class of `charClassOf`: every character that is not a word, a space or an
+ * allowlisted plain character is a mark. Callers iterate with `[...text]`, so an astral character (🙶) is one
+ * element there and two UTF-16 units in a `string`.
+ */
+export function isQuoteLike(char: string): boolean {
+  return charClassOf(char) === "mark"
+}
+
+/**
+ * EPIC-0012 Revision 6, R24: the first part of `text` that reads as a quotation and no source backs, or
  * null. A quotation in a document line may only repeat words the document can point at: a verified
- * direction quote of the posting, or the validation text of a fact the line cites. R23 does not pair marks.
+ * direction quote of the posting, or the validation text of a fact the line cites. R24 does not pair marks.
  * It asks one question per sentence: could any of this be read as quoted, and if so, is all the text between
- * the first and last mark that could bound a quotation one contiguous run of one source's tokens? A lone
- * mark and a mark glued to a word outside the region fail closed. Provenance is a string question, so code
- * answers it here and the judge's prompt never changes.
+ * the first and last mark that could bound a quotation one contiguous run of one source's tokens? The
+ * alphabet is closed by `charClassOf`; a lone mark and a mark glued to a word outside the region fail
+ * closed. Provenance is a string question, so code answers it here and the judge's prompt never changes.
  */
 export function unsourcedQuotationIn(text: string, sources: readonly string[]): string | null {
   const sourceTokens = sources.map(quotationTokens)
   for (const sentence of sentencesOf(text)) {
-    const chars = [...sentence]
+    // R24 step 2: every rule reads classes on the NFC form of the sentence; a returned sentence stays raw.
+    const chars = [...sentence.normalize("NFC")]
     // S0: the sentence is a source's own words. Every quotable part of it is then a sub-run of a source, so a
     // cited fact's wording passes whatever marks it holds.
     const sentenceTokens = quotationTokens(sentence)
@@ -247,27 +260,25 @@ type QuoteMark = Readonly<{
   plain: boolean
 }>
 
-const WORD_CHARACTER = /^[\p{L}\p{N}]$/u
 const LETTER_CHARACTER = /^\p{L}$/u
 const UPPER_CHARACTER = /^\p{Lu}$/u
-const WHITESPACE = /^\s$/u
 
-/** A word character (R23 step 1): a letter or digit that is not quote-like itself. */
+/** A word character (R24 step 1): a code point of class word, so digits count and CJK does not. */
 function isWordChar(char: string | undefined): boolean {
-  return char !== undefined && WORD_CHARACTER.test(char) && !isQuoteLike(char)
+  return char !== undefined && charClassOf(char) === "word"
 }
 
-/** True for a whitespace code point (R23 step 4, the layout test). */
+/** True for a code point of class space (R24: NBSP, the en quads and the ideographic space are all space). */
 function isWhitespace(char: string | undefined): boolean {
-  return char !== undefined && WHITESPACE.test(char)
+  return char !== undefined && charClassOf(char) === "space"
 }
 
-/** The lower-cased letters immediately after `at`, up to the next non-letter (R23 step 2b). */
+/** The lower-cased letters immediately after `at`, up to the next non-letter (R23 step 2b, class word). */
 function lettersAfter(chars: readonly string[], at: number): string {
   let tail = ""
   for (let index = at; index < chars.length; index += 1) {
     const char = chars[index]
-    if (char === undefined || !LETTER_CHARACTER.test(char) || isQuoteLike(char)) break
+    if (char === undefined || charClassOf(char) !== "word" || !LETTER_CHARACTER.test(char)) break
     tail += char
   }
   return tail.toLowerCase()
@@ -378,17 +389,21 @@ function activePositions(marks: readonly QuoteMark[]): number[] {
   return positions
 }
 
-/** Punctuation and symbols stripped from a token's edges (R23 step 1 of `quotationTokens`). */
+/** Punctuation and symbols stripped from a token's edges (R24 step 2, step 6 of `quotationTokens`). */
 const QUOTATION_TOKEN_EDGE = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu
 
 /**
- * A span's or source's comparable tokens (R23): every quote-like code point becomes a space, then the text
- * splits on whitespace, each token loses its edge punctuation and symbols, and case folds.
+ * A span's or source's comparable tokens (R24 step 2): NFC, every mark becomes a space, NFKC, every dash
+ * becomes `-`, split on whitespace, strip edge punctuation and symbols, lower-case, drop empty tokens.
+ * Normalisation decides the class of each character; it never rewrites the sentence.
  */
 function quotationTokens(text: string): string[] {
-  return [...text]
-    .map((char) => (isQuoteLike(char) ? " " : char))
+  const folded = [...text.normalize("NFC")]
+    .map((char) => (charClassOf(char) === "mark" ? " " : char))
     .join("")
+    .normalize("NFKC")
+  return folded
+    .replace(/[\p{Pd}\u2212]/gu, "-")
     .split(/\s+/)
     .map((token) => token.replace(QUOTATION_TOKEN_EDGE, "").toLowerCase())
     .filter((token) => token !== "")
