@@ -51,6 +51,7 @@ import {
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type DocumentLine, type ResumeContent, plainTextOf } from "./document-model.js"
 import { headlineDecision } from "./headline.js"
 import { keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
+import { capLetterKeywords } from "./letter-keyword-cap.js"
 import { STORAGE_NAME } from "./document-storage.js"
 import { CandidateFiles } from "../files/candidate-files.js"
 import { CandidateScope } from "../db/candidate-scope.js"
@@ -327,6 +328,12 @@ export class DocumentsService implements OnApplicationBootstrap {
     const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard)
     if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
     if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
+    // EPIC-0012 rule 3 (Revision 1, R7): the letter holds at most three mentions of one keyword. From the
+    // fourth on, the sentence holding it is dropped while its paragraph keeps a sentence. It never blocks.
+    const cappedLetter = capLetterKeywords(tailoredLetter.letter, keywords)
+    if (cappedLetter.dropped > 0) {
+      this.logger.log(JSON.stringify({ event: "documents.letter_keyword_cap", applicationId: id, mentions: cappedLetter.mentions, dropped: cappedLetter.dropped }))
+    }
     // EPIC-0012 rule 3: a repeated keyword, or a line packed with keywords, falls back to its plain fact
     // wording. Stuffing never blocks; the score below is taken on the repaired text.
     const density = keywordDensity(resumeLineRefs(tailoredResume.resume), keywords)
@@ -349,7 +356,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
       ["resume", { ...finalResume, ats }],
-      ["cover_letter", tailoredLetter.letter],
+      ["cover_letter", cappedLetter.letter],
     ]
     for (const [kind, content] of documents) {
       const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked, postingTermsGuard)

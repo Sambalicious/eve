@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from "vitest"
 
-import type { AtsKeyword } from "../ats/ats-score.js"
+import { type AtsKeyword, containsKeyword, normaliseForAts } from "../ats/ats-score.js"
 import { factClaimsMissing } from "../career-profile/claim-check.js"
 import { verifyForwardStatements } from "../discovery/posting-extraction.js"
 import { withoutDirectionQuote } from "./company-direction.js"
@@ -22,7 +22,7 @@ import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, pos
 import { buildGenerationPrompt } from "./document-generation.js"
 import type { CoverLetterContent, DocumentLine, ResumeContent } from "./document-model.js"
 import { headlineDecision, headlineFor } from "./headline.js"
-import { keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
+import { KEYWORD_LINE_LIMIT, keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
 
 const FACTS = new Map([
   ["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"],
@@ -368,16 +368,27 @@ describe("QA EPIC-0012 rule 3: keyword caps", () => {
     expect(new Set(texts).size).toBe(texts.length)
   })
 
-  // QA-R1 (requirement question for PM, not a code blocker): the repair keeps the fact's wording, which often
-  // states the keyword itself, so the owner's "at most 2 per keyword" is not reached after repair.
-  it.fails("QA-R1: after repair a keyword the facts state still appears in more than 2 body lines", () => {
+  // QA-R1 (owner decision: option A). The cap of 2 counts only keyword uses the model added. A line
+  // that falls back to the fact's own wording is the Candidate's text, never stuffing, so a resume may
+  // show a core keyword 3+ times when the profile states it. The test asserts that no model-added use
+  // survives over the cap, and that the profile's own wording is kept.
+  it("QA-R1 (option A): after repair no model-added keyword use is over the cap", () => {
     const content = resume([
       { text: "Built a React dashboard.", factIds: ["R1"] },
       { text: "Moved the React app to TypeScript.", factIds: ["R2"] },
       { text: "Tested React components with Jest.", factIds: ["R3"] },
     ])
     const repaired = repairDenseLines(content, keywordDensity(resumeLineRefs(content), KEYS).lineIds, WORDING).resume
-    expect(keywordDensity(resumeLineRefs(repaired), KEYS).repeated).toEqual([])
+    // A keyword present in the cited fact's own wording is not an added use.
+    const added = KEYS.map(({ keyword }) =>
+      resumeLineRefs(repaired).filter(({ line }) => {
+        const cited = normaliseForAts(line.factIds.map((factId) => WORDING.get(factId) ?? "").join(" "))
+        return containsKeyword(normaliseForAts(line.text), keyword) && !containsKeyword(cited, keyword)
+      }).length
+    )
+    expect(added.every((count) => count <= KEYWORD_LINE_LIMIT)).toBe(true)
+    // The fact wording survives: each fact states React, so the resume shows it three times.
+    expect(keywordDensity(resumeLineRefs(repaired), KEYS).repeated).toContainEqual({ keyword: "React", count: 3 })
   })
 })
 

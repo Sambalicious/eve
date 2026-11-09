@@ -14,7 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { DocumentsRepository } from "../src/documents/documents.repository.js"
 import { DocumentsService } from "../src/documents/documents.service.js"
-import type { ResumeContent } from "../src/documents/document-model.js"
+import type { CoverLetterContent, ResumeContent } from "../src/documents/document-model.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { extractPdfText } from "../src/documents/render.js"
 import { Browser } from "./support/browser.js"
@@ -510,6 +510,35 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
       text: "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd",
       factIds: ["6f1c0e8a-1111-4a6b-9a01-000000000001"],
     })
+  })
+
+  it("caps a keyword at three mentions in the cover letter, dropping the fourth sentence and never blocking (Revision 1, R7)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db.updateTable("job_posting").set({ technologies: JSON.stringify([{ name: "React", quote: "React" }]) }).where("id", "=", jobPostingId).execute()
+    anthropic.replyWithObject({
+      ...GOOD,
+      coverLetter: {
+        paragraphs: [
+          { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
+          { text: "I took a React and TypeScript merchant dashboard from scratch to production.", factIds: ["F1"] },
+          { text: "My React and TypeScript work shipped a merchant dashboard to production.", factIds: ["F1"] },
+          { text: "I built React merchant dashboards. I also mentored 6 junior developers.", factIds: ["F1", "F3"] },
+        ],
+      },
+    })
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_ready", blockedDocument: null })
+    const row = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "cover_letter").executeTakeFirstOrThrow()
+    const stored = row.content as CoverLetterContent
+    // Three mentions stay; the fourth sentence drops, and its paragraph keeps its other sentence.
+    expect(stored.paragraphs.map((paragraph) => paragraph.text)).toEqual([
+      "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.",
+      "I took a React and TypeScript merchant dashboard from scratch to production.",
+      "My React and TypeScript work shipped a merchant dashboard to production.",
+      "I also mentored 6 junior developers.",
+    ])
   })
 
   it.each([
