@@ -11,12 +11,10 @@ import {
 import { ExistingApplicationForm } from "@/features/add-existing-application"
 import { StepStatus } from "@/features/complete-existing-applications"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
-import { useIsMobile } from "@/shared/lib/use-mobile"
 import { Button } from "@/shared/ui/button"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
 import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { OverlayHeader } from "@/shared/ui/overlay-header"
-import { QuietEmpty, Section } from "@/shared/ui/section"
-import { Sheet, SheetContent } from "@/shared/ui/sheet"
+import { QuietEmpty } from "@/shared/ui/section"
 import { useRowHighlight } from "../model/use-row-highlight"
 import {
   ExistingApplicationsTable,
@@ -25,26 +23,25 @@ import {
 
 /**
  * Existing applications (`/existing-applications`, F1 step 6a). Reading order:
- * the step status, the add form (a section at 768px and up; a button that
- * opens a full-screen sheet below), then the table or C-EXIST-1.
+ * the step status, the "Add existing application" button (it opens the form in
+ * a dialog at every width), then the table or C-EXIST-1.
  */
 export function ExistingApplicationsPage() {
   useDocumentTitle(c.pageTitle)
   const list = useQuery(existingApplicationsQueryOptions())
-  const isMobile = useIsMobile()
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
   const { highlightedId, highlight } = useRowHighlight(ROW_ATTRIBUTE)
 
-  // "View it" from the sheet: the row is under it, so the sheet closes and hands focus to the row.
-  const focusAfterSheet = useRef<HTMLElement | null>(null)
+  // "View it" from the dialog: the row is under it, so the dialog closes and hands focus to the row.
+  const focusAfterDialog = useRef<HTMLElement | null>(null)
   const openButtonRef = useRef<HTMLButtonElement>(null)
   const viewIt = (id: string) => {
-    focusAfterSheet.current = highlight(id)
-    if (sheetOpen) setSheetOpen(false)
+    focusAfterDialog.current = highlight(id)
+    if (dialogOpen) setDialogOpen(false)
   }
-  const openSheet = () => {
-    focusAfterSheet.current = null
-    setSheetOpen(true)
+  const openDialog = () => {
+    focusAfterDialog.current = null
+    setDialogOpen(true)
   }
 
   return (
@@ -54,51 +51,30 @@ export function ExistingApplicationsPage() {
           <LoadErrorAlert onRetry={() => void list.refetch()} />
         ) : list.data ? (
           <>
-            <StepStatus completedAt={list.data.completedAt} />
-            {isMobile ? (
-              <>
-                <div>
-                  <Button
-                    ref={openButtonRef}
-                    variant="outline"
-                    onClick={openSheet}
-                  >
-                    {c.addButton}
-                  </Button>
-                </div>
-                <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-                  <SheetContent
-                    side="right"
-                    showCloseButton={false}
-                    finalFocus={() =>
-                      focusAfterSheet.current ?? openButtonRef.current ?? true
-                    }
-                    className="w-full gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:max-w-none"
-                  >
-                    <OverlayHeader
-                      title={c.addHeading}
-                      closeLabel={c.close}
-                      titleSlot="sheet"
-                    />
-                    <div className="px-6 py-6">
-                      <ExistingApplicationForm
-                        layout="stacked"
-                        onAdded={() => setSheetOpen(false)}
-                        onViewIt={viewIt}
-                      />
-                    </div>
-                  </SheetContent>
-                </Sheet>
-              </>
-            ) : (
-              <Section title={c.addHeading} className="border-t-0 pt-0">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <StepStatus completedAt={list.data.completedAt} />
+              <Button ref={openButtonRef} variant="outline" onClick={openDialog}>
+                {c.addButton}
+              </Button>
+            </div>
+            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+              <DialogContent
+                className="max-h-[90dvh] max-w-xl overflow-y-auto"
+                finalFocus={() =>
+                  focusAfterDialog.current ?? openButtonRef.current ?? true
+                }
+              >
+                <DialogHeader>
+                  <DialogTitle>{c.addHeading}</DialogTitle>
+                </DialogHeader>
                 <ExistingApplicationForm
-                  layout="row"
+                  layout="stacked"
+                  onAdded={() => setDialogOpen(false)}
                   onViewIt={viewIt}
                   primary={list.data.completedAt !== null}
                 />
-              </Section>
-            )}
+              </DialogContent>
+            </Dialog>
             {list.data.applications.length === 0 ? (
               <QuietEmpty
                 icon={<ClipboardList />}

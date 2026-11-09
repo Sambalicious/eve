@@ -667,6 +667,7 @@ test.describe("No-family empty state (AC 3.7)", () => {
     await setHiringInputs(ADA.email, { families: ["other"], frameworks: ["React"] })
     const hiring = await openAs(page, ADA.email)
     await expect(hiring.checkSection()).toBeVisible()
+    await hiring.openCheck()
     await expect(hiring.urlField()).toBeVisible()
   })
 })

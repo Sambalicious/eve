@@ -53,11 +53,11 @@ describe("Repair wave 2 (test-plan.r1)", () => {
     const list = screen.getByRole("button", { name: "List" })
     expect(board).toHaveAttribute("aria-pressed", "true")
     await user.click(list)
-    expect(await screen.findByRole("columnheader", { name: "Stage" })).toBeVisible()
+    expect(await screen.findByRole("columnheader", { name: /Stage/ })).toBeVisible()
     expect(localStorage.getItem("eve-applications-view")).toBe("list")
     await user.click(screen.getByRole("button", { name: "Board" }))
     expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true")
-    expect(screen.queryByRole("columnheader", { name: "Stage" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: /Stage/ })).not.toBeInTheDocument()
     expect(localStorage.getItem("eve-applications-view")).toBe("board")
   })
 

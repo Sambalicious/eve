@@ -15,7 +15,7 @@ async function expectHiddenLine(hiring: HiringPage, line: string): Promise<void>
   await expect(status).toHaveCount(1)
   await expect(status).toHaveText(`${line} ${COPY.hiddenView}`)
   await expect(status.getByRole("link", { name: COPY.hiddenView, exact: true })).toHaveAttribute("href", /^\/postings\/[0-9a-f-]{36}$/)
-  await expect(hiring.checkSection().getByText(COPY.created, { exact: true })).toHaveCount(0)
+  await expect(hiring.dialog().getByText(COPY.created, { exact: true })).toHaveCount(0)
   await expect(hiring.toasts().getByText(COPY.linkAccepted, { exact: true })).toHaveCount(0)
 }
 
@@ -50,15 +50,18 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
       try {
         const hiring = new HiringPage(page)
         await hiring.open()
-        await expect(hiring.checkSection().getByRole("textbox")).toHaveCount(1)
-        await expect(hiring.urlField()).toBeVisible()
-        // PD:124 r2: the link submit button plus the "Add the job description" toggle.
-        await expect(hiring.checkSection().getByRole("button")).toHaveCount(2)
-        await expect(hiring.checkSection().getByRole("button", { name: "Add the job description", exact: true })).toBeVisible()
-        await expect(hiring.submitButton()).toBeVisible()
+        // EPIC-0011: the section keeps one button and its one help line; the form is in the dialog.
+        await expect(hiring.checkButton()).toBeVisible()
+        await expect(hiring.checkSection().getByRole("textbox")).toHaveCount(0)
         await expect(page.getByText(COPY.hint, { exact: false })).toHaveCount(hint ? 1 : 0)
         await expect(hiring.checkSection().getByText(help, { exact: true })).toBeVisible()
         await expect(page.getByText(other, { exact: true })).toHaveCount(0)
+        await hiring.openCheck()
+        await expect(hiring.dialog().getByRole("textbox")).toHaveCount(1)
+        await expect(hiring.urlField()).toBeVisible()
+        // PD:124 r2: the link submit button plus the "Add the job description" toggle.
+        await expect(hiring.dialog().getByRole("button", { name: "Add the job description", exact: true })).toBeVisible()
+        await expect(hiring.submitButton()).toBeVisible()
       } finally {
         await setRelevance(ADA.email, ["senior_frontend"])
       }
@@ -127,7 +130,7 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
     const hiring = new HiringPage(page)
     await hiring.open()
     await hiring.submit(GREENHOUSE_JOB_URL)
-    const line = hiring.checkSection().getByRole("status").filter({ hasText: COPY.alreadySaved })
+    const line = hiring.resultStatus().filter({ hasText: COPY.alreadySaved })
     await expect(line).toBeVisible()
     await expect(line.getByRole("link", { name: COPY.view, exact: true })).toHaveAttribute("href", `/postings/${id}`)
     await expect(hiring.urlField()).toHaveValue(GREENHOUSE_JOB_URL)
@@ -138,10 +141,11 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
   test("CTJ-06 double-submitting the same link stores one posting and never shows an error", async ({ page }) => {
     const hiring = new HiringPage(page)
     await hiring.open()
+    await hiring.openCheck()
     await hiring.urlField().fill(GREENHOUSE_JOB_URL)
     await hiring.urlField().press("Enter")
     await hiring.urlField().press("Enter").catch(() => {})
-    await expect(hiring.checkSection().getByRole("status").filter({ hasText: new RegExp(`${COPY.created}|${COPY.alreadySaved}`) })).toBeVisible()
+    await expect(hiring.resultStatus().filter({ hasText: new RegExp(`${COPY.created}|${COPY.alreadySaved}`) })).toBeVisible()
     await expect(hiring.toasts().getByText(COPY.checkFailed)).toHaveCount(0)
     await expect(page.getByText(/Saved, but hidden/)).toHaveCount(0)
     expect(await postingsWithUrl(GREENHOUSE_JOB_URL)).toHaveLength(1)
@@ -159,7 +163,7 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
       const hiring = new HiringPage(page)
       await hiring.open()
       await hiring.submit(input)
-      await expect(hiring.checkSection().getByRole("alert").filter({ hasText: message })).toBeVisible()
+      await expect(hiring.dialog().getByRole("alert").filter({ hasText: message })).toBeVisible()
       await expect(hiring.urlField()).toHaveValue(input)
       await expect(hiring.urlField()).toBeFocused()
       expect(await postingCount()).toBe(0)
@@ -186,6 +190,7 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
     expect(url).toHaveLength(2049)
     const hiring = new HiringPage(page)
     await hiring.open()
+    await hiring.openCheck()
     await hiring.urlField().fill(url)
     const responsePromise = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/v1/job-postings/links"))
     await hiring.submitButton().click()
@@ -197,7 +202,7 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
     expect(body.error.fieldErrors).toBeUndefined()
 
     await expect(hiring.toasts().getByText(COPY.checkFailed, { exact: true })).toBeVisible()
-    await expect(hiring.checkSection().getByRole("alert")).toHaveCount(0)
+    await expect(hiring.dialog().getByRole("alert")).toHaveCount(0)
     await expect(hiring.urlField()).not.toHaveAttribute("aria-invalid", "true")
     await expect(hiring.urlField()).toHaveValue(url)
     expect(await postingCount()).toBe(0)
@@ -487,7 +492,7 @@ test.describe("Check this job: refused writes (AC 1.3)", () => {
     await hiring.open()
     // "not a link" is refused before sending; the server refusal is covered by CTJ-07 and the api tests.
     await hiring.submit("not a link")
-    await expect(hiring.checkSection().getByText(COPY.linkInvalid, { exact: true })).toBeVisible()
+    await expect(hiring.dialog().getByText(COPY.linkInvalid, { exact: true })).toBeVisible()
     await expect(hiring.urlField()).toHaveValue("not a link")
   })
 
@@ -503,6 +508,7 @@ test.describe("Check this job: refused writes (AC 1.3)", () => {
     await signIn(context, ADA.email)
     const hiring = new HiringPage(page)
     await hiring.open()
+    await hiring.openCheck()
     await hiring.urlField().fill(GREENHOUSE_JOB_URL)
     // QA-G-02: the network fails while the browser stays online. context.setOffline flips
     // navigator.onLine, and TanStack Query then pauses the mutation instead of failing it

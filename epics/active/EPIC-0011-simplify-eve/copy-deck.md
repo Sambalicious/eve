@@ -229,6 +229,7 @@ Reason lines for a pasted job (`home.result.reason.*`). All PROPOSAL, limit 100 
 | find.alerts.toast.removed | Toast | After remove | Feed removed | 16 | | PROPOSAL |
 | find.boards.heading | Operator sub-section | Operator only | Job boards | 14 | AC-5.2a | PROPOSAL. Never "Job Sources" |
 | find.boards.description | Operator sub-section | Operator only | Eve checks these job boards every morning | 50 | find-jobs.feature | EXACT |
+| find.check.open | Find jobs, "Check this job" section | Always | Check this job | 16 | check-this-job.feature r4 | PROPOSAL. EPIC-0011 owner decision: the section keeps its heading and help line, and this button opens the URL form in a dialog |
 | jobs.title | Jobs | Always | Jobs | 8 | | EXACT |
 | jobs.description | Jobs | Always | Jobs Eve found and jobs you pasted, with how well each fits your profile. | 90 | AC-8.1 | PROPOSAL |
 | jobs.tab.good | Tab | Always | Good matches | 16 | AC-4.5 | EXACT |
