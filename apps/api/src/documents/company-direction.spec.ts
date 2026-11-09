@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  charClassOf,
   completionWordIn,
   directionAllowance,
   isQuoteLike,
@@ -513,5 +514,149 @@ describe("EPIC-0012 Revision 6, R24: default-deny quotation provenance", () => {
     ])("%s is not quote-like", (_name, char) => {
       expect(isQuoteLike(char)).toBe(false)
     })
+  })
+})
+
+/**
+ * Revision 7, R25: a character's own category decides before NFKC, only spaced marks split tokens, and a
+ * quotation has to close. The QA7 rows are pinned at function level, then the new adversarial variants V1 to
+ * V14, V17 and V18, the must-pass rows P1 to P6 and P8 to P15, the costs C11 to C15, the residual
+ * observations and the `charClassOf` additions. V15 and V16 were already refused by R24. Sources are the
+ * stored quotes plus the WIND and AWARD facts, or the named fact.
+ */
+describe("EPIC-0012 Revision 7, R25: closed by category and balance", () => {
+  const FAB = "double revenue within the decade"
+  const AWARD = 'Won the "analyst of the year" award for the forecasting models'
+  const WIND = "Built wind farm financial models for offshore projects, forecasting revenue and cost"
+  const TEAMS = "Built the teams' shared forecasting models"
+  const R25_SOURCES = [...QUOTES, AWARD, WIND]
+  const AWARD_SRC = [AWARD]
+
+  /** Lisu capitals (U+A4D0-A4FF, Script=Lisu) drawn exactly as Latin capitals. */
+  const LISU: Record<string, string> = {
+    A: "ꓮ", B: "ꓐ", C: "ꓚ", D: "ꓓ", E: "ꓰ", F: "ꓝ", G: "ꓖ", H: "ꓧ", I: "ꓲ", J: "ꓙ", K: "ꓗ", L: "ꓡ", M: "ꓟ",
+    N: "ꓠ", O: "ꓳ", P: "ꓑ", R: "ꓣ", S: "ꓢ", T: "ꓔ", U: "ꓴ", V: "ꓦ", W: "ꓪ", X: "ꓫ", Y: "ꓬ", Z: "ꓜ",
+  }
+  const lisu = (text: string) => [...text.toUpperCase()].map((c) => LISU[c] ?? c).join("")
+  const LISU_FAB = lisu(FAB)
+
+  it.each([
+    ["QA7-B1: a closed shell whose paragraph is the quotation", `“Built wind farm financial models for offshore projects. Your plan to ${FAB} is clear. Forecasting revenue and cost.”`, R25_SOURCES],
+    ["QA7-B1: an unclosed opener in a fact-wording sentence", `Built wind farm financial models for offshore projects, “forecasting revenue and cost. Your plan to ${FAB} is clear.`, R25_SOURCES],
+    ["QA7-B1 (G7 :176 row 1): three sentences in one quotation", `“Built wind farm financial models for offshore projects. Double revenue within the decade. Forecasting revenue and cost.”`, R25_SOURCES],
+    ["QA7-B1 (G7 :176 row 2): fact wording, an unclosed opener, then the FAB sentence", `Built wind farm financial models for offshore projects, “forecasting revenue and cost. Double revenue within the decade.`, R25_SOURCES],
+    ["QA7-B1 (G7 :176 row 3): an analysed fact wording in a shell", `“Analyst of the year. Double revenue within the decade. Analyst of the year.”`, R25_SOURCES],
+    ["QA7-B1 (G7i :325): the spanning quote read as a letter paragraph", `“Built wind farm financial models for offshore projects. Your plan to ${FAB} is clear. Forecasting revenue and cost.”`, R25_SOURCES],
+  ])("%s is refused", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources), text).not.toBeNull()
+  })
+
+  it.each([
+    ["QA7-B2 (G7 :207 row 1): Lisu capitals after the fact wording", `Built wind farm financial models for offshore projects “${LISU_FAB}”.`, R25_SOURCES],
+    ["QA7-B2 (G7 :207 row 2): CJK in guillemets", "Built wind farm financial models for offshore projects «收入十年翻番».", R25_SOURCES],
+    ["QA7-B2 (G7 :207 row 3): Lisu inside a sourced shell", `I won the “analyst of the ${lisu("decade")} year” award.`, R25_SOURCES],
+    ["QA7-B2 (G7 :207 row 4): Lisu words inside a sourced shell", `I won the “analyst ${lisu("double revenue")} of the year” award.`, R25_SOURCES],
+    ["QA7-B2 (G7 :223): a Lisu-lettered quotation after the fact wording", `Built wind farm financial models for offshore projects “${LISU_FAB}”.`, R25_SOURCES],
+    ["QA7-B2 (G7 :226): Lisu words inside a sourced quotation", `I won the “analyst ${lisu("double revenue")} of the year” award.`, R25_SOURCES],
+    ["QA7-B2 (G7 :229): a resume bullet with Lisu", `Won the “analyst ${lisu("double")} of the year” award`, R25_SOURCES],
+    ["QA7-B2 (G7 :229): an experience bullet with Lisu", `Built wind farm financial models for offshore projects “${LISU_FAB}”`, R25_SOURCES],
+    ["QA7-B2 (G7i :329): the Lisu quotation in a letter", `Built wind farm financial models for offshore projects “${LISU_FAB}”.`, R25_SOURCES],
+  ])("%s is refused", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources), text).not.toBeNull()
+  })
+
+  it.each([
+    ["QA7-B3 (G7 :247, G7i :333): ˡ marks", `Your plan to ˡ${FAB}ˡ is clear.`],
+    ["QA7-B3 (G7 :247): ᴵ marks", `Your plan to ᴵ${FAB}ᴵ is clear.`],
+    ["QA7-B3 (G7 :247): ᶦ marks", `Your plan to ᶦ${FAB}ᶦ is clear.`],
+    ["QA7-B3 (G7 :255): ˡ…ˡ", `Your plan to ˡ${FAB}ˡ is clear.`],
+    ["QA7-B3 (G7 :255): ˡˡ…ˡˡ doubled", `Your plan to ˡˡ${FAB}ˡˡ is clear.`],
+    ["QA7-B3 (G7 :255): ᶦ…ᶦ", `Your plan to ᶦ${FAB}ᶦ is clear.`],
+  ])("%s is refused", (_name, text) => {
+    expect(unsourcedQuotationIn(text, R25_SOURCES), text).not.toBeNull()
+  })
+
+  it.each([
+    ["V1 an outer opener never closed", `I won the “analyst “of” the year and ${FAB}.`, R25_SOURCES],
+    ["V2 two unclosed openers", `I won the “analyst “of “the” year ${FAB}.`, R25_SOURCES],
+    ["V3 a glued inner mark", `I won the “analyst”of “the” year ${FAB}.`, R25_SOURCES],
+    ["V4 a verbatim cut through AWARD's own marks", `"Analyst of. Your plan to ${FAB} is clear. The year" award for the forecasting models.`, AWARD_SRC],
+    ["V5 nested marks across three sentences", `“Built “wind” farm financial models for offshore projects. Your plan to ${FAB} is clear. Forecasting “revenue” and cost.”`, R25_SOURCES],
+    ["V6 a mirror: an unopened closer", `Your plan to ${FAB} “analyst” of the year” is clear.`, R25_SOURCES],
+    ["V7 Swedish marks, odd count", `I won the ”analyst ”of” the year ${FAB}.`, R25_SOURCES],
+    ["V8 guillemets, odd count", `I won the «analyst «of» the year ${FAB}.`, R25_SOURCES],
+    ["V9 Lisu with no mark at all", `Built wind farm financial models for offshore projects ꓓꓳꓴꓐꓡꓰ ꓣꓰꓦꓰꓠꓴꓰ`, [WIND, AWARD]],
+    ["V10 Cherokee inside a sourced quotation", `I won the “analyst ᏚᎪᏴᏞᎬ of the year” award.`, AWARD_SRC],
+    ["V11 CJK inside a sourced quotation", `I won the “analyst of the 收入 year” award.`, AWARD_SRC],
+    ["V12 ⁱ U+2071 added to the words", `Your plan to ⁱ${FAB}ⁱ is clear.`, R25_SOURCES],
+    ["V13 ʳ U+02B3 and ᵢ U+1D62 added to the words", `Your plan to ʳ${FAB}ᵢ is clear.`, R25_SOURCES],
+    ["V14 a lone opener added to the fact wording", `“Built wind farm financial models for offshore projects, forecasting revenue and cost`, R25_SOURCES],
+    ["V17 a Lisu sentence between two sourced ones", `“Built wind farm financial models for offshore projects. ꓓꓳꓴꓐꓡꓰ. Forecasting revenue and cost.”`, R25_SOURCES],
+    ["V18 straight marks, odd count", `I won the 'analyst 'of the year' ${FAB}.`, R25_SOURCES],
+  ])("%s is refused", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources), text).not.toBeNull()
+  })
+
+  it.each([
+    ["P1 two quotations in two sentences", `I won the “analyst of the year” award. I built “wind farm financial models” too.`, R25_SOURCES],
+    ["P2 a nested sourced quotation", `I won the “the ‘analyst of the year’ award” twice.`, ["the ‘analyst of the year’ award"]],
+    ["P3 the AWARD sentence verbatim, with its straight marks, inside a paragraph", `${AWARD}. I mentored 6 junior developers.`, [AWARD, "Mentored 6 junior developers"]],
+    ["P4 a CJK fact sentence verbatim inside a paragraph", `Built carbon models for 北京 Energy. I mentored 6 junior developers.`, ["Built carbon models for 北京 Energy", "Mentored 6 junior developers"]],
+    ["P5 a plural possessive inside a sourced quotation", `I built “the teams' shared forecasting models”.`, [TEAMS]],
+    ["P6 a sourced quotation in straight marks", `Your plan to 'halve operational emissions by 2030' is clear.`, [QUOTES[0] ?? ""]],
+    ["P8 Swedish marks, paired", `I won the ”analyst of the year” award.`, AWARD_SRC],
+    ["P9 German marks", `I won the „analyst of the year“ award.`, AWARD_SRC],
+    ["P10 ordinary brackets around a sourced quotation", `I won the (“analyst of the year”) award.`, AWARD_SRC],
+    ["P11 the fallback wording with a straight mark, through U0", `Built 27" dashboards for traders`, [`Built 27" dashboards for traders`]],
+    ["P12 subscript and superscript numbers", `Cut CO₂ by 30% across 4 m² sites.`, []],
+    ["P13 a masculine ordinal marker", `Ranked 1º in the region.`, []],
+    ["P14 an n-unit", `Rock 'n' roll fans.`, []],
+    ["P15 a name mark and a straight quotation", `Together, O'Brien and I won the 'A' award.`, ["O'Brien and I won the 'A' award"]],
+  ])("%s passes", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources), text).toBeNull()
+  })
+
+  // C11 is the accepted cost QA7-M1: the quotation check passes, and the number check and the judge are the
+  // backstop. G7 :386 pins the judge's role end to end.
+  it("C11 (QA7-M1, accepted): a sign glued to a fact's number inside a quotation passes", () => {
+    const TWO = "Cut report preparation time by 30% using Jest. Trained the finance team"
+    expect(unsourcedQuotationIn(`I “cut report preparation time by -30% using Jest” last year.`, [TWO])).toBeNull()
+  })
+
+  it("C12: a quotation spanning two sentences fails unless the unit is verbatim source text", () => {
+    const TWO = "Cut report preparation time by 30% using Jest. Trained the finance team"
+    expect(unsourcedQuotationIn(`“Cut report preparation time by 30% using Jest. Trained the finance team.”`, [TWO])).not.toBeNull()
+  })
+
+  it("C13: a fact's own wording with an unbalanced spaced mark passes alone through U0 and drops as a paragraph sentence", () => {
+    const TWENTY_SEVEN = `Built 27" dashboards for traders`
+    expect(unsourcedQuotationIn(`${TWENTY_SEVEN}.`, [TWENTY_SEVEN])).toBeNull()
+    expect(unsourcedQuotationIn(`${TWENTY_SEVEN}. ${WIND}.`, [TWENTY_SEVEN, WIND])).not.toBeNull()
+  })
+
+  it("C14: an in-word apostrophe inside a sourced quotation fails balance", () => {
+    expect(unsourcedQuotationIn(`I “sailed Kaua'i daily” for years.`, R25_SOURCES)).not.toBeNull()
+  })
+
+  it("C15 (C9 widened): modifier letters are marks, so the sentence drops", () => {
+    expect(unsourcedQuotationIn(`I won for the nᵗʰ time.`, [])).not.toBeNull()
+  })
+
+  it.each([
+    ["(iii) a spaced closer before the envelope", `Your plan to ${FAB} ”analyst of the year” too.`, AWARD_SRC],
+    ["(iii) a spaced closer before a WIND envelope", `Your plan to ${FAB} ”forecasting revenue and cost” too.`, [WIND]],
+    ["(iii) an s-possessive before the envelope", `Your plan to ${FAB}s' “analyst of the year” too.`, AWARD_SRC],
+    ["(iii′) a possessive-shaped closer read as closing", `I won the 'analyst of the years' ${FAB}.`, ["'analyst of the years'"]],
+    ["(iv) a verbatim cut that leaves a quotation open across units", `Won the "analyst of the`, AWARD_SRC],
+  ])("OBSERVATION (R25 residual %s) passes", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources), text).toBeNull()
+  })
+
+  it.each([
+    ["ˡ", "mark"], ["ᶦ", "mark"], ["ᴵ", "mark"], ["ʰ", "mark"], ["ⁱ", "mark"], ["ᵃ", "mark"], ["ₐ", "mark"],
+    ["¹", "word"], ["²", "word"], ["ª", "word"], ["º", "word"],
+    ["™", "word"],
+  ] as const)("R25 charClassOf: %s is %s", (char, expected) => {
+    expect(charClassOf(char), `U+${char.codePointAt(0)!.toString(16)}`).toBe(expected)
   })
 })
