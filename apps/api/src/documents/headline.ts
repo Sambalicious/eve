@@ -20,6 +20,13 @@ export const HEADLINE_MAX_WORDS = 8
 /** Words that carry no meaning about the role, so the profile need not state them. */
 const STOP_WORDS = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "to", "with", "on", "or"])
 
+/**
+ * Separators between two titles held in one entry (design Revision 1, R5). A slash, pipe, semicolon,
+ * comma or arrow splits with or without spaces; an ampersand, plus, dash or the words and/to split only
+ * when written with spaces around them. Words never combine across segments.
+ */
+const TITLE_SEGMENT_BREAK = /\s*(?:\/|\||;|,|→|->)\s*|\s+(?:&|\+|–|—|-|and|to)\s+/gi
+
 export type HeadlineDecision = Readonly<{
   /** The posting title to print, or null when no single profile title supports it. */
   headline: string | null
@@ -50,13 +57,25 @@ export function headlineDecision(
   const wanted = tokensOf(printed)
   // No meaningful word means no claim to support (and a title such as "The" that says nothing).
   if (wanted.length === 0) return { headline: null, missing: 0 }
-  const titles = [...profileTitles, ...approvedTitles].map(tokensOf).filter((title) => title.length > 0)
+  // Every profile segment is its own title, and words never combine across segments (Revision 1, R5).
+  // An approved alternate is one extra single title as the owner wrote it, so it is not split.
+  const titles = [...profileTitles.flatMap(titleSegments), ...approvedTitles].map(tokensOf).filter((title) => title.length > 0)
   let missing = wanted.length
   for (const title of titles) {
     if (supported(title, wanted)) return { headline: printed, missing: 0 }
     missing = Math.min(missing, uncovered(title, wanted))
   }
+  // More than one segment in the posting title is two roles, or a role plus a location, never one title.
+  if (titleSegments(printed).length > 1) return { headline: null, missing }
   return { headline: null, missing }
+}
+
+/** The non-empty title segments of one experience title or posting title (Revision 1, R5). */
+function titleSegments(text: string): string[] {
+  return text
+    .split(TITLE_SEGMENT_BREAK)
+    .map((segment) => segment.replace(/\s+/gu, " ").trim())
+    .filter((segment) => segment !== "")
 }
 
 /**

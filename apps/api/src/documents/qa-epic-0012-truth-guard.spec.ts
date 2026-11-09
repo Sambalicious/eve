@@ -300,13 +300,17 @@ describe("QA EPIC-0012 rule 1: headline support", () => {
     expect(headlineDecision("Head of Sustainability", ["Sustainability Analyst", "Head of Finance"])).toEqual({ headline: null, missing: 1 })
   })
 
-  // BLOCKER QA-B5: design 3d says two titles never combine. One experience entry that records a promotion
-  // or a dual role holds both titles in one string, so its words combine into a title the Candidate never held.
-  it.fails("BLOCKER QA-B5a: 'Head of Sustainability' from one entry 'Sustainability Analyst / Head of Finance'", () => {
+  // R5: one profile entry may hold two titles, and their words never combine into a third.
+  it("BLOCKER QA-B5a: 'Head of Sustainability' from one entry 'Sustainability Analyst / Head of Finance'", () => {
     expect(headlineFor("Head of Sustainability", ["Sustainability Analyst / Head of Finance"])).toBeNull()
   })
-  it.fails("BLOCKER QA-B5b: 'Senior Data Engineer' from one entry 'Data Analyst to Senior Software Engineer'", () => {
+  it("BLOCKER QA-B5b: 'Senior Data Engineer' from one entry 'Data Analyst to Senior Software Engineer'", () => {
     expect(headlineFor("Senior Data Engineer", ["Data Analyst to Senior Software Engineer"])).toBeNull()
+  })
+  it("R5: an '&' title prints only from an owner-approved alternate, never from the profile entry", () => {
+    const title = "Head of Research & Development"
+    expect(headlineFor(title, [title])).toBeNull()
+    expect(headlineFor(title, [], [title])).toBe(title)
   })
 })
 

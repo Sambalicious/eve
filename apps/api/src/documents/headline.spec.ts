@@ -63,8 +63,12 @@ describe("resume headline support (EPIC-0012 rule 1)", () => {
   })
 
   it("drops stop words, so only meaningful words must be supported", () => {
-    expect(headlineFor("Head of Finance and Operations", ["Head of Finance and Operations"])).toBe("Head of Finance and Operations")
+    expect(headlineFor("Head of the Finance Office", ["Head of the Finance Office"])).toBe("Head of the Finance Office")
     expect(headlineFor("Head of Finance", ["Head of Finance"])).toBe("Head of Finance")
+  })
+
+  it("treats a title written with ' and ' as two segments, so it never prints (Revision 1, R5)", () => {
+    expect(headlineFor("Head of Finance and Operations", ["Head of Finance and Operations"])).toBeNull()
   })
 
   it("refuses a title longer than the printed limit", () => {
