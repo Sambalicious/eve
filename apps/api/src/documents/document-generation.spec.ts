@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 
+import { directionFrameWords } from "./company-direction.js"
 import {
+  BRIDGES_LINE,
+  DIRECTION_LINE,
   GENERATION_SYSTEM_PROMPT,
+  generationSystemPrompt,
   aliasFacts,
   withoutEmDashes,
   withRoleHeadings,
@@ -13,6 +17,11 @@ import {
   toResumeContent,
   withoutContactFacts,
 } from "./document-generation.js"
+
+const OFF_OFF = generationSystemPrompt({ bridges: false, direction: false })
+const BRIDGES_ON = generationSystemPrompt({ bridges: true, direction: false })
+const DIRECTION_ON = generationSystemPrompt({ bridges: false, direction: true })
+const BOTH_ON = generationSystemPrompt({ bridges: true, direction: true })
 
 const SECTIONS = [
   {
@@ -99,30 +108,32 @@ describe("prompt text for rules 1, 2 and 4 (EPIC-0012 T6)", () => {
     "foster", "garner", "intricate", "landscape", "pivotal", "showcase", "seamless", "robust", "spearhead",
     "synergy", "testament", "underscore", "vibrant",
   ]
-  const promptLines = GENERATION_SYSTEM_PROMPT.split("\n").filter((text) => !text.includes("the unslop rules"))
+  const promptLines = [...new Set([OFF_OFF, BRIDGES_ON, DIRECTION_ON, BOTH_ON].flatMap((prompt) => prompt.split("\n")))].filter((text) => !text.includes("the unslop rules"))
 
   it("rule 1: the model writes no title line, the backend prints the headline", () => {
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/Never write a title line or headline for the resume: the backend prints the headline/)
   })
 
   it("rule 2: posting field words are lower case, at most two per line, and only in prose lines", () => {
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/name the field, sector or purpose of that work in the posting's own words/)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Use lower case, at most two such words in a line/)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/only in summary lines, experience bullets and cover-letter paragraphs/)
+    expect(BRIDGES_ON).toMatch(/Read <posting> for the field, sector or purpose words it uses for the work/)
+    expect(BRIDGES_ON).toMatch(/in lower case/)
+    expect(BRIDGES_ON).toMatch(/At most two such phrases per line/)
+    expect(BRIDGES_ON).toMatch(/in one summary line or one bullet of that role/)
+    expect(BRIDGES_ON).toMatch(/Do not use these phrases in skills, education or headings/)
   })
 
   it("rule 2: the verb, title, tool, number and scope stay with the fact", () => {
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/The verb, title, tool, number and scope always come from the fact/)
+    expect(BRIDGES_ON).toMatch(/The verb, title, tool, number and scope still come from the fact/)
   })
 
   it("rule 4: one quoted direction sentence, cover letter only, about the employer, no first person", () => {
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/one sentence that quotes them/)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/copy three or more words exactly from one quote/)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/keep them inside quotation marks/)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/address the employer with you or your/)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/use no first-person word/)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Write at most one such sentence/)
-    expect(GENERATION_SYSTEM_PROMPT).toMatch(/never quote a direction in the resume/)
+    expect(DIRECTION_ON).toMatch(/you may write one direction sentence/)
+    expect(DIRECTION_ON).toMatch(/three or more words copied exactly from one quote/)
+    expect(DIRECTION_ON).toMatch(/Your plan to “/)
+    expect(DIRECTION_ON).toMatch(/For the opening words you may use only:/)
+    expect(DIRECTION_ON).toMatch(/It holds no I, my, we or our/)
+    expect(DIRECTION_ON).toMatch(/Write at most one direction sentence/)
+    expect(DIRECTION_ON).toMatch(/never quote a direction in the resume/)
   })
 
   it("keeps Truth comes first and the rule 3 keyword caps intact", () => {
@@ -136,6 +147,68 @@ describe("prompt text for rules 1, 2 and 4 (EPIC-0012 T6)", () => {
   it.each(promptLines.map((text) => [text.slice(0, 60), text] as const))("plain words: %s", (_label, text) => {
     expect(text).not.toMatch(/\u2014/)
     for (const word of BANNED) expect(text.toLowerCase()).not.toContain(word)
+  })
+})
+
+// EPIC-0012 Revision 2 addendum, A1 to A4 and D: every flag state sends the same lines except the two
+// gated ones, and the gated lines are the ones the design names, word for word.
+describe("generation prompt flag states (EPIC-0012 Revision 2 addendum, A1 to A4)", () => {
+  /** A2, word for word (addendum A2). Duplicated on purpose: an edit to the prompt must fail this. */
+  const A2 =
+    "Name the field. Read <posting> for the field, sector or purpose words it uses for the work (for example \"climate finance\" or \"renewable energy\"). For each role, when its facts are an example of one of them, write that phrase once, exactly as the posting writes it, in lower case, as a noun or modifier for the same work, in one summary line or one bullet of that role. Example: the fact \"Built financial models in Excel for 6 wind and solar projects\" becomes \"Built Excel financial models for 6 wind and solar projects in renewable energy and climate finance\". At most two such phrases per line. The verb, title, tool, number and scope still come from the fact. A phrase may name only what the facts show, never a skill, method, tool, responsibility, title, seniority or qualification the facts don't state, and never a requirement from the posting that the facts don't show. When no fact is an example of a phrase, use none. Do not use these phrases in skills, education or headings."
+  /** A4, word for word (addendum A4). */
+  const A4 =
+    "When <company_direction> is present, it holds the employer's own words about where it is going. In the cover letter you may write one direction sentence, in this form only: Your plan to “<three or more words copied exactly from one quote>” is clear. For the opening words you may use only: your, you, plan, aim, goal, target, ambition, commitment, mission, to, of, is, a, the, this, clear. That sentence is about the employer only. It holds no I, my, we or our, no verb of doing, and nothing about the Candidate, fit, trust or whether the work helps. Write the Candidate's facts in separate sentences after it, in the same paragraph, each restating cited facts only, and never refer back to the goal (no \"that\", \"this goal\", \"to support it\"). Write at most one direction sentence, never quote words the block does not hold, and never quote a direction in the resume. When <company_direction> is absent, write none."
+
+  it("the exported constant is the off/off form, and off/off names neither allowance", () => {
+    expect(OFF_OFF).toBe(GENERATION_SYSTEM_PROMPT)
+    expect(OFF_OFF).not.toContain("Name the field")
+    expect(OFF_OFF).not.toContain("may name the field")
+    expect(OFF_OFF).not.toContain("company direction")
+    expect(OFF_OFF).not.toContain("company_direction")
+    expect(OFF_OFF).not.toContain("direction sentence")
+  })
+
+  it("keeps every ungated line byte-identical in all four states", () => {
+    const gated = new Set([BRIDGES_LINE, DIRECTION_LINE])
+    const ungated = (prompt: string) => prompt.split("\n").filter((text) => !gated.has(text))
+    expect(ungated(BRIDGES_ON)).toEqual(ungated(OFF_OFF))
+    expect(ungated(DIRECTION_ON)).toEqual(ungated(OFF_OFF))
+    expect(ungated(BOTH_ON)).toEqual(ungated(OFF_OFF))
+    // Each gated line sits where the old bridge and direction lines sat, in prompt order.
+    expect(BOTH_ON.indexOf(BRIDGES_LINE)).toBeGreaterThan(BOTH_ON.indexOf("Truth comes first."))
+    expect(BOTH_ON.indexOf(DIRECTION_LINE)).toBeGreaterThan(BOTH_ON.indexOf(BRIDGES_LINE))
+  })
+
+  it("bridges on sends A2 verbatim and no direction line", () => {
+    expect(BRIDGES_ON).toContain(A2)
+    expect(BRIDGES_ON).not.toContain(DIRECTION_LINE)
+    expect(BRIDGES_ON).not.toContain("company_direction is present")
+  })
+
+  it("direction on sends A4 verbatim and no bridge line", () => {
+    expect(DIRECTION_ON).toContain(A4)
+    expect(DIRECTION_ON).not.toContain(BRIDGES_LINE)
+    expect(DIRECTION_ON).not.toContain("Name the field")
+  })
+
+  it("both on sends both gated lines, once each", () => {
+    expect(BOTH_ON).toContain(A2)
+    expect(BOTH_ON).toContain(A4)
+    expect(BOTH_ON.split(BRIDGES_LINE)).toHaveLength(2)
+    expect(BOTH_ON.split(DIRECTION_LINE)).toHaveLength(2)
+  })
+
+  it("the old tie wording is gone in every state", () => {
+    for (const prompt of [OFF_OFF, BRIDGES_ON, DIRECTION_ON, BOTH_ON]) expect(prompt).not.toContain("ties the quote to a cited fact")
+  })
+
+  it("every opening word A4 names is a direction frame word", () => {
+    const list = /For the opening words you may use only: ([^.]+)\./.exec(A4)
+    expect(list).not.toBeNull()
+    const named = (list?.[1] ?? "").split(",").map((word) => word.trim())
+    expect(named).toEqual(["your", "you", "plan", "aim", "goal", "target", "ambition", "commitment", "mission", "to", "of", "is", "a", "the", "this", "clear"])
+    for (const word of named) expect(directionFrameWords().has(word), word).toBe(true)
   })
 })
 

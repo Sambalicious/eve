@@ -363,7 +363,7 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     expect(JSON.stringify(storedResume.content)).not.toMatch(/"F\d+"/)
   })
 
-  it("passes stored forward statements as a company_direction block (EPIC-0012 rule 4)", async () => {
+  it("keeps stored forward statements out of the prompt while DOCUMENT_DIRECTION_ENABLED is off (EPIC-0012 Revision 2, 2.4)", async () => {
     await setup()
     const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
     await database.db
@@ -372,12 +372,17 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
       .where("id", "=", jobPostingId)
       .execute()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
     expect((await generate(application.id)).state).toBe("documents_ready")
-    const sent = JSON.stringify(anthropic.requests[0]?.body)
-    expect(sent).toContain("<company_direction>")
-    expect(sent).toContain("Acme aims to reach net zero by 2030")
-    expect(sent).toContain("Acme will run on renewable power by 2040")
+    const sent = FakeAnthropic.promptOf(anthropic.requests[0]!)
+    // Revision 2 addendum, B: the flag gates the block, so a stored quote is neither sent nor lent.
+    expect(sent).not.toContain("<company_direction>")
+    expect(sent).not.toContain("Acme aims to reach net zero by 2030")
+    expect(sent).not.toContain("Acme will run on renewable power by 2040")
+    // Extraction keeps storing the quotes on the posting row, flags off or on.
+    const row = await database.db.selectFrom("job_posting").select("forward_statements").where("id", "=", jobPostingId).executeTakeFirstOrThrow()
+    expect(row.forward_statements).toEqual(["Acme aims to reach net zero by 2030", "Acme will run on renewable power by 2040"])
   })
 
   it("each Application has its own documents", async () => {
