@@ -67,7 +67,7 @@ function isMechanicalLine(
   if (factIds.length === 0) return false
   const line = mechanicalKey(text, kind === "letter_paragraph")
   if (line === "") return false
-  const wordings = factIds.map((id) => mechanicalKey(factTextOf(id, facts, wording)))
+  const wordings = factIds.map((id) => mechanicalKey(factTextOf(id, facts, wording), kind === "letter_paragraph"))
   if (wordings.some((fact) => fact !== "" && fact === line)) return true
   return joinedFactWordings(line, wordings) || listFromOneFact(line, wordings, kind)
 }
