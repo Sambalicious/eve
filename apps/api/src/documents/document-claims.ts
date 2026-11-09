@@ -7,6 +7,21 @@ import { dedupeLines, meaningKey, mechanicalKey } from "./line-text.js"
 
 export type ClaimFailureReason = "unsupported_claim" | "unknown_fact" | "no_fact" | "contact_detail" | "names_target"
 
+/**
+ * EPIC-0012 Revision 2, 2.3: the reason code of a hard fail, for count-only monitoring. A hard fail is a
+ * failure no meaning-check answer can release (the claim and number checks count too, as the design lists).
+ */
+export type HardFailCode =
+  | "borrowed_name"
+  | "gap"
+  | "role_noun"
+  | "support_inflation"
+  | "completion_word"
+  | "posting_term"
+  | "number"
+  | "claim_word"
+  | "names_target"
+
 export type DocumentValidation =
   | Readonly<{ ok: true }>
   | Readonly<{
@@ -16,6 +31,8 @@ export type DocumentValidation =
       claim: string
       /** The words or numbers in it that no cited fact supports. */
       unsupported: string[]
+      /** Set when the failure is a hard fail (see `HardFailCode`); never carries line text. */
+      hardFail?: HardFailCode
     }>
 
 /** What a cover letter may name without a fact: the employer and role it is addressed to. */
@@ -424,7 +441,7 @@ function checkLine(
 ): DocumentValidation | null {
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
-  if (target !== null && namesTarget(line.text, target)) return { ok: false, reason: "names_target", claim: line.text, unsupported: [] }
+  if (target !== null && namesTarget(line.text, target)) return { ok: false, reason: "names_target", claim: line.text, unsupported: [], hardFail: "names_target" }
   // EPIC-0012 rule 4 (design 2e): names_target ran on the full line first. Then one exactly quoted
   // direction span is removed before the claim and number checks, so the employer's goal is not read as a
   // claim about the Candidate. An unquoted or altered quote stays in and fails as before.
@@ -437,26 +454,26 @@ function checkLine(
   // judge, and a completion word outside the quoted span is a hard fail no judge answer can release.
   const directionUsed = stripped !== null
   const completion = directionUsed ? completionWordIn(checked) : null
-  if (completion !== null) return unsupportedClaim(line, [completion])
+  if (completion !== null) return unsupportedClaim(line, [completion], "completion_word")
   const support = supportText(line, facts)
   if (posting !== null) {
     // EPIC-0012 rule 2 (design 1c): hard fails, checked before the meaning check can lend anything.
     const gap = gapKeywordIn(checked, support, posting.gaps)
-    if (gap !== undefined) return unsupportedClaim(line, [gap])
+    if (gap !== undefined) return unsupportedClaim(line, [gap], "gap")
     const noun = roleNounIn(checked, support, posting.roleNouns)
-    if (noun !== undefined) return unsupportedClaim(line, [noun])
+    if (noun !== undefined) return unsupportedClaim(line, [noun], "role_noun")
     // Revision 2, R10: a name the posting writes capitalised or in all caps, and never in lower case, is
     // never lent, in any case, even when the model wrote it in lower case as the generation prompt asks.
     const name = borrowedNameIn(checked, support, posting.names)
-    if (name !== undefined) return unsupportedClaim(line, [name])
+    if (name !== undefined) return unsupportedClaim(line, [name], "borrowed_name")
     const terms = postingTermsIn(checked, support, posting.text)
-    if (terms.length > POSTING_TERM_LIMIT || (terms.length > 0 && !POSTING_TERM_KINDS.has(kind))) return unsupportedClaim(line, terms)
+    if (terms.length > POSTING_TERM_LIMIT || (terms.length > 0 && !POSTING_TERM_KINDS.has(kind))) return unsupportedClaim(line, terms, "posting_term")
   }
   // EPIC-0012 Revision 2, R8: support-role inflation, a hard fail no judge answer can release. Facts are
   // read from their own wording only, never the validation value's heading or employer.
   const citedWording = line.factIds.map((id) => factTextOf(id, facts, wording))
   const inflation = supportInflationVerb(checked, citedWording)
-  if (inflation !== null) return unsupportedClaim(line, [inflation])
+  if (inflation !== null) return unsupportedClaim(line, [inflation], "support_inflation")
   const alreadyJudged = isMeaningChecked(meaningChecked, line)
   // EPIC-0012 Revision 2, 2.1: only a mechanical line passes without the judge; every other line the
   // meaning check can see needs an explicit supported: true. Headings and education are not sent to the
@@ -473,10 +490,10 @@ function checkLine(
       // A reword with no unsupported word still needs the judge: pass a failure it can release.
       return unsupportedClaim(line, [])
     }
-    return unsupportedClaim(line, scope.length > 0 ? scope : numbersIn(checked))
+    return unsupportedClaim(line, scope.length > 0 ? scope : numbersIn(checked), scope.length > 0 ? undefined : "number")
   }
   if (line.factIds.length === 0) return { ok: false, reason: "no_fact", claim: line.text, unsupported }
-  return unsupportedClaim(line, unsupported)
+  return unsupportedClaim(line, unsupported, "claim_word")
 }
 
 /** The posting terms a line would borrow, for the meaning-check prompt (EPIC-0012 rule 2, design 1a). */
@@ -488,8 +505,38 @@ function supportText(line: DocumentLine, facts: ReadonlyMap<string, string>): st
   return line.factIds.map((id) => facts.get(id) ?? "").join(". ")
 }
 
-function unsupportedClaim(line: DocumentLine, unsupported: string[]): DocumentValidation {
-  return { ok: false, reason: "unsupported_claim", claim: line.text, unsupported }
+function unsupportedClaim(line: DocumentLine, unsupported: string[], hardFail?: HardFailCode): DocumentValidation {
+  return hardFail === undefined
+    ? { ok: false, reason: "unsupported_claim", claim: line.text, unsupported }
+    : { ok: false, reason: "unsupported_claim", claim: line.text, unsupported, hardFail }
+}
+
+/**
+ * EPIC-0012 Revision 2, 2.3: how many draft lines (letter: sentences) fail for each hard-fail reason, run on
+ * the model's draft before the meaning check. Counts only: no line text, no fact, no posting word.
+ */
+export function hardFailCounts(
+  resume: ResumeContent,
+  letter: CoverLetterContent,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget | null,
+  contact: ContactHeader | null,
+  posting: PostingGuard | null,
+  wording: FactWording
+): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {}
+  const count = (failure: DocumentValidation | null) => {
+    if (failure !== null && !failure.ok && failure.hardFail !== undefined) counts[failure.hardFail] = (counts[failure.hardFail] ?? 0) + 1
+  }
+  for (const { line, kind } of kindedLines(resume)) count(checkLine(line, facts, null, contact, new Set(), kind, posting, null, wording))
+  // One allowance for the letter, as a validation pass has, so a second direction sentence is not stripped.
+  // A letter line is a paragraph: the direction sentence is stripped from the paragraph, and a completion
+  // word in another of its sentences is then visible (R11).
+  const allowance = directionAllowance()
+  for (const paragraph of letter.paragraphs) {
+    count(checkLine(paragraph, facts, target, contact, new Set(), "letter_paragraph", posting, allowance, wording))
+  }
+  return counts
 }
 
 /** An ATS keyword the posting asks for, the profile does not state, and the line's cited facts don't state. */
@@ -681,4 +728,44 @@ function foldWords(text: string): string {
     .replace(/'s\b/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
+}
+
+/** True when the sentence is a direction sentence: it quotes a stored span inside the frame words (R3, R4). */
+function isDirectionSentence(sentence: string, posting: PostingGuard): boolean {
+  return posting.direction.length > 0 && withoutDirectionQuote(sentence, posting.direction, { used: false }) !== null
+}
+
+/** How many letter paragraphs hold a direction sentence. Counts only, for `documents.direction_used`. */
+export function directionParagraphCount(letter: CoverLetterContent, posting: PostingGuard | null): number {
+  if (posting === null) return 0
+  return letter.paragraphs.filter((paragraph) => sentencesOf(paragraph.text).some((sentence) => isDirectionSentence(sentence, posting))).length
+}
+
+/**
+ * EPIC-0012 Revision 2 addendum, A6: after repair, a letter paragraph whose only sentence is the quoted
+ * direction sentence says nothing, so it is dropped. The last body paragraph is kept (the letter is never
+ * emptied) and counted as an orphan. Returns the letter, how many paragraphs were dropped, and the orphan flag.
+ */
+export function dropOrphanDirection(
+  letter: CoverLetterContent,
+  posting: PostingGuard | null
+): Readonly<{ letter: CoverLetterContent; dropped: number; orphan: boolean }> {
+  if (posting === null || posting.direction.length === 0) return { letter, dropped: 0, orphan: false }
+  const isOrphan = (text: string) => {
+    const sentences = sentencesOf(text)
+    return sentences.length === 1 && isDirectionSentence(sentences[0] ?? text, posting)
+  }
+  const last = letter.paragraphs.length - 1
+  let dropped = 0
+  let orphan = false
+  const paragraphs = letter.paragraphs.filter((paragraph, index) => {
+    if (!isOrphan(paragraph.text)) return true
+    if (index === last || letter.paragraphs.every((other, otherIndex) => otherIndex === index || isOrphan(other.text))) {
+      orphan = true
+      return true
+    }
+    dropped += 1
+    return false
+  })
+  return { letter: dropped === 0 ? letter : { ...letter, paragraphs }, dropped, orphan }
 }

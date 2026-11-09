@@ -23,15 +23,18 @@ import { documentDownloadPath, latestDropReasonOf, queuedPostingDroppedDetailSch
 import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
+import { APP_CONFIG } from "../config/config.module.js"
+import type { SharedRuntimeConfig } from "../config/env.js"
 import type { ApplicationTable, StoredSection, TailoredDocumentTable } from "../db/schema.js"
 import { TenantDatabase } from "../db/tenant-database.js"
 import { type LocalDate, watDate } from "../records/expiry-date.js"
 import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { meaningKey } from "./line-text.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
-import { type LetterTarget, type LineKind, type PostingGuard, dropUnsupportedSentences, fallBackToFactWording, letterBlocksOnlyOnUnjudged, needsMeaningCheck, postingGuard, postingTerms, validateDocument } from "./document-claims.js"
-import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_SYSTEM_PROMPT, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, supportedTexts } from "./meaning-check.js"
+import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, validateDocument } from "./document-claims.js"
+import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, meaningCheckSystemPrompt, supportedTexts } from "./meaning-check.js"
 import {
   GENERATION_EFFORT,
   aliasFacts,
@@ -39,7 +42,7 @@ import {
   withRoleHeadings,
   GENERATION_MAX_OUTPUT_TOKENS,
   GENERATION_PURPOSE,
-  GENERATION_SYSTEM_PROMPT,
+  generationSystemPrompt,
   GENERATION_TIMEOUT_MS,
   buildGenerationPrompt,
   emphasisThemes,
@@ -67,14 +70,19 @@ export type GenerationOutcome = "ready" | "blocked" | "failed" | "busy"
 export class DocumentsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(DocumentsService.name)
   private readonly inFlight = new Set<Promise<unknown>>()
+  private readonly flags: Readonly<{ bridges: boolean; direction: boolean }>
 
   constructor(
     private readonly repository: DocumentsRepository,
     private readonly gateway: ModelGateway,
     private readonly files: CandidateFiles,
     @Inject(CLOCK) private readonly clock: Clock,
-    private readonly tenant: TenantDatabase
-  ) {}
+    private readonly tenant: TenantDatabase,
+    @Inject(APP_CONFIG) config: SharedRuntimeConfig
+  ) {
+    // EPIC-0012 (Revision 2, 2.4): both flags are off unless the config says exactly so.
+    this.flags = { bridges: config.documentBridgesEnabled === true, direction: config.documentDirectionEnabled === true }
+  }
 
   /**
    * F-QA4-02: one api process runs every generation, so at startup nothing can
@@ -238,8 +246,8 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (items.length === 0) return { supported: new Set(), failed: false }
     const result = await this.gateway.generateObject({
       purpose: MEANING_CHECK_PURPOSE,
-      system: MEANING_CHECK_SYSTEM_PROMPT,
-      prompt: buildMeaningCheckPrompt(items),
+      system: meaningCheckSystemPrompt(this.flags),
+      prompt: buildMeaningCheckPrompt(items, { bridges: this.flags.bridges }),
       schema: meaningCheckSchema,
       maxOutputTokens: MEANING_CHECK_MAX_OUTPUT_TOKENS,
       effort: MEANING_CHECK_EFFORT,
@@ -252,7 +260,19 @@ export class DocumentsService implements OnApplicationBootstrap {
       return { supported: new Set(), failed: true }
     }
     const supported = supportedTexts(items, result.object)
-    this.logger.log(JSON.stringify({ event: "documents.meaning_checked", applicationId, checked: items.length, supported: supported.size }))
+    const postingTermItems = items.filter((item) => item.postingTerms.length > 0)
+    const postingTermSupported = postingTermItems.filter((item) => supported.has(meaningKey(item.line.text, item.line.factIds))).length
+    this.logger.log(
+      JSON.stringify({
+        event: "documents.meaning_checked",
+        applicationId,
+        checked: items.length,
+        supported: supported.size,
+        refused: items.length - supported.size,
+        postingTermLines: this.flags.bridges ? postingTermItems.length : 0,
+        postingTermSupported: this.flags.bridges ? postingTermSupported : 0,
+      })
+    )
     return { supported, failed: false }
   }
 
@@ -286,19 +306,24 @@ export class DocumentsService implements OnApplicationBootstrap {
     // EPIC-0012 rule 2: the posting lends lower-case domain wording, never evidence. Gaps are keywords the
     // posting asks for and the profile does not state; a pasted posting has none until evaluated (risk R2).
     const normalisedProfile = normaliseForAts(profileText)
+    // Direction off: no quotes reach the prompt or the guard, so a quoted span fails on its own words. The
+    // forward statements stay stored on the posting row either way.
+    const direction = this.flags.direction ? (posting?.forward_statements ?? []) : []
     const postingTermsGuard = postingGuard(
       posting?.posting_text ?? "",
       application.role_title,
       keywords.filter(({ keyword }) => !containsKeyword(normalisedProfile, keyword)).map(({ keyword }) => keyword),
-      keywords.length > 0,
+      // Bridges off: the posting lends no terms (empty text), so the posting-terms path never runs. Gap skills,
+      // borrowed names and role nouns are hard fails and still run.
+      keywords.length > 0 && this.flags.bridges,
       // EPIC-0012 rule 4: the posting's verified forward-looking quotes. A quote that names the target was
       // dropped when the generation prompt was built (design 2b), so a letter never quotes the employer.
-      posting?.forward_statements ?? []
+      direction
     )
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
-      system: GENERATION_SYSTEM_PROMPT,
-      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets, posting?.forward_statements ?? []),
+      system: generationSystemPrompt(this.flags),
+      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets, direction),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       tier: "documents",
@@ -325,16 +350,35 @@ export class DocumentsService implements OnApplicationBootstrap {
     const wording = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, fact.text] as const)))
     const draftResume = withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact)
     const draftLetter = toCoverLetterContent(generated.coverLetter, target)
+    // EPIC-0012 Revision 2, 2.3: count-only monitoring of the hard fails on the model's draft. Reasons and
+    // counts only, never line text, facts or posting words.
+    const hardFails = hardFailCounts(draftResume, draftLetter, facts, letterTarget, contact, postingTermsGuard, wording)
+    const hardFailTotal = Object.values(hardFails).reduce((sum, count) => sum + count, 0)
+    if (hardFailTotal > 0) this.logger.log(JSON.stringify({ event: "documents.hard_fail", applicationId: id, total: hardFailTotal, reasons: hardFails }))
     const meaning = await this.checkMeaning(id, draftResume, draftLetter, facts, wording, letterTarget, contact, postingTermsGuard)
     const meaningChecked = meaning.supported
     const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked, postingTermsGuard)
     const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)
-    if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
+    // EPIC-0012 Revision 2 addendum, A6: a paragraph left holding only the quoted direction sentence says
+    // nothing about the Candidate, so it is dropped unless it is the letter's last body paragraph.
+    const orphaned = dropOrphanDirection(tailoredLetter.letter, postingTermsGuard)
+    const letterSentencesDropped = tailoredLetter.dropped + orphaned.dropped
+    if (letterSentencesDropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: letterSentencesDropped }))
     if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
+    // EPIC-0012 Revision 2, 2.3: one direction-use record per letter, only when the flag is on and the prompt
+    // offered at least one quote (the quotes not naming the employer or role). Flags and counts only.
+    if (this.flags.direction && direction.length > 0) {
+      const offered = direction.filter((quote) => !namesTarget(quote, letterTarget)).length
+      if (offered > 0) {
+        const draftUsed = directionParagraphCount(draftLetter, postingTermsGuard) > 0
+        const used = directionParagraphCount(orphaned.letter, postingTermsGuard) > 0 ? 1 : 0
+        this.logger.log(JSON.stringify({ event: "documents.direction_used", applicationId: id, offered, used, judgedSupported: draftUsed ? used === 1 : null, orphan: orphaned.orphan ? 1 : 0 }))
+      }
+    }
     // EPIC-0012 rule 3 (Revision 2, R14): the letter holds at most three mentions of one keyword. From the
     // fourth on, the sentence holding it is dropped and a paragraph left empty is dropped while another
     // remains. The letter's last body sentence is never dropped. It never blocks.
-    const cappedLetter = capLetterKeywords(tailoredLetter.letter, keywords)
+    const cappedLetter = capLetterKeywords(orphaned.letter, keywords)
     if (cappedLetter.dropped > 0 || cappedLetter.overCap) {
       this.logger.log(JSON.stringify({ event: "documents.letter_keyword_cap", applicationId: id, mentions: cappedLetter.mentions, dropped: cappedLetter.dropped, overCap: cappedLetter.overCap }))
     }
