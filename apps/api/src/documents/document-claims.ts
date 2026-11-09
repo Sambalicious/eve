@@ -1,4 +1,4 @@
-import { containsKeyword, normaliseForAts } from "../ats/ats-score.js"
+import { normaliseForAts } from "../ats/ats-score.js"
 import { factClaimsMissing, numbersIn, postingTermsIn, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
 import { type DirectionAllowance, directionAllowance, sentencesOf, withoutDirectionQuote } from "./company-direction.js"
 import { containsContactDetail } from "./contact-detail.js"
@@ -45,13 +45,16 @@ const TITLE_NUMBER = /^(?:\d+|i{1,3}|iv|v|vi{0,3}|ix|x)$/
 /**
  * EPIC-0012 rule 2 (design 1a, 1c): what the posting lends the truth guard. `text` is normalised and empty
  * when the posting lends no terms; `gaps` are the posting's ATS keywords the profile does not state;
- * `roleNouns` are the posting title's last meaningful word plus `ROLE_NOUNS`; `direction` holds the
- * posting's verified forward-looking quotes (rule 4, design 2b), already filtered of the target's names.
+ * `roleNouns` are the posting title's last meaningful word plus `ROLE_NOUNS`; `names` are the words the raw
+ * posting capitalises mid-sentence or writes as an all-caps acronym, which no line may borrow in any case
+ * (Revision 1, R2); `direction` holds the posting's verified forward-looking quotes (rule 4, design 2b),
+ * already filtered of the target's names.
  */
 export type PostingGuard = Readonly<{
   text: string
   gaps: readonly string[]
   roleNouns: readonly string[]
+  names: readonly string[]
   direction: readonly string[]
 }>
 
@@ -76,6 +79,7 @@ export function postingGuard(
     text: hasKeywords ? normaliseForAts(postingText.slice(0, POSTING_TEXT_LIMIT)) : "",
     gaps: gapKeywords,
     roleNouns: [...new Set([...(titleNoun === undefined ? [] : [titleNoun]), ...ROLE_NOUNS])],
+    names: borrowedNames(postingText.slice(0, POSTING_TEXT_LIMIT)),
     direction,
   }
 }
@@ -310,6 +314,10 @@ function checkLine(
     if (gap !== undefined) return unsupportedClaim(line, [gap])
     const noun = roleNounIn(checked, support, posting.roleNouns)
     if (noun !== undefined) return unsupportedClaim(line, [noun])
+    // Revision 1, R2: a name the posting capitalises is never lent, in any case, even when the model wrote
+    // it in lower case as the generation prompt asks.
+    const name = borrowedNameIn(checked, support, posting.names)
+    if (name !== undefined) return unsupportedClaim(line, [name])
     const terms = postingTermsIn(checked, support, posting.text)
     if (terms.length > POSTING_TERM_LIMIT || (terms.length > 0 && !POSTING_TERM_KINDS.has(kind))) return unsupportedClaim(line, terms)
   }
@@ -343,9 +351,95 @@ function unsupportedClaim(line: DocumentLine, unsupported: string[]): DocumentVa
 /** An ATS keyword the posting asks for, the profile does not state, and the line's cited facts don't state. */
 function gapKeywordIn(text: string, support: string, gaps: readonly string[]): string | undefined {
   if (gaps.length === 0) return undefined
-  const line = normaliseForAts(text)
-  const cited = normaliseForAts(support)
-  return gaps.find((keyword) => containsKeyword(line, keyword) && !containsKeyword(cited, keyword))
+  const line = gapWords(text)
+  const cited = gapWords(support)
+  return gaps.find((keyword) => {
+    const wanted = gapWords(keyword)
+    return keywordInWords(line, wanted) && !keywordInWords(cited, wanted)
+  })
+}
+
+/** Words the gap matcher ignores, so "accounting for carbon" and "carbon accounting" are the same skill. */
+const GAP_STOPWORDS: ReadonlySet<string> = new Set(["a", "an", "and", "the", "of", "for", "in", "on", "to", "with"])
+
+/** EPIC-0012 rule 2 (Revision 1, R2): words for the gap matcher, singular and without stop words. */
+function gapWords(text: string): string[] {
+  return matchedWords(text)
+    .filter((word) => !GAP_STOPWORDS.has(word))
+    .map(singular)
+}
+
+/**
+ * EPIC-0012 rule 2 (Revision 1, R2): a gap keyword is present when all its words occur within a window of
+ * its word count plus 3 line words, in any order, or as one joined word ("carbonaccounting"). Reordered gap
+ * words count: a reordered skill is the same skill.
+ */
+function keywordInWords(words: readonly string[], wanted: readonly string[]): boolean {
+  if (wanted.length === 0) return false
+  if (words.includes(wanted.join(""))) return true
+  const span = wanted.length + 3
+  for (let start = 0; start < words.length; start++) {
+    const remaining = [...wanted]
+    for (const word of words.slice(start, start + span)) {
+      const at = remaining.indexOf(word)
+      if (at !== -1) remaining.splice(at, 1)
+      if (remaining.length === 0) return true
+    }
+  }
+  return false
+}
+
+/** EPIC-0012 rule 2 (Revision 1, R2): a posting name in the line that no cited fact states in any case. */
+function borrowedNameIn(text: string, support: string, names: readonly string[]): string | undefined {
+  if (names.length === 0) return undefined
+  const wanted = new Set(names)
+  const cited = new Set(matchedWords(support))
+  return matchedWords(text).find((word) => wanted.has(word) && !cited.has(word))
+}
+
+/**
+ * EPIC-0012 rule 2 (Revision 1, R2): words compared case-insensitively, after dotted acronyms are joined
+ * ("e.s.g" to "esg") and hyphens and slashes are split into spaces ("carbon-accounting" to "carbon accounting").
+ */
+function matchedWords(text: string): string[] {
+  return text
+    .replace(/\b(?:\p{L}\.){2,}\p{L}\b/gu, (dotted) => dotted.replaceAll(".", ""))
+    .toLowerCase()
+    .replace(/[-/]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(" ")
+    .filter((word) => word !== "")
+}
+
+/**
+ * EPIC-0012 rule 2 (Revision 1, R2): the words the raw posting capitalises as names. A word counts when the
+ * posting writes it with a capital letter that does not start a sentence, or as an all-caps acronym of 2 to
+ * 6 characters, and never writes it in lower case. A posting that writes a domain word only in a
+ * capitalised heading therefore cannot lend it, which fails safe as a dropped line.
+ */
+function borrowedNames(postingText: string): string[] {
+  // Dotted acronyms are one word ("E.S.G." is "ESG"), as in `matchedWords`.
+  const text = postingText.replace(/\b(?:\p{L}\.){2,}\p{L}\b/gu, (dotted) => dotted.replaceAll(".", ""))
+  const matches = [...text.matchAll(/[\p{L}\p{N}]+/gu)]
+  const writtenLowerCase = new Set(matches.filter((match) => match[0] === match[0].toLowerCase()).map((match) => match[0]))
+  const names = new Set<string>()
+  for (const match of matches) {
+    const word = match[0]
+    if (word.length < 2 || !/\p{Lu}/u.test(word)) continue
+    const lower = word.toLowerCase()
+    if (writtenLowerCase.has(lower)) continue
+    const acronym = /^[\p{Lu}\p{N}]{2,6}$/u.test(word)
+    const midSentence = !startsSentence(text.slice(0, match.index ?? 0))
+    if (acronym || midSentence) names.add(lower)
+  }
+  return [...names]
+}
+
+/** True when `before` ends at a sentence boundary, so the next capital is ordinary sentence case. */
+function startsSentence(before: string): boolean {
+  const trimmed = before.trimEnd()
+  return trimmed === "" || /[.!?;:]$/.test(trimmed) || /\n\s*$/.test(before)
 }
 
 /** A role noun in the line that its cited facts do not state, matched whole and across a plural. */

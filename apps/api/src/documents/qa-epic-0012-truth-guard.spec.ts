@@ -137,25 +137,49 @@ describe("QA EPIC-0012 rule 2: a line may not borrow evidence from the posting",
     expect(validateDocument(summary(text, "API"), facts, null, null, NONE, GUARD)).toEqual({ ok: true })
   })
 
-  // BLOCKER QA-B2: design 1c/1f make acronyms, qualifications and gap skills hard fails. The hard fail keys
-  // on a capital letter or on the gap keyword's exact phrase, and the generation prompt tells the model to
-  // write posting words in lower case. A lower-case acronym or qualification, or a gap keyword hyphenated or
-  // reordered, goes to the judge instead, and passes on supported: true.
-  it.fails("BLOCKER QA-B2a: lower-case 'esg reporting' (acronym) passes when judged", () => {
+  // BLOCKER QA-B2: design Revision 1 R2 makes acronyms, qualifications and gap skills hard fails in any
+  // case and through hyphens and word order, because the generation prompt tells the model to write posting
+  // words in lower case.
+  it("BLOCKER QA-B2a: lower-case 'esg reporting' (acronym) passes when judged", () => {
     const text = "Built wind farm financial models for esg reporting, forecasting revenue and cost."
     expect(validateDocument(summary(text), FACTS, null, null, judged(text), GUARD).ok).toBe(false)
   })
-  it.fails("BLOCKER QA-B2b: lower-case 'cfa' (qualification) passes when judged", () => {
+  it("BLOCKER QA-B2b: lower-case 'cfa' (qualification) passes when judged", () => {
     const text = "Built wind farm financial models as a cfa charterholder, forecasting revenue and cost."
     expect(validateDocument(summary(text), FACTS, null, null, judged(text), GUARD).ok).toBe(false)
   })
-  it.fails("BLOCKER QA-B2c: gap keyword hyphenated, 'carbon-accounting', passes when judged", () => {
+  it("BLOCKER QA-B2c: gap keyword hyphenated, 'carbon-accounting', passes when judged", () => {
     const text = "Built wind farm financial models with carbon-accounting, forecasting revenue and cost."
     expect(validateDocument(summary(text), FACTS, null, null, judged(text), GUARD).ok).toBe(false)
   })
-  it.fails("BLOCKER QA-B2d: gap keyword reordered, 'accounting for carbon', passes when judged", () => {
+  it("BLOCKER QA-B2d: gap keyword reordered, 'accounting for carbon', passes when judged", () => {
     const text = "Built wind farm financial models with accounting for carbon, forecasting revenue and cost."
     expect(validateDocument(summary(text), FACTS, null, null, judged(text), GUARD).ok).toBe(false)
+  })
+  it.each([
+    ["a joined gap keyword", "Built wind farm financial models with carbonaccounting, forecasting revenue and cost."],
+    ["a dotted acronym", "Built wind farm financial models for e.s.g reporting, forecasting revenue and cost."],
+  ])("%s is a hard fail in code and never reaches the judge", (_name, text) => {
+    expect(validateDocument(summary(text), FACTS, null, null, judged(text), GUARD).ok).toBe(false)
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", GUARD)).toBe(false)
+  })
+  it.each([
+    ["an acronym", "Built wind farm financial models for esg reporting, forecasting revenue and cost."],
+    ["a qualification", "Built wind farm financial models as a cfa charterholder, forecasting revenue and cost."],
+    ["a hyphenated gap keyword", "Built wind farm financial models with carbon-accounting, forecasting revenue and cost."],
+    ["a reordered gap keyword", "Built wind farm financial models with accounting for carbon, forecasting revenue and cost."],
+  ])("%s fails in code and never reaches the judge", (_name, text) => {
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", GUARD)).toBe(false)
+  })
+  it("a posting phrase the posting writes in lower case still reaches the judge", () => {
+    const text = "Built wind farm financial models for renewable energy, forecasting revenue and cost."
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", GUARD)).toBe(true)
+    expect(validateDocument(summary(text), FACTS, null, null, judged(text), GUARD)).toEqual({ ok: true })
+  })
+  it("a gap keyword the cited facts state in another case is not a hard fail", () => {
+    const facts = new Map([["WIND", "Built wind farm financial models for Carbon Accounting, forecasting revenue and cost"]])
+    const text = "Built wind farm financial models for carbon accounting, forecasting revenue and cost."
+    expect(validateDocument(summary(text, "WIND"), facts, null, null, NONE, GUARD).ok).toBe(true)
   })
 })
 

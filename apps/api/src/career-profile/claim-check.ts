@@ -190,6 +190,9 @@ export const QUALIFICATION_WORDS: ReadonlySet<string> = new Set([
 export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
   ...TITLE_WORDS,
   ...QUALIFICATION_WORDS,
+  // EPIC-0012 rule 2 (design Revision 1, R2): qualification acronyms that are claims even when the posting
+  // does not name them and the line writes them in lower case.
+  "cfa", "acca", "cpa", "aca", "cima", "pmp", "prince2", "cissp", "frm", "leed", "iema", "nebosh", "cips", "cfp",
   // Skills and tools commonly written in lower case.
   "kubernetes", "k8s", "docker", "terraform", "ansible", "aws", "gcp", "azure", "rust", "golang", "go", "python",
   "java", "kotlin", "swift", "scala", "ruby", "rails", "php", "laravel", "django", "flask", "c++", "c#", "dotnet",
