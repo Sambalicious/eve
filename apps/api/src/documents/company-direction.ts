@@ -166,6 +166,14 @@ const PLAIN_PUNCTUATION: ReadonlySet<string> = new Set([
   "‐", "‒", "–", "—", "―", "−", "·", "•", "°", "×", "±", "‰", "©", "®", "§", "⁄",
 ])
 
+/**
+ * EPIC-0012 Revision 7, R25 step 1: a character whose own Unicode category is a mark category is a mark
+ * whatever its NFKC form is. Modifier letters (Lm, the superscript letters), modifier symbols (Sk), every
+ * combining mark, format, private use, surrogate, unassigned, line and paragraph separator, and the
+ * remaining controls are never word characters.
+ */
+const MARK_CATEGORY = /^[\p{Lm}\p{Sk}\p{M}\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Cc}]$/u
+
 const DIGIT_CODE_POINT = /^\p{Nd}$/u
 const WORD_LETTER_CODE_POINT = /^[\p{Lu}\p{Ll}\p{Lt}]$/u
 const THREE_SCRIPTS = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]$/u
@@ -177,10 +185,13 @@ function isWordCodePoint(char: string): boolean {
   return WORD_LETTER_CODE_POINT.test(char) && !NOT_WORD_LETTERS.has(char) && THREE_SCRIPTS.test(char)
 }
 
-/** The class of one code point (R24 step 1): word, space, plain or mark. */
+/** The class of one code point (R24 step 1, category first from R25 step 1): word, space, plain or mark. */
 export function charClassOf(char: string): "word" | "space" | "plain" | "mark" {
   const folded = char.normalize("NFKC")
   if (SPACE_CHARACTERS.has(char) || folded === " ") return "space"
+  // R25 step 1: the character's own category decides before its NFKC form, so a modifier letter whose
+  // compatibility form is a Latin letter is still a mark.
+  if (MARK_CATEGORY.test(char)) return "mark"
   const points = [...folded]
   if (points.length > 0 && points.every(isWordCodePoint)) return "word"
   if (points.every((point) => isWordCodePoint(point) || PLAIN_PUNCTUATION.has(point) || CURRENCY_CODE_POINT.test(point))) return "plain"

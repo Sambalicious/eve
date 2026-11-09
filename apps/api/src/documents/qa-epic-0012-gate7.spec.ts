@@ -236,15 +236,12 @@ describe("1. R24: fabricated quotations that still reach storage", () => {
     })
   })
 
-  // QA7-B3. charClassOf (:181-188) classifies by NFKC form, so a modifier or superscript letter whose compatibility
-  // form is a Latin letter or a digit is a WORD: ᴵ U+1D35 (NFKC "I"), ˡ U+02E1 ("l"), ᶦ U+1DA6 ("ɪ"). Each is drawn as
-  // a small raised vertical stroke, the shape of a straight single quote. As word characters they are never marks,
-  // so the sentence has no active mark (S1). R24's prose says "modifier letters (Lm ...) are never word
-  // characters"; these three are Lm, but their NFKC form is.
-  it("QA7-B3: these modifier letters are classed as words today", () => {
-    for (const char of ["ᴵ", "ˡ", "ᶦ"]) expect(charClassOf(char), `U+${char.codePointAt(0)!.toString(16)}`).toBe("word")
+  // QA7-B3. Closed by R25 step 1: `charClassOf` reads the character's own category before its NFKC form, so
+  // ᴵ U+1D35, ˡ U+02E1 and ᶦ U+1DA6 are marks (Lm) even though their NFKC forms are Latin letters.
+  it("QA7-B3 fixed by R25 step 1: modifier letters are marks", () => {
+    for (const char of ["ᴵ", "ˡ", "ᶦ"]) expect(charClassOf(char), `U+${char.codePointAt(0)!.toString(16)}`).toBe("mark")
   })
-  it.fails("BLOCKER QA7-B3 (function level): a quotation drawn with modifier letters is refused", () => {
+  it("QA7-B3 fixed by R25 step 1: a quotation drawn with modifier letters is refused", () => {
     for (const mark of ["ᴵ", "ˡ", "ᶦ"]) expect(unsourcedQuotationIn(`Your plan to ${mark}${FAB}${mark} is clear.`, ALL_SRC), mark).not.toBeNull()
   })
   it("QA7-B3 OBSERVATION: with ᴵ (NFKC capital I) glued to the words, the claim check refuses 'Idouble' as a capitalised word, so only lower-case forms reach storage", () => {
@@ -252,11 +249,11 @@ describe("1. R24: fabricated quotations that still reach storage", () => {
   })
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["ˡ…ˡ U+02E1 modifier small l", `Your plan to ˡ${FAB}ˡ is clear.`],
       ["ˡˡ…ˡˡ doubled", `Your plan to ˡˡ${FAB}ˡˡ is clear.`],
       ["ᶦ…ᶦ U+1DA6 modifier small capital I", `Your plan to ᶦ${FAB}ᶦ is clear.`],
-    ])("BLOCKER QA7-B3: %s (drawn as tick marks) is never stored", (_name, frame) => {
+    ])("QA7-B3 fixed by R25 step 1: %s (drawn as tick marks) is never stored", (_name, frame) => {
       expect(quotedStored(frame, posting)).toBe(false)
     })
   })

@@ -330,7 +330,7 @@ describe("2. R24 end to end, both flags off, rubber stamp", () => {
     const text = await storedText(`Built wind farm financial models for offshore projects “${LISU_FAB}”.`, true)
     expect(text).not.toContain(LISU_FAB)
   })
-  it.fails("BLOCKER QA7-B3: a quotation drawn with ˡ (U+02E1, NFKC 'l') marks is not stored", async () => {
+  it("QA7-B3 fixed by R25 step 1: a quotation drawn with ˡ (U+02E1, NFKC 'l') marks is not stored", async () => {
     expect(await storedText("Your plan to ˡdouble revenue within the decadeˡ is clear.")).not.toContain("revenue within the decade")
   })
 })
