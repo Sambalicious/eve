@@ -70,4 +70,16 @@ describe("letter keyword cap (EPIC-0012 rule 3, Revision 2 R14)", () => {
     expect(result.letter.greeting).toBe("Dear React Hiring Team,")
     expect(result.letter.closing).toBe("React regards,")
   })
+
+  it("reports each trimmed paragraph with its original, so a judge verdict can follow the trim (R14 fix)", () => {
+    const result = capLetterKeywords(letter(["I built React screens. I tested React code.", "I shipped React apps. I like plain work. I wrote React docs."]), [REACT])
+    expect(result.trimmed).toHaveLength(1)
+    expect(result.trimmed[0]?.from.text).toBe("I shipped React apps. I like plain work. I wrote React docs.")
+    expect(result.trimmed[0]?.to.text).toBe("I shipped React apps. I like plain work.")
+    expect(result.letter.paragraphs[1]).toEqual(result.trimmed[0]?.to)
+  })
+
+  it("reports nothing trimmed when nothing is cut", () => {
+    expect(capLetterKeywords(letter(["I built React screens."]), [REACT]).trimmed).toEqual([])
+  })
 })

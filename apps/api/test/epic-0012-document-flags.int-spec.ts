@@ -250,6 +250,23 @@ describe("EPIC-0012 flags on: prompts, direction use and count-only logs", () =>
   }, 60_000)
 })
 
+describe("EPIC-0012 R14 fix: a judged paragraph the keyword cap trims keeps its verdict", () => {
+  it("stores the trimmed paragraph and does not block the letter", async () => {
+    const postingId = await rankedPosting()
+    const CAPPED = "I built Excel models for wind farm projects. I forecast revenue in Excel. I forecast cost in Excel. I built Excel models for offshore projects."
+    anthropic.replyWithObject({ ...REPLY, coverLetter: { paragraphs: [{ text: CAPPED, factIds: ["F1"] }, { text: FACT_PARAGRAPH, factIds: ["F2"] }] } })
+    supportAll()
+    const applicationId = await generate(candidate, postingId)
+    const detail = (await database.db.selectFrom("application").select("state").where("id", "=", applicationId).executeTakeFirstOrThrow()).state
+    expect(detail).toBe("documents_ready")
+    const letter = (await stored(applicationId, "cover_letter")) as CoverLetterContent
+    const first = letter.paragraphs[0]?.text ?? ""
+    expect((first.match(/Excel/g) ?? []).length).toBeLessThanOrEqual(3)
+    expect(first).toContain("I built Excel models for wind farm projects.")
+    expect(first).not.toContain("offshore projects.")
+  }, 60_000)
+})
+
 describe("EPIC-0012 flags off: the gated prompt lines, blocks and log are absent", () => {
   it("a second app built with both flags off sends neither gated line and no direction block", async () => {
     const offApp = await createTestApp({

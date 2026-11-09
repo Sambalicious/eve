@@ -28,6 +28,11 @@ export type LetterKeywordCap = Readonly<{
   dropped: number
   /** True when the cap would have emptied the body, so one over-cap sentence stayed (R14). */
   overCap: boolean
+  /**
+   * Paragraphs whose sentences were trimmed: the paragraph as it came in and as it left. The caller carries
+   * a judge verdict from `from` to `to`, since a subset of judged sentences is still judged (R14 fix).
+   */
+  trimmed: ReadonlyArray<Readonly<{ from: DocumentLine; to: DocumentLine }>>
 }>
 
 /** Drops the body sentences holding the fourth and later mentions of a keyword. Never blocks. */
@@ -38,6 +43,7 @@ export function capLetterKeywords(letter: CoverLetterContent, keywords: readonly
   const counted = new Map<string, number>()
   let mentions = 0
   let dropped = 0
+  const trimmed: Array<{ from: DocumentLine; to: DocumentLine }> = []
   const capped = letter.paragraphs.map((paragraph): DocumentLine | null => {
     const sentences = sentencesOf(paragraph.text)
     const kept: string[] = []
@@ -53,13 +59,15 @@ export function capLetterKeywords(letter: CoverLetterContent, keywords: readonly
     }
     if (kept.length === 0) return null
     if (kept.length === sentences.length) return paragraph
-    return { ...paragraph, text: kept.join(" ") }
+    const to = { ...paragraph, text: kept.join(" ") }
+    trimmed.push({ from: paragraph, to })
+    return to
   })
   const paragraphs = capped.filter((paragraph): paragraph is DocumentLine => paragraph !== null)
-  if (paragraphs.length > 0) return { letter: { ...letter, paragraphs }, mentions, dropped, overCap: false }
+  if (paragraphs.length > 0) return { letter: { ...letter, paragraphs }, mentions, dropped, overCap: false, trimmed }
   // Never drop the letter's last body sentence: the body stays, over the cap, and the caller logs `overCap`.
   const last = letter.paragraphs[letter.paragraphs.length - 1]
-  if (last === undefined) return { letter, mentions, dropped, overCap: false }
+  if (last === undefined) return { letter, mentions, dropped, overCap: false, trimmed: [] }
   const lastSentences = sentencesOf(last.text)
   const lastSentence = lastSentences[lastSentences.length - 1] ?? last.text
   return {
@@ -67,6 +75,7 @@ export function capLetterKeywords(letter: CoverLetterContent, keywords: readonly
     mentions,
     dropped: Math.max(0, dropped - 1),
     overCap: true,
+    trimmed: lastSentence === last.text ? [] : [{ from: last, to: { ...last, text: lastSentence } }],
   }
 }
 

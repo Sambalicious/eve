@@ -382,6 +382,12 @@ export class DocumentsService implements OnApplicationBootstrap {
     if (cappedLetter.dropped > 0 || cappedLetter.overCap) {
       this.logger.log(JSON.stringify({ event: "documents.letter_keyword_cap", applicationId: id, mentions: cappedLetter.mentions, dropped: cappedLetter.dropped, overCap: cappedLetter.overCap }))
     }
+    // A paragraph the cap trimmed keeps the verdict of the paragraph it came from: the remaining sentences
+    // are a subset of judged sentences. Hard fails still run on the trimmed text in the validation below.
+    const finalChecked = new Set(meaningChecked)
+    for (const { from, to } of cappedLetter.trimmed) {
+      if (meaningChecked.has(meaningKey(from.text, from.factIds))) finalChecked.add(meaningKey(to.text, to.factIds))
+    }
     // EPIC-0012 rule 3: a repeated keyword, or a line packed with keywords, falls back to its plain fact
     // wording. Stuffing never blocks; the score below is taken on the repaired text.
     const density = keywordDensity(resumeLineRefs(tailoredResume.resume), keywords)
@@ -407,11 +413,11 @@ export class DocumentsService implements OnApplicationBootstrap {
       ["cover_letter", cappedLetter.letter],
     ]
     for (const [kind, content] of documents) {
-      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked, postingTermsGuard, wording)
+      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, finalChecked, postingTermsGuard, wording)
       if (!validation.ok) {
         // EPIC-0012 Revision 2, R16: a failed judge call must not become a claim block when the letter
         // blocks only on reworded lines it never judged. That is a retryable provider error.
-        if (kind === "cover_letter" && meaning.failed && letterBlocksOnlyOnUnjudged(cappedLetter.letter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)) {
+        if (kind === "cover_letter" && meaning.failed && letterBlocksOnlyOnUnjudged(cappedLetter.letter, facts, letterTarget, contact, finalChecked, postingTermsGuard, wording)) {
           await this.repository.markFailed(id, "provider_error", now())
           return "failed"
         }
