@@ -663,3 +663,192 @@ Flags gate prompt lines, the `<posting_terms>` block and 1e, the `<company_direc
 Hard fails, caps, R11 to R16 always run; quote storage always runs. Add A5 (judge: supporting action to ownership
 is false) and A6 (drop orphan quote paragraph). Log `refused`, `postingTermLines/Supported`, `hard_fail.reasons`,
 `direction_used`. Leave O2 (pre-epic) and P2. Live rerun: 12 runs, 40 calls, flags on in harness only.
+
+## Revision 3 (after QA gate 3 on candidate 66c33c15 + e4d9cb48): repair wave 3 of 3, the last
+
+Source: `test-plan.r3.md`, `qa-epic-0012-gate3.spec.ts` (unit, "G3") and `qa-epic-0012-gate3.int-spec.ts`
+("G3i"), commit 6e15b5ef on `epic-0012/qa-gate3`. This section wins over everything above. Paths are under
+`apps/api/src/`. Principle 2.1 holds: code decides only "mechanical" and "hard fail"; every fix below either
+removes text or refuses it, and none lends a judge verdict to text the judge did not see. No prompt changes in
+this wave: both generation prompts and both judge prompts stay byte-identical in all four flag states.
+
+### Owners
+
+| Item | Owner | Why |
+|---|---|---|
+| B1 cap re-runs hard fails | Design gap (R14 said "never blocks" but not what to do when trimmed text fails) | R17 |
+| B3 someone else's title | Design gap (R5 made " to " a separator; R12 accepted a run anywhere in a segment) | R18 |
+| B4 unsourced quotation | Design gap (2e only stripped stored spans; nothing checked a span's origin) | R19 |
+| B2 completion forms | Design gap (R11 closed list of forms) | R20 |
+
+### R17 The cap never blocks: settle trimmed paragraphs (QA3-B1, and QA3-M1)
+
+Keep the hard-fail re-run on trimmed text: it is useful ("I tested X. I led the migration." passes R8 whole and
+is caught once trimmed). What changes is the outcome of a failure: a trimmed paragraph that fails is dropped,
+never blocked on, and never waved through.
+
+New exported pure function in `documents/document-claims.ts` (it needs `checkLine`):
+
+```ts
+export function settleCappedLetter(
+  capped: LetterKeywordCap, facts, target: LetterTarget, contact, meaningChecked: ReadonlySet<string>,
+  posting: PostingGuard | null, wording: FactWording
+): Readonly<{ letter: CoverLetterContent; checked: ReadonlySet<string>; paragraphsDropped: number; restored: number }>
+```
+
+1. `checked` = `meaningChecked` plus, for each `capped.trimmed` `{from, to}` where `isMeaningChecked(meaningChecked,
+   from)`, `meaningKey(to.text, to.factIds)`. This moves the carry loop out of `documents.service.ts:387-390`
+   unchanged. A mechanical `from` carries nothing (a dropped clause is not mechanical, 2.1).
+2. Walk `capped.letter.paragraphs` in order with one `directionAllowance()`, as `validateDocument` does. A
+   paragraph not in `trimmed` is kept as is (a trial allowance is committed only when it passes; if it fails it
+   is still kept, so validation blocks exactly as it would have with no cap).
+3. A paragraph that is a trimmed `to` fails when `checkLine(to, …, checked, "letter_paragraph", posting, trial,
+   wording)` returns a failure, **or** (M1) `posting` holds direction quotes and every sentence of `to` is a
+   direction sentence (`isDirectionSentence`). A failing `to` is dropped (`paragraphsDropped += 1`) when at
+   least one other body paragraph is kept in the result; otherwise the paragraph is replaced by its `from`
+   (`restored += 1`): the letter goes back over the cap, which R14 already allows for the last body text.
+4. Identify trimmed paragraphs by object identity. `capLetterKeywords`'s `overCap` branch currently builds the
+   trimmed object twice (`letter-keyword-cap.ts:74` and `:78`); build it once and use the same object in both.
+
+Service (`documents.service.ts`): replace lines 385-390 with one `settleCappedLetter(cappedLetter, facts,
+letterTarget, contact, meaningChecked, postingTermsGuard, wording)` call. Use `settled.letter` for the stored
+cover letter, for `validateDocument` and for `letterBlocksOnlyOnUnjudged`; use `settled.checked` as
+`finalChecked`. The `documents.letter_keyword_cap` event gains `paragraphsDropped` (count) and reports `overCap:
+cappedLetter.overCap || settled.restored > 0`; it fires when any of `dropped`, `paragraphsDropped`, `overCap` is
+non-zero. Counts only.
+
+Must flip to `it`: G3 `:320`, `:332` (B1), `:388` (M1); G3i `:325`. The G3 `finish` helper must call
+`settleCappedLetter` between `capLetterKeywords` and validation, in the service's order; that is the only helper
+change. Stay green: G3 `:308`, `:338`, `:347`, `:357`, `:1006`, and `letter-keyword-cap.spec.ts`.
+Must not change: `capLetterKeywords`'s counting, `dropped` and `trimmed` semantics; A6 (`dropOrphanDirection`)
+and its place before the cap; `direction_used` (computed before the cap, as now).
+
+### R18 Headline: the run is the title, not a phrase inside one (QA3-B3)
+
+Supersedes R12's "inside one profile segment" and R5's " to " separator. Applies to profile experience titles
+only; the posting-title rules (printable title, more than one segment gives null) are unchanged.
+
+1. **Relation cut.** Before splitting, cut each profile title at the first whole word (case-insensitive) in
+   `TITLE_RELATION_WORDS` = to, under, for, reporting, reports, reported, supporting, supports, supported,
+   assisting, assists, assisted, serving, serves, served. Keep only the text before it. Remove `to` from
+   `TITLE_SEGMENT_BREAK`. ("Assistant to the Head of Finance" keeps "Assistant"; "Data Analyst to Senior Software
+   Engineer" keeps "Data Analyst"; "Head of Finance for EMEA" keeps "Head of Finance".)
+2. **Segments.** Split as R5, plus "(", ")", "[", "]" as breaks with or without spaces.
+3. **Trailing period.** From the end of each segment's tokens, remove a run of tokens that are numbers, title
+   levels (i, ii, iii, iv, v), month names, "present", "current", "now", "date", optionally led by one of from,
+   since, until, till, in. ("Head of Finance from 2023" reads "head of finance"; "Engineer II" reads "engineer".)
+4. **Match.** A segment supports the posting title when, for some join variant of each side (3c), the segment's
+   tokens are `P + run`, where `run` is the posting title's tokens exactly and every token of `P` is in
+   `HEADLINE_STEP_DOWN_WORDS` = senior, junior, lead, principal, staff (sr and jr already map to these). Nothing
+   may follow the run. Approved alternates use the same `supported()` test, unsplit and uncut.
+
+Effects: "Deputy / Assistant / Associate Head of Finance", "Head of Finance Intern / Trainee", "X reporting to /
+under / for the Head of Finance", "PA to Head of Finance" all give null. "Senior Consultant" still prints
+"Consultant", "Junior Engineer" still prints "Engineer". "Sustainability Analyst (Head of Finance from 2023)"
+still prints "Head of Finance" (headline.spec.ts:23, G3 `:771`).
+
+Cost, accepted (fail closed; an owner-approved alternate, 3h, is the way out): a promotion written "Analyst
+promoted to Head of Finance" or "Analyst, later Head of Finance" no longer supports "Head of Finance"; "Associate
+Consultant" no longer prints "Consultant"; "Head of Sustainability Reporting" no longer prints "Head of
+Sustainability" (a step up, so this is right); a posting title holding a relation word ("Assistant to the CFO")
+prints only from an approved alternate. `missing` (log only) is unchanged.
+
+Must flip to `it`: G3 `:798` (9 rows), `:813` (5 rows). G3 `:822` OBSERVATION: keep the "Junior Engineer" row;
+move "Head of Sustainability Reporting" to a null expectation citing R18. Stay green: `headline.spec.ts` (every
+case), truth-guard `:284-318`, G2 `:192-220`, G3 `:733-793`. Report any other changed case.
+
+### R19 A quotation must come from somewhere (QA3-B4), flag-independent hard fail
+
+Decision: a deterministic check in code, not the judge. Giving the judge the posting or the stored quotes would
+change the judge prompt (cache prefix, every prompt spec, a new injection surface) and still leave a rubber
+stamp able to pass a fabricated quote. Provenance is a string question; code answers it exactly.
+
+New export in `documents/company-direction.ts`: `unsourcedQuotationIn(text: string, sources: readonly string[]):
+string | null`, returning the first quoted span that no source backs, or null.
+- Quoted spans: double marks `"…"`, `“…”`, `„…“`, `«…»`; and single `‘…’` or `'…'` only when the opening mark
+  follows a line start, space or "(" and the closing mark is not followed by a letter or digit (so "I'm", "the
+  teams' goals" are not quotes). A sentence with an odd count of double marks returns that sentence's text
+  (unbalanced quote, fail closed).
+- Tokens: split on whitespace, strip leading and trailing punctuation including all the quote marks above and
+  brackets, fold case. A span with no token is ignored.
+- Backed: the span's tokens are a contiguous run of one source's tokens (any length, one token included).
+- Sources, built in `checkLine`: `posting?.direction ?? []` (already empty with direction off) plus each cited
+  fact's validation text (`facts.get(id)`, fact plus heading). The posting text itself is **not** a source: with
+  direction off nothing may be quoted from the posting, and with it on only the verified quotes may.
+
+In `checkLine`, right after the `names_target` check and before `withoutDirectionQuote`, for every kind except
+`experience_heading` and `education`: a non-null result returns `unsupportedClaim(line, [span], "unsourced_quote")`.
+Add `"unsourced_quote"` to `HardFailCode` (so `hardFailCounts` and `documents.hard_fail.reasons` count it; the
+span is never logged). Being an `unsupported_claim`, it trims like any hard fail: the letter loses the quote
+sentence (`supportedSentences`), a bullet falls back, a summary or skills line drops. `needsMeaningCheck` returns
+false for it, so it never reaches the judge. Stripping (R3, exact case), R4 and R11 are unchanged; provenance is
+an extra gate before them.
+
+Must flip to `it`: G3 `:986` (both rows), G3i `:338` (both rows; the letter is stored without the quote sentence,
+state `documents_ready`). G3 `:976` OBSERVATION row "a cut in the middle of a word" (“alve operational
+emissions”) now fails in code: change that row to "never stored" citing R19; the "two-word cut" row stays an
+observation. Add unit cases: a quoted phrase from a cited fact passes; a quoted posting phrase that is not a stored
+quote fails with both flags off; an apostrophe ("I'm", "teams'") is not a quote; an unbalanced “ fails. Stay green:
+every G1, G2 and G3 rule-4 row, `company-direction.spec.ts`, and the 2.4 flag-state specs.
+
+### R20 Completion words by stem (QA3-B2), direction flag only
+
+In `company-direction.ts`, keep `COMPLETION_WORDS` as is and add `COMPLETION_STEMS` = `stem()` (from
+`career-profile/claim-check.ts`) of every `COMPLETION_WORDS` entry plus fulfil, fulfill, surpass, exceed,
+accomplish, complete, achieve, deliver, reach, meet, realise, realize. Add "hitting" to a small explicit set
+(stem leaves "hitt"). `completionWordIn` returns a word when it is in `COMPLETION_WORDS`, the explicit set, or its
+`stem()` is in `COMPLETION_STEMS`. This catches achieving, achieves, reaches, reaching, meeting, delivering,
+completes, fulfils, fulfilling, exceeding, surpasses, hits, hitting. It runs only where it runs now: on the
+stripped text of a paragraph that used the direction allowance. Accepted cost: "meeting" or "complete" used as a
+noun or adjective in that one paragraph drops its sentence. Nouns (achievement, delivery, completion) stay with the
+judge and the R11 judge sentence; no noun list.
+
+Must flip to `it`: G3 `:640` (10 rows). Stay green: G3 `:621` (8 rows), `:633`, and the `:654` OBSERVATION rows
+(advanced, contributed, aiming, support, helped: none shares a stem; checked).
+
+### Minor findings
+
+- QA3-M1 (cap leaves a bare quote sentence): **fix**, inside R17 step 3, no extra code path.
+- QA3-M2 (judge down, "I … . I …" paragraph lost): **fix**, one line: in `line-text.ts` `mechanicalKey`, for a
+  letter drop a leading "I " at the start of every sentence (`/(^|[.!?]\s+)i\s+/gi` to `$1`), not only the first.
+  Flip G3 `:1026`, `:1032`. Removing the pronoun changes no claim.
+- QA3-M3 (labelled list never mechanical): **accept** for this epic. No truth risk; the judge decides, and with
+  the judge down the skills line drops. Follow-up task: strip a `TECHNOLOGY_LABELS` label on the fact side in
+  `listFromOneFact`. G3 `:1069` stays `it.fails`.
+
+### Must not change in this wave
+
+Both generation prompts and both judge prompts (all four states); flag parsing; R8, R9, R10, R13, R15, R16
+semantics; A6's place and `direction_used`; `everyday-words.ts` (diff vs origin/main empty); count-only logs (no
+span, quote or line text in any event). Every G1/G2/G3 `it` stays green except the three OBSERVATION rows named
+above (R18 one row, R19 one row), which move to stricter expectations.
+
+### Revision 3 work split (backend, in order, each its own commit)
+
+- **Part 0.** Bring the gate-3 specs onto `epic-0012/tailoring-rules`: cherry-pick 6e15b5ef (two spec files and
+  `test-plan.r3.md`). No product change. Suite green with 35 expected fails.
+- **Part A. R19 quotation provenance** (ships now, both flags off). `company-direction.ts`, `document-claims.ts`
+  (`checkLine`, `HardFailCode`), new unit cases. Flip G3 `:986`, G3i `:338`; update G3 `:976` row.
+- **Part B. R18 headline.** `headline.ts` only, plus `headline.spec.ts` cases for each Effects and Cost line.
+  Flip G3 `:798`, `:813`; update the `:822` observation.
+- **Part C. R17 settle the cap, with M1.** `document-claims.ts` (`settleCappedLetter`), `letter-keyword-cap.ts`
+  (one shared object), `documents.service.ts` (call, log fields), G3 `finish` helper. Flip G3 `:320`, `:332`,
+  `:388`, G3i `:325`. Add a `letter-keyword-cap`/claims unit case for "only paragraph fails, `from` restored,
+  overCap".
+- **Part D. R20 completion stems.** `company-direction.ts`, `company-direction.spec.ts`. Flip G3 `:640`.
+- **Part E. M2 mechanical key.** `line-text.ts`. Flip G3 `:1026`, `:1032`.
+
+After Part E: full static, API unit and integration suites green, G3 holds only `:1069` as `it.fails`; then a fresh
+QA gate, Security and an independent review. Bridges and direction stay off (2.4, addendum F) whatever this wave
+shows, until the live judge refuses the gate-3 observation lines.
+
+### Revision 3 TL;DR
+
+- B1: a trimmed paragraph that fails its re-check is dropped (or its untrimmed form restored when it is the only
+  one); verdicts carry only from judged paragraphs; the cap never blocks and never waves text through. M1 folds in.
+- B3: profile titles are cut at relation words (to, under, for, reporting…); a segment supports the posting title
+  only as `[senior|junior|lead|principal|staff]* + the exact run`, nothing after it but a date or level.
+- B4: any quoted span in a judged line must be a whole-token run of a stored quote or a cited fact, else hard fail
+  `unsourced_quote`, flags on or off. No judge or prompt change.
+- B2: completion words match by `stem()`, plus fulfil/fulfill and "hitting".
+- Minors: fix M1 (in B1) and M2 (one line); accept M3 as a follow-up.
