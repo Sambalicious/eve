@@ -74,6 +74,19 @@ describe("runResumeExtraction isolation (SEC-201)", () => {
     }
   )
 
+  // Linux getrusage maxRSS is inherited across fork/exec, so a child of a large parent used to
+  // report the parent's size as its own peak and every resume was refused as memory_limit.
+  it.skipIf(process.platform !== "linux")(
+    "does not refuse a small resume because the parent holds over 400 MB (Linux only, skipped elsewhere)",
+    { timeout: CHILD_TEST_BUDGET_MS },
+    async () => {
+      const heldByParent = Buffer.alloc(450 * 1024 * 1024, 1) // touched, so it counts as resident
+      const outcome = await runResumeExtraction(DOCX, buildDocx())
+      expect(heldByParent[heldByParent.length - 1]).toBe(1)
+      expect(outcome.ok).toBe(true)
+    }
+  )
+
   it(
     "refuses a child that peaked over the memory cap even when no sample caught it",
     { timeout: CHILD_TEST_BUDGET_MS + 20_000 }, // parse deadline raised to 25 s
