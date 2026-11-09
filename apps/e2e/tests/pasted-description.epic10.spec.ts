@@ -58,7 +58,7 @@ test.describe("the description panel in every paste form (PD-1.1, PD-1.3)", () =
 
   for (const [label, open] of [
     ['"Add a job link" on Job Postings', async (page: Page) => { await page.goto("/postings"); return addJobLink(page) }],
-    ['"Check this job" in the Hiring view', async (page: Page) => { const hiring = new HiringPage(page); await hiring.open(); return hiring.checkSection() }],
+    ['"Check this job" in the Hiring view', async (page: Page) => { const hiring = new HiringPage(page); await hiring.open(); return await hiring.openCheck() }],
   ] as const) {
     test(`PD:44 ${label}: closed by default; opening shows the description, Job title, Company and the 0 / 30,000 counter`, async ({ page }) => {
       const form = await open(page)

@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react"
+import { fireEvent, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { DEFAULT_TARGET_ROLE_FAMILIES, type RoleFamilyValue } from "@eve/contracts"
 
@@ -79,12 +79,25 @@ export function openHiring(
   }
 }
 
-export const checkRegion = () =>
-  screen.findByRole("region", { name: "Check this job" })
-export const applicationLink = () =>
-  screen.findByRole("textbox", { name: "Application link" })
+/** The section, or its open dialog: results render inside the dialog, so result assertions use the same helper. */
+export const checkRegion = async () =>
+  screen.queryByRole("dialog", { name: "Check this job" }) ??
+  (await screen.findByRole("region", { name: "Check this job" }))
+
+/** The section's dialog, opened if it is closed. The form lives in it (EPIC-0011 owner decision). */
+export const openCheck = async (): Promise<HTMLElement> => {
+  const region = await checkRegion()
+  const open = screen.queryByRole("dialog", { name: "Check this job" })
+  if (open) return open
+  fireEvent.click(within(region).getByRole("button", { name: "Check this job" }))
+  return await screen.findByRole("dialog", { name: "Check this job" })
+}
+
+export const applicationLink = async () =>
+  within(await openCheck()).getByRole("textbox", { name: "Application link" })
+
 export const checkLink = () =>
-  screen.getByRole("button", { name: "Check link" })
+  within(screen.getByRole("dialog", { name: "Check this job" })).getByRole("button", { name: "Check link" })
 
 /** Paste requests the Job Postings fake recorded. */
 export const pastes = (discovery: ReturnType<typeof createDiscoveryApi>) =>

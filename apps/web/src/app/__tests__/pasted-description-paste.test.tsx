@@ -8,6 +8,15 @@ import { findToast } from "./career-setup-helpers"
 import { openDiscovery } from "./discovery-helpers"
 import { openHiring, pastes } from "./hiring-view-helpers"
 
+/** The Check this job form lives in a dialog now: open the section's button and return the dialog. */
+async function checkDialog(user: { click: (el: HTMLElement) => Promise<void> }): Promise<HTMLElement> {
+  const existing = screen.queryByRole("dialog", { name: "Check this job" })
+  if (existing) return existing
+  const section = await screen.findByRole("region", { name: "Check this job" })
+  await user.click(within(section).getByRole("button", { name: "Check this job" }))
+  return await screen.findByRole("dialog", { name: "Check this job" })
+}
+
 /**
  * gherkin/paste-description.feature, re-paste-and-duplicates.feature and the
  * paste rows of pasted-description-safety.feature: the frontend and "both"
@@ -102,7 +111,7 @@ describe("PD-1.1 the description panel in each paste form (PD:44)", () => {
 
   it("Check this job on the Hiring view offers the same panel, closed on load", async () => {
     const { user } = openHiring()
-    const region = await screen.findByRole("region", { name: "Check this job" })
+    const region = await checkDialog(user)
     await fill(user, region, {})
     expect(within(region).getByRole("textbox", { name: "Application link (Optional)" })).toBeVisible()
     expect(within(region).getByText("0 / 30,000")).toBeVisible()
@@ -171,7 +180,7 @@ describe("PD-1.1 a description-only paste (PD:58, EV:182)", () => {
     postings.unmount()
 
     const hiring = openHiring()
-    const check = await screen.findByRole("region", { name: "Check this job" })
+    const check = await checkDialog(hiring.user)
     await fill(hiring.user, check, input)
     await send(hiring.user, check)
     await resultLine(check)
@@ -211,7 +220,7 @@ describe("PD-1.2 link-only stays as today (PD:91, PD:99, PD:112)", () => {
 
   it("the LinkedIn warning is for link-only pastes: with a description, Check this job sends at once", async () => {
     const { user, discovery } = openHiring()
-    const region = await screen.findByRole("region", { name: "Check this job" })
+    const region = await checkDialog(user)
     await fill(user, region, {
       link: "https://www.linkedin.com/jobs/view/4012345678",
       description: DESCRIPTION,
