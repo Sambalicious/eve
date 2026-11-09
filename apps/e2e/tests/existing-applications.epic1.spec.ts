@@ -96,9 +96,10 @@ test.describe("Empty state (DCD:459 A new installation shows no existing applica
 test.describe("Recording (DCD:97, DCD:103; F1 6a.2-6a.4)", () => {
   test("EA-03 the add form: heading, labels in order, requisition help, no CSV import or upload control", async ({ page }) => {
     const screen = await openAs(page)
+    const form = await screen.openAddForm()
     await expect(page.getByRole("heading", { name: EXIST.formHeading, exact: true })).toBeVisible()
-    for (const name of ["company", "role", "url", "requisition", "date"] as const) await expect(screen.field(page, name)).toBeVisible()
-    await expect(screen.field(page, "requisition")).toHaveAccessibleDescription(new RegExp(escape(EXIST.requisitionHelp)))
+    for (const name of ["company", "role", "url", "requisition", "date"] as const) await expect(screen.field(form, name)).toBeVisible()
+    await expect(screen.field(form, "requisition")).toHaveAccessibleDescription(new RegExp(escape(EXIST.requisitionHelp)))
     await expect(page.getByText(/csv/i)).toHaveCount(0)
     await expect(page.locator('input[type="file"]')).toHaveCount(0)
   })
@@ -110,11 +111,8 @@ test.describe("Recording (DCD:97, DCD:103; F1 6a.2-6a.4)", () => {
     expect(response.request().headers()[CSRF_HEADER]).toBeTruthy()
     expect(response.request().postDataJSON()).toMatchObject({ company: GLOBEX.company, roleTitle: GLOBEX.role, applicationUrl: GLOBEX.url, requisitionId: GLOBEX.requisition, appliedOn: GLOBEX.date })
     await expect(screen.toasts().getByText(EXIST.added, { exact: true })).toBeVisible()
-    await expect(screen.field(page, "company")).toHaveValue("")
-    await expect(screen.field(page, "role")).toHaveValue("")
-    await expect(screen.field(page, "url")).toHaveValue("")
-    await expect(screen.field(page, "requisition")).toHaveValue("")
-    await expect(screen.field(page, "company")).toBeFocused()
+    await expect(screen.form()).toHaveCount(0)
+    await expect(screen.addButton()).toBeFocused()
     for (const column of EXIST.columns) await expect(screen.table().getByRole("columnheader", { name: column, exact: true })).toBeVisible()
     const row = screen.row(GLOBEX.company)
     await expect(row).toHaveCount(1)
@@ -159,14 +157,15 @@ test.describe("Validation (DCD:353 Scenario Outline; F1 6a.5, C-VAL-EXIST-1/2)",
       const input: Record<string, string> = { ...GLOBEX }
       delete input[field]
       await screen.fill(page, input)
-      await screen.submitButton(page).click()
+      const form = await screen.openAddForm()
+      await screen.submitButton(form).click()
       await expect(page.getByText(error, { exact: true })).toBeVisible()
-      const control = screen.field(page, field)
+      const control = screen.field(form, field)
       await expect(control).toHaveAttribute("aria-invalid", "true")
       await expect(control).toHaveAccessibleDescription(new RegExp(escape(error)))
       await expect(control).toBeFocused()
       // Kept values: the form isn't cleared by a refusal.
-      if (field !== "company") await expect(screen.field(page, "company")).toHaveValue(GLOBEX.company)
+      if (field !== "company") await expect(screen.field(form, "company")).toHaveValue(GLOBEX.company)
       expect(posts).toHaveLength(0)
       expect(await existingApplications(WHO)).toEqual([])
     })
@@ -174,9 +173,10 @@ test.describe("Validation (DCD:353 Scenario Outline; F1 6a.5, C-VAL-EXIST-1/2)",
 
   test("EA-08 every field empty: the first empty field in contract order wins (company)", async ({ page }) => {
     const screen = await openAs(page)
-    await screen.submitButton(page).click()
-    await expect(screen.field(page, "company")).toBeFocused()
-    await expect(screen.field(page, "company")).toHaveAccessibleDescription(new RegExp(escape(EXIST.missing.company)))
+    const form = await screen.openAddForm()
+    await screen.submitButton(form).click()
+    await expect(screen.field(form, "company")).toBeFocused()
+    await expect(screen.field(form, "company")).toHaveAccessibleDescription(new RegExp(escape(EXIST.missing.company)))
     expect(posts).toHaveLength(0)
     expect(await existingApplications(WHO)).toEqual([])
   })
@@ -185,12 +185,13 @@ test.describe("Validation (DCD:353 Scenario Outline; F1 6a.5, C-VAL-EXIST-1/2)",
     test(`EA-09 malformed URL '${bad}': C-VAL-EXIST-2 under the URL field, values kept, nothing sent or recorded`, async ({ page }) => {
       const screen = await openAs(page)
       await screen.fill(page, { ...GLOBEX, url: bad })
-      await screen.submitButton(page).click()
+      const form = await screen.openAddForm()
+      await screen.submitButton(form).click()
       await expect(page.getByText(EXIST.badUrl, { exact: true })).toBeVisible()
-      await expect(screen.field(page, "url")).toHaveAttribute("aria-invalid", "true")
-      await expect(screen.field(page, "url")).toHaveAccessibleDescription(new RegExp(escape(EXIST.badUrl)))
-      await expect(screen.field(page, "url")).toHaveValue(bad)
-      await expect(screen.field(page, "company")).toHaveValue(GLOBEX.company)
+      await expect(screen.field(form, "url")).toHaveAttribute("aria-invalid", "true")
+      await expect(screen.field(form, "url")).toHaveAccessibleDescription(new RegExp(escape(EXIST.badUrl)))
+      await expect(screen.field(form, "url")).toHaveValue(bad)
+      await expect(screen.field(form, "company")).toHaveValue(GLOBEX.company)
       expect(posts).toHaveLength(0)
       expect(await existingApplications(WHO)).toEqual([])
     })
@@ -210,15 +211,16 @@ test.describe("Duplicates (DCD:436 Recording the same existing application twice
     await expect(notice).toBeVisible()
     await expect(viewItControl(notice)).toHaveCount(1)
     await expect(screen.toasts().getByText(EXIST.added, { exact: true })).toHaveCount(0)
-    await expect(screen.field(page, "company")).toHaveValue(typed.company)
-    await expect(screen.field(page, "url")).toHaveValue(typed.url)
-    await expect(screen.field(page, "requisition")).toHaveValue(typed.requisition)
-    await expect(screen.table().getByRole("row").filter({ hasText: GLOBEX.url })).toHaveCount(1)
+    const form = await screen.openAddForm()
+    await expect(screen.field(form, "company")).toHaveValue(typed.company)
+    await expect(screen.field(form, "url")).toHaveValue(typed.url)
+    await expect(screen.field(form, "requisition")).toHaveValue(typed.requisition)
     expect(await existingApplications(WHO)).toHaveLength(1)
-    const viewIt = viewItControl(page)
+    const viewIt = viewItControl(form)
     await expect(viewIt).toHaveCount(1)
     await page.evaluate(() => window.scrollTo(0, 0))
     await viewIt.click()
+    await expect(screen.table().getByRole("row").filter({ hasText: GLOBEX.url })).toHaveCount(1)
     await expect(screen.row(GLOBEX.url)).toBeInViewport()
   })
 
@@ -281,19 +283,19 @@ test.describe("Marking complete (DCD:109, DCD:114; F1 6a.1, C-CONFIRM-2, C-EXIST
   })
 })
 
-test.describe("Mobile, 375px: add through the sheet (F1 6a.2, 6a.4)", () => {
+test.describe("Mobile, 375px: the same add modal (F1 6a.2, 6a.4)", () => {
   test.use({ viewport: { width: 375, height: 812 } })
 
-  test("EA-14 'Add existing application' opens the sheet; a refusal keeps it open; success closes it, toasts, focus returns to the opener, the record shows", async ({ page }) => {
+  test("EA-14 'Add existing application' opens the modal; a refusal keeps it open; success closes it, toasts, focus returns to the opener, the record shows", async ({ page }) => {
     const screen = await openAs(page)
     await expect(page.getByRole("heading", { name: EXIST.formHeading, exact: true })).toHaveCount(0)
-    await screen.openSheetButton().click()
-    const sheet = screen.sheet()
+    await screen.addButton().click()
+    const sheet = screen.form()
     await expect(sheet).toBeVisible()
     const width = await sheet.evaluate((el) => el.getBoundingClientRect().width)
-    expect(width).toBeGreaterThanOrEqual(370)
+    expect(width).toBeLessThanOrEqual(375)
 
-    // Refusal (missing role) keeps the sheet open with the error.
+    // Refusal (missing role) keeps the modal open with the error.
     await screen.fill(sheet, { company: GLOBEX.company, url: GLOBEX.url, date: GLOBEX.date })
     await screen.submitButton(sheet).click()
     await expect(sheet.getByText(EXIST.missing.role, { exact: true })).toBeVisible()
@@ -304,7 +306,7 @@ test.describe("Mobile, 375px: add through the sheet (F1 6a.2, 6a.4)", () => {
     expect(response.status()).toBe(201)
     await expect(sheet).toHaveCount(0)
     await expect(screen.toasts().getByText(EXIST.added, { exact: true })).toBeVisible()
-    await expect(screen.openSheetButton()).toBeFocused()
+    await expect(screen.addButton()).toBeFocused()
     // F1 6a.4: below 640px each row is a card, so the record is checked in the visible card, not the hidden table.
     await expect(screen.table()).toBeHidden()
     const card = page.getByRole("main").getByRole("listitem").filter({ hasText: GLOBEX.url })
@@ -314,11 +316,11 @@ test.describe("Mobile, 375px: add through the sheet (F1 6a.2, 6a.4)", () => {
     expect(await existingApplications(WHO)).toHaveLength(1)
   })
 
-  test("EA-15 duplicate in the sheet: the sheet stays open with C-EXIST-3", async ({ page }) => {
+  test("EA-15 duplicate in the modal: it stays open with C-EXIST-3", async ({ page }) => {
     await insertExistingApplication(WHO, { company: GLOBEX.company, roleTitle: GLOBEX.role, applicationUrl: GLOBEX.url, requisitionId: GLOBEX.requisition, appliedOn: GLOBEX.date })
     const screen = await openAs(page)
-    await screen.openSheetButton().click()
-    const sheet = screen.sheet()
+    await screen.addButton().click()
+    const sheet = screen.form()
     expect((await screen.add(sheet, GLOBEX)).status()).toBe(200)
     await expect(sheet).toBeVisible()
     const notice = alreadyRecorded(sheet, GLOBEX.role, GLOBEX.company, formatDay(GLOBEX.date))

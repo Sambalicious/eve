@@ -4,7 +4,7 @@ import {
   EXISTING_APPLICATIONS_COMPLETE_PATH,
   EXISTING_APPLICATIONS_PATH,
 } from "@eve/contracts"
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import {
   apiErrorResponse,
@@ -64,7 +64,9 @@ async function pickDate(user: User, value: string) {
     number,
   ]
   await user.click(screen.getByRole("button", { name: /^Date applied/ }))
-  const dialog = await screen.findByRole("dialog")
+  const form = screen.queryByRole("dialog", { name: "Add existing application" })
+  const dialog = (await screen.findAllByRole("dialog")).find((d) => d !== form)!
+  if (!dialog) throw new Error("the calendar did not open")
   await user.selectOptions(
     within(dialog).getByRole("combobox", { name: "Choose the Year" }),
     String(year)
@@ -84,7 +86,7 @@ async function pickDate(user: User, value: string) {
     })
   )
   await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: "Choose the Year" })).not.toBeInTheDocument()
   )
 }
 
@@ -97,7 +99,7 @@ interface Entry {
 }
 
 async function fillForm(user: User, entry: Entry) {
-  const form = screen.getByRole("region", { name: "Add existing application" })
+  const form = await openAddDialog(user)
   const type = async (label: string, value?: string) => {
     if (value) await user.type(within(form).getByLabelText(label), value)
   }
@@ -108,8 +110,16 @@ async function fillForm(user: User, entry: Entry) {
   if (entry.appliedOn) await pickDate(user, entry.appliedOn)
 }
 
+/** The form lives in the add dialog at every width: open it unless it is already open. */
+async function openAddDialog(user: User): Promise<HTMLElement> {
+  const open = screen.queryByRole("dialog", { name: "Add existing application" })
+  if (open) return open
+  await user.click(screen.getByRole("button", { name: "Add existing application" }))
+  return await screen.findByRole("dialog", { name: "Add existing application" })
+}
+
 async function submit(user: User) {
-  const form = screen.getByRole("region", { name: "Add existing application" })
+  const form = screen.getByRole("dialog", { name: "Add existing application" })
   await user.click(
     within(form).getByRole("button", { name: "Add existing application" })
   )
@@ -175,7 +185,7 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
     ).toHaveLength(1)
   })
 
-  it("@ac-1.6 records one existing application: toast, form cleared, focus on Company, row at the bottom", async () => {
+  it("@ac-1.6 records one existing application: toast, the dialog closes, focus returns to the opener, row at the bottom", async () => {
     const earlier = existingApplication({
       company: "Initech",
       roleTitle: "Fullstack Engineer",
@@ -210,9 +220,10 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
       "30 Sep 2026",
     ])
     expect(within(rows[1]).queryByRole("link")).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Company")).toHaveValue("")
-    expect(screen.getByLabelText("Requisition ID (optional)")).toHaveValue("")
-    await waitFor(() => expect(screen.getByLabelText("Company")).toHaveFocus())
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Add existing application" })).not.toBeInTheDocument()
+    )
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add existing application" })).toHaveFocus())
     const posted = api.requests.find(
       (r) => r.method === "POST" && r.path === EXISTING_APPLICATIONS_PATH
     )
@@ -247,8 +258,20 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
   })
 
   it("the fields have their exact names, C-EXIST-6 is the requisition help, and the table has its column headers", async () => {
-    openPage([existingApplication()])
+    const { user } = openPage([existingApplication()])
     await screen.findByRole("table")
+    expect(
+      within(screen.getByRole("table"))
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent)
+    ).toEqual([
+      "Company",
+      "Role",
+      "Employer application URL",
+      "Requisition ID",
+      "Date applied",
+    ])
+    await openAddDialog(user)
     for (const name of [
       "Company",
       "Role",
@@ -262,17 +285,6 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
     ).toHaveAccessibleDescription(
       "Leave it empty if the posting didn't show one."
     )
-    expect(
-      within(screen.getByRole("table"))
-        .getAllByRole("columnheader")
-        .map((h) => h.textContent)
-    ).toEqual([
-      "Company",
-      "Role",
-      "Employer application URL",
-      "Requisition ID",
-      "Date applied",
-    ])
   })
 
   it("@ac-1.6 marks the step complete with recorded applications: C-CONFIRM-2, pending label, then C-EXIST-2 and no button", async () => {
@@ -392,6 +404,7 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
   it("only the first empty field shows its error, in the contract's order", async () => {
     const { user } = openPage()
     await screen.findByText(C_EXIST_1)
+    await openAddDialog(user)
     await submit(user)
     expect(await screen.findByText("Enter the company.")).toBeVisible()
     expect(screen.queryByText("Enter the role.")).not.toBeInTheDocument()
@@ -469,12 +482,12 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
       screen.queryByText("Existing application added.")
     ).not.toBeInTheDocument()
     expect(api.state.existing).toHaveLength(1)
-    expect(tableRows()).toHaveLength(1)
     expect(screen.getByRole("textbox", { name: "Company" })).toHaveValue(
       "Globex"
     )
 
     await user.click(screen.getByRole("button", { name: "View it" }))
+    expect(tableRows()).toHaveLength(1)
     const row = tableRows()[0]
     expect(row).toHaveAttribute("data-highlighted", "true")
     expect(row).toHaveFocus()
@@ -585,6 +598,7 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     )
+    await openAddDialog(user)
     expect(filled()).toEqual(["Add existing application"])
   })
 
@@ -603,26 +617,11 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
   })
 })
 
-describe("Existing applications below 768px (sheet)", () => {
-  let desktopMatchMedia: typeof window.matchMedia | null = null
-  afterEach(() => {
-    if (desktopMatchMedia) window.matchMedia = desktopMatchMedia
-    desktopMatchMedia = null
-  })
-  const useMobile = () => {
-    const original = window.matchMedia
-    desktopMatchMedia = original
-    window.matchMedia = (query: string) => ({
-      ...original(query),
-      matches: query === "(max-width: 767px)",
-    })
-  }
-
+describe("The add form in a modal", () => {
   it(
-    "opens a full-screen sheet titled C-EXIST-5; it closes on success and focus returns to the opener",
+    "opens a modal titled C-EXIST-5; it closes on success and focus returns to the opener",
     { timeout: 20000 },
     async () => {
-      useMobile()
       const { user } = openPage()
       await screen.findByText(C_EXIST_1)
       expect(
@@ -690,7 +689,6 @@ describe("Existing applications below 768px (sheet)", () => {
   )
 
   it("stays open on a refusal and keeps the values", async () => {
-    useMobile()
     const { user } = openPage()
     await screen.findByText(C_EXIST_1)
     await user.click(
