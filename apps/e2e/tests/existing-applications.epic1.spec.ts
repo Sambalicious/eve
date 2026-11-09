@@ -345,9 +345,17 @@ test.describe("Activation Gate row (C-GATE-6; C-GATE-7 retired; activation-gate.
     await expect(row.getByRole("link")).toHaveCount(1)
     await expect(page.getByText(EXIST.gate7Fragment)).toHaveCount(0)
     await expect(page.getByText(EXIST.gateRowOld)).toHaveCount(0)
+    await expect(row.getByText(EXIST.gateHint)).toBeVisible()
     await link.click()
     await expect(page).toHaveURL(new RegExp(`${EXIST.path}$`))
     await expect(page.getByRole("heading", { level: 1, name: EXIST.title, exact: true })).toBeVisible()
+  })
+
+  test("EA-16b before the gate passes, three steps explain samples and what approving does", async ({ page }) => {
+    await gateRow(page)
+    await expect(page.getByRole("heading", { level: 2, name: EXIST.gateHowTitle, exact: true })).toBeVisible()
+    await expect(page.getByText("Eve picks a few of your strongest matches and writes their documents. She does not send them.")).toBeVisible()
+    await expect(page.getByText(/then choose Approve and submit\. That sends it to the employer/)).toBeVisible()
   })
 
   test("EA-17 complete: plain label with its check, no link; C-GATE-7 never shown", async ({ page }) => {

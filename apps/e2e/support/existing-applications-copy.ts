@@ -45,7 +45,9 @@ export const EXIST = {
   badUrl: "Enter a full link that starts with https:// or http://.",
 
   // Activation Gate (C-GATE-6, C-GATE-7 retired)
-  gateRow: "List jobs you've already applied to",
+  gateRow: "Jobs you've already applied to",
+  gateHint: "Mark this either way. If you haven't applied anywhere yet, mark it complete.",
+  gateHowTitle: "How this works",
   gateRowOld: "Existing applications marked complete",
   gate7Fragment: "You'll be able to add them here in a later update.",
 

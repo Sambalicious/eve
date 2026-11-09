@@ -52,6 +52,7 @@ export function ActivationPage() {
         ) : (
           <GateStatusCardSkeleton />
         )}
+        {status.data && status.data.gatePassedAt === null && <HowItWorks />}
         {isError && noteAlreadyShown ? null : isError ? (
           <LoadErrorAlert error={lists.find((q) => q.isError)?.error} onRetry={() => lists.forEach((q) => q.isError && void q.refetch())} />
         ) : isLoading ? (
@@ -88,6 +89,22 @@ export function ActivationPage() {
         )}
       </div>
     </AppShell>
+  )
+}
+
+/** The three-step explanation of samples, shown under the gate card until the gate passes. */
+function HowItWorks() {
+  return (
+    <section aria-labelledby="gate-how" className="max-w-2xl text-sm">
+      <h2 id="gate-how" className="font-medium">
+        {g.steps.title}
+      </h2>
+      <ol className="mt-2 flex list-decimal flex-col gap-1.5 ps-5 text-muted-foreground">
+        {g.steps.items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ol>
+    </section>
   )
 }
 

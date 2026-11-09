@@ -552,7 +552,7 @@ describe("Existing applications (/existing-applications, F1 step 6a)", () => {
     )
     await screen.findByText("Marked complete on 20 Oct 2026.")
     await user.click(screen.getByRole("link", { name: "Check first sends" }))
-    const label = await screen.findByText("List jobs you've already applied to")
+    const label = await screen.findByText("Jobs you've already applied to")
     expect(label.closest("a")).toBeNull()
     expect(
       label.closest("li")?.querySelector('[aria-label="Done"]')
