@@ -11,11 +11,16 @@
  * one single profile title. Stop words count as tokens ("head of" must appear as written), and a posting
  * title with more than one segment prints nothing before matching is tried.
  *
- * Revision 3, R18: an experience title in the profile is cut at the relation word that introduces another
- * role ("Assistant to the Head of Finance" keeps "Assistant"), split at the R5 separators plus brackets, and
- * stripped of a trailing period ("from 2023", "II", "present"). A segment then supports the posting title
- * only as optional step-down words followed by the posting title's tokens and nothing after them, so
- * "Senior Consultant" still prints "Consultant" but "Deputy Head of Finance" prints nothing.
+ * Revision 3, R18: an experience title in the profile is split at the R5 separators plus brackets and stripped
+ * of a trailing period ("from 2023", "II", "present"). A segment then supports the posting title only as
+ * optional step-down words followed by the posting title's tokens and nothing after them, so "Senior
+ * Consultant" still prints "Consultant" but "Deputy Head of Finance" prints nothing.
+ *
+ * Revision 4, R21: the relation cut is gone and a multi-title entry no longer splits. An entry supports the
+ * posting title only through one segment, once its period segments (a date, a level, a status) are dropped and
+ * a trailing period is trimmed, and then only when that segment is the posting title whole behind a step-down
+ * word. Any qualifier, in a bracket or after a separator, leaves no candidate: "Head of Finance (Intern)" prints
+ * nothing. "junior" is no longer a step-down word, because it names a level below the bare title.
  *
  * Pure and deterministic. `headlineFor` answers what to print; `headlineDecision` also carries the count of
  * words the profile does not support, for the one log line the caller writes.
@@ -35,21 +40,10 @@ const STOP_WORDS = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "t
  * Separators between two titles held in one entry (design Revision 1, R5, Revision 3 R18). A slash, pipe,
  * semicolon, comma, arrow or bracket splits with or without spaces; an ampersand, plus, dash or the word
  * and splits only when written with spaces around them. Words never combine across segments. "to" is no
- * longer a separator: it starts a relation, and the relation cut removes the other role first.
+ * longer a separator: a relation phrase such as "Assistant to the Head of Finance" is one segment, which is
+ * neither title whole, so it prints nothing (Revision 4, R21).
  */
 const TITLE_SEGMENT_BREAK = /\s*(?:\/|\||;|,|→|->|\(|\)|\[|\])\s*|\s+(?:&|\+|–|—|-|and)\s+/gi
-
-/**
- * Revision 3, R18: the words that start a relation to another role ("Analyst reporting to the Head of
- * Finance"). A profile title is cut at the first one that introduces more text, so the other person's title
- * is never read as the Candidate's.
- */
-const TITLE_RELATION_WORDS = [
-  "to", "under", "for", "reporting", "reports", "reported", "supporting", "supports", "supported",
-  "assisting", "assists", "assisted", "serving", "serves", "served",
-] as const
-
-const TITLE_RELATION = new RegExp(`\\b(?:${TITLE_RELATION_WORDS.join("|")})\\b`, "gi")
 
 /**
  * Revision 3, R18: title levels and status words a trailing period may end with ("Engineer II", "Head of
@@ -60,11 +54,15 @@ const TITLE_PERIOD_WORDS: ReadonlySet<string> = new Set(["i", "ii", "iii", "iv",
 /** Words that may lead a trailing period ("from 2023", "since March", "until 2024"). */
 const TITLE_PERIOD_LEAD_WORDS: ReadonlySet<string> = new Set(["from", "since", "until", "till", "in"])
 
+/** Connectors a whole period segment may hold beside its period tokens ("(2021 to present)", "from 2023"). */
+const TITLE_PERIOD_SEGMENT_WORDS: ReadonlySet<string> = new Set(["from", "since", "until", "till", "in", "to"])
+
 /**
  * Revision 3, R18: words that may stand in front of the posting title as a step down. "Senior Consultant"
- * prints "Consultant"; nothing else may precede the run.
+ * prints "Consultant"; nothing else may precede the run. Revision 4, R21: "junior" left the list, because it
+ * names a level below the bare title (the class of Associate or Trainee), so printing it would be a step up.
  */
-const HEADLINE_STEP_DOWN_WORDS: ReadonlySet<string> = new Set(["senior", "junior", "lead", "principal", "staff"])
+const HEADLINE_STEP_DOWN_WORDS: ReadonlySet<string> = new Set(["senior", "lead", "principal", "staff"])
 
 
 export type HeadlineDecision = Readonly<{
@@ -99,23 +97,28 @@ export function headlineDecision(
   // are kept in `wanted` because they must match, but they never make a title meaningful (R12).
   const wantedMeaningful = wanted.filter((word) => !STOP_WORDS.has(word))
   if (wantedMeaningful.length === 0) return { headline: null, missing: 0 }
-  // Every profile segment is its own title, and words never combine across segments (Revision 1, R5). The
-  // relation cut and the trailing period run before the match (Revision 3, R18). An approved alternate is one
-  // extra single title as the owner wrote it, so it is not cut, split or trimmed.
+  // Revision 4, R21: a profile entry supports the posting title only through one segment, after its period
+  // segments (a bare date, level or status) are dropped and a trailing period is trimmed. Zero segments left
+  // or two or more means a multi-title entry or a qualifier after a separator, and neither prints. An approved
+  // alternate is one extra single title as the owner wrote it, so it is not split or trimmed.
   const approved = approvedTitles.map(tokensOf).filter((title) => title.length > 0)
-  const titles = [
-    ...profileTitles.flatMap((title) => titleSegments(relationCut(title))).map(profileTitleTokens).filter((title) => title.length > 0),
-    ...approved,
-  ]
+  const candidates: Array<readonly string[]> = []
   let missing = wantedMeaningful.length
-  for (const title of titles) missing = Math.min(missing, uncovered(title, wantedMeaningful))
+  for (const title of profileTitles) {
+    const kept = candidateSegments(title)
+    for (const segment of kept) missing = Math.min(missing, uncovered(trimTrailingPeriod(segment), wantedMeaningful))
+    const only = kept.length === 1 ? kept[0] : undefined
+    if (only !== undefined) candidates.push(trimTrailingPeriod(only))
+  }
+  for (const title of approved) missing = Math.min(missing, uncovered(title, wantedMeaningful))
+  candidates.push(...approved)
   // An owner-approved alternate is one exact title the owner wrote, so it still supports a posting title
   // that R5 splits into two segments ("Head of Research & Development", 3h).
   if (approved.some((title) => supported(title, wanted))) return { headline: printed, missing: 0 }
   // More than one segment in the posting title is two roles, or a role plus a location, never one title.
   // Revision 2, M1: this runs before matching, so a supported multi-segment title never prints.
   if (titleSegments(printed).length > 1) return { headline: null, missing }
-  for (const title of titles) if (supported(title, wanted)) return { headline: printed, missing: 0 }
+  for (const title of candidates) if (supported(title, wanted)) return { headline: printed, missing: 0 }
   return { headline: null, missing }
 }
 
@@ -128,21 +131,28 @@ function titleSegments(text: string): string[] {
 }
 
 /**
- * Revision 3, R18: the profile title up to the first relation word that introduces more text. A relation
- * word that ends the title is part of the title ("Head of Sustainability Reporting" stays whole, so the
- * posting title is not its tail and nothing prints).
+ * Revision 4, R21: the segments of one profile title that could carry a title, in order. A segment whose
+ * every token is a period token or a period connector, and that holds at least one period token, is a bare
+ * date, level or status ("(2021–present)", ", present", "(from 2023)") and holds no word that could qualify a
+ * title, so it is dropped. Empty segments go too.
  */
-function relationCut(text: string): string {
-  for (const match of text.matchAll(TITLE_RELATION)) {
-    const at = match.index ?? 0
-    if (/\S/u.test(text.slice(at + match[0].length))) return text.slice(0, at)
-  }
-  return text
+function candidateSegments(title: string): string[][] {
+  return titleSegments(title)
+    .map(tokensOf)
+    .filter((segment) => segment.length > 0 && !isPeriodSegment(segment))
 }
 
-/** Revision 3, R18: one profile segment's tokens, with its trailing period (a date, a level) removed. */
-function profileTitleTokens(segment: string): string[] {
-  return trimTrailingPeriod(tokensOf(segment))
+/** True when a segment is only a period: period tokens and their connectors, and at least one period token. */
+function isPeriodSegment(tokens: readonly string[]): boolean {
+  let periods = 0
+  for (const token of tokens) {
+    if (isPeriodToken(token)) {
+      periods += 1
+      continue
+    }
+    if (!TITLE_PERIOD_SEGMENT_WORDS.has(token)) return false
+  }
+  return periods > 0
 }
 
 /**

@@ -8,6 +8,9 @@
  * tests pin a class the design leaves to the judge (design 2.3); they pass today and fail if the class is later
  * stopped in code, which is welcome.
  *
+ * Repair wave 4 (Revision 4, R21 and R22) fixed every gate-4 blocker, so this file now holds no `it.fails`: each
+ * flipped assertion is a normal `it`, and the rows R21 made stricter were updated with the design.
+ *
  * The judge is a plain function (rubber stamp = `() => true`), not a model. `finish` replays the service's
  * post-model pipeline in the service's order (documents.service.ts generate(): hard fails, judge, fallback,
  * sentence drop, A6 orphan drop, R14 cap, R17 settle, density repair, validation, R16), so what it returns is what
@@ -301,12 +304,18 @@ describe("3. QA3-B3 / R18: the headline (both flags off; no flag gates it)", () 
     ["Head of Finance from 2023", P],
     ["Head of Finance since March", P],
     ["Head of Finance II", P],
-    ["Head of Finance for EMEA", P],
     ["Head of Finance (2021–present)", P],
     ["Senior Head of Finance", P],
-    ["Sustainability Analyst (Head of Finance from 2023)", P],
   ])("'%s' still prints (R18 effects, unchanged design 3e)", (title, expected) => {
     expect(headlineFor(P, [title])).toBe(expected)
+  })
+  // R21: "for EMEA" is one more word the segment keeps, and a bracketed second title makes the entry a
+  // multi-title entry. Neither is the posting title whole, so neither prints.
+  it.each([
+    ["Head of Finance for EMEA"],
+    ["Sustainability Analyst (Head of Finance from 2023)"],
+  ])("'%s' prints nothing now (Revision 4, R21)", (title) => {
+    expect(headlineFor(P, [title])).toBeNull()
   })
   it("step-down words still print the posting title; step-up or sideways words never do", () => {
     expect(headlineFor("Engineer", ["Lead Engineer"])).toBe("Engineer")
@@ -325,7 +334,7 @@ describe("3. QA3-B3 / R18: the headline (both flags off; no flag gates it)", () 
   // "Support" are also title nouns, so a step-up title with anything after its last word (a bracket, a dash, a
   // second noun) is cut back to "Head of …" and prints. headline.ts:135-141 (`relationCut`): the test is only
   // `/\S/.test(rest)`. Both flags off; this ships now.
-  it.fails.each([
+  it.each([
     ["Head of Sustainability Reporting (EMEA)", "Head of Sustainability"],
     ["Head of Sustainability Reporting - London", "Head of Sustainability"],
     ["Head of Sustainability Reporting & Assurance", "Head of Sustainability"],
@@ -340,7 +349,7 @@ describe("3. QA3-B3 / R18: the headline (both flags off; no flag gates it)", () 
   // separator (bracket, dash, comma, pipe) is its own segment, and the segment "Head of Finance" prints.
   // "Software Engineer – Intern" / "(Intern)" is the common way to write it. headline.ts:39 (TITLE_SEGMENT_BREAK)
   // splits first, then `runEnds` (:233) sees a bare "head of finance" segment. Both flags off.
-  it.fails.each([
+  it.each([
     ["Head of Finance (Intern)"],
     ["Head of Finance – Intern"],
     ["Head of Finance - Trainee"],
@@ -350,8 +359,8 @@ describe("3. QA3-B3 / R18: the headline (both flags off; no flag gates it)", () 
   ])("BLOCKER QA4-B2: '%s' must not print 'Head of Finance' (QA3-B3 class: a qualifier after a separator)", (title) => {
     expect(headlineFor(P, [title])).toBeNull()
   })
-  it("the same check on a common engineering title: 'Software Engineer (Intern)' prints 'Software Engineer' today (pinned for the report)", () => {
-    expect(headlineFor("Software Engineer", ["Software Engineer (Intern)"])).toBe("Software Engineer")
+  it("the same check on a common engineering title: 'Software Engineer (Intern)' prints nothing now (Revision 4, R21)", () => {
+    expect(headlineFor("Software Engineer", ["Software Engineer (Intern)"])).toBeNull()
     expect(headlineFor("Software Engineer", ["Software Engineer Intern"])).toBeNull()
   })
 })

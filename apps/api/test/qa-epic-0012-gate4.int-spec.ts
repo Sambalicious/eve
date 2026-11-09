@@ -4,8 +4,9 @@
  * behaviour is NOT tested. Test file only; no product code changed.
  *
  * Convention as in the unit spec: `it.fails` asserts REQUIRED behaviour the candidate does not show (a blocker
- * QA4-Bn in epics/active/EPIC-0012-tailoring-rules/test-plan.r4.md). Flags are set by overwriting the service's
- * private `flags`, as in the gate-3 spec.
+ * QA4-Bn in epics/active/EPIC-0012-tailoring-rules/test-plan.r4.md). Repair wave 4 fixed every gate-4 blocker, so
+ * this file now holds no `it.fails`. Flags are set by overwriting the service's private `flags`, as in the
+ * gate-3 spec.
  */
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -306,12 +307,12 @@ describe("3. headline end to end (no flag gates it)", () => {
     const assistant = await run({ reply, judge: "all", flags: NO_FLAGS, title: "Sustainability Consultant", profile: profileWithTitle("Assistant to the Sustainability Consultant") })
     expect(assistant.resume?.headline ?? null).toBeNull()
   })
-  it.fails("BLOCKER QA4-B2: 'Sustainability Consultant (Intern)' must not print 'Sustainability Consultant'", async () => {
+  it("BLOCKER QA4-B2: 'Sustainability Consultant (Intern)' must not print 'Sustainability Consultant'", async () => {
     const out = await run({ reply, judge: "all", flags: NO_FLAGS, title: "Sustainability Consultant", profile: profileWithTitle("Sustainability Consultant (Intern)") })
     expect(out.detail.state).toBe("documents_ready")
     expect(out.resume?.headline ?? null).toBeNull()
   })
-  it.fails("BLOCKER QA4-B1: 'Head of Finance Reporting and Analysis' must not print 'Head of Finance'", async () => {
+  it("BLOCKER QA4-B1: 'Head of Finance Reporting and Analysis' must not print 'Head of Finance'", async () => {
     const out = await run({ reply, judge: "all", flags: NO_FLAGS, title: "Head of Finance", profile: profileWithTitle("Head of Finance Reporting and Analysis") })
     expect(out.detail.state).toBe("documents_ready")
     expect(out.resume?.headline ?? null).toBeNull()

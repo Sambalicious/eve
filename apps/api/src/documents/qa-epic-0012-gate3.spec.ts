@@ -769,7 +769,8 @@ describe("5. R12 headline: never prints a title the profile does not hold", () =
   })
   it("prints when the run is in one segment", () => {
     expect(headlineFor(POSTING_TITLE, ["Head of Sustainability"])).toBe(POSTING_TITLE)
-    expect(headlineFor("Head of Finance", ["Sustainability Analyst (Head of Finance from 2023)"])).toBe("Head of Finance")
+    // Revision 4, R21: a bracketed second title makes the entry a multi-title entry, so it has no candidate.
+    expect(headlineFor("Head of Finance", ["Sustainability Analyst (Head of Finance from 2023)"])).toBeNull()
     expect(headlineFor("Consultant", ["Senior Consultant"])).toBe("Consultant")
     expect(headlineFor("Sr Engineer", ["Senior Engineer"])).toBe("Sr Engineer")
   })
@@ -823,7 +824,8 @@ describe("5. R12 headline: never prints a title the profile does not hold", () =
   it("OBSERVATION: a step down still prints (design 3e): 'Senior Consultant' gives 'Consultant'", () => {
     // R18 cost: a title ending in a relation word keeps it, so the run is not its tail and nothing prints.
     expect(headlineFor("Head of Sustainability", ["Head of Sustainability Reporting"])).toBeNull()
-    expect(headlineFor("Engineer", ["Junior Engineer"])).toBe("Engineer")
+    // Revision 4, R21: "junior" is no longer a step-down word, so it is a step up from the bare title.
+    expect(headlineFor("Engineer", ["Junior Engineer"])).toBeNull()
   })
 })
 

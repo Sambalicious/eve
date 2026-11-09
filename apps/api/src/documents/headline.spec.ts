@@ -19,8 +19,8 @@ describe("resume headline support (EPIC-0012 rule 1)", () => {
   it("needs the posting title's stop words as written, but they never make it unsupportable", () => {
     expect(headlineFor("Head of Finance", ["Head of Finance"])).toBe("Head of Finance")
     expect(headlineFor("Head of Finance", ["Head Finance"])).toBeNull()
-    // A bracketed second role is one segment, so a contiguous run inside it prints (Revision 2, R12).
-    expect(headlineFor("Head of Finance", ["Sustainability Analyst (Head of Finance from 2023)"])).toBe("Head of Finance")
+    // R21: a bracketed second role is a second segment, so the entry is a multi-title entry and has no candidate.
+    expect(headlineFor("Head of Finance", ["Sustainability Analyst (Head of Finance from 2023)"])).toBeNull()
   })
 
   it("prints nothing for a posting title in two segments, even when the words are supported (Revision 2, M1)", () => {
@@ -28,9 +28,9 @@ describe("resume headline support (EPIC-0012 rule 1)", () => {
     expect(headlineFor("Sustainability Analyst / Consultant", ["Sustainability Analyst"])).toBeNull()
   })
 
-  // Revision 3, R18: a relation word in a profile title starts another role, so only the text before it is
-  // the Candidate's title.
-  it("cuts a profile title at the relation word and never prints the other person's role (Revision 3, R18)", () => {
+  // Revision 4, R21: there is no relation cut any more. The profile segment must be the posting title whole,
+  // so a relation phrase prints nothing for either role (fail closed).
+  it("prints nothing when the whole profile title is not the posting title (Revision 4, R21)", () => {
     for (const qualifier of ["Deputy", "Assistant", "Associate"]) {
       expect(headlineFor("Head of Finance", [`${qualifier} Head of Finance`])).toBeNull()
     }
@@ -43,16 +43,17 @@ describe("resume headline support (EPIC-0012 rule 1)", () => {
     expect(headlineFor("Head of Finance", ["PA to Head of Finance"])).toBeNull()
     expect(headlineFor("Head of Finance", ["Executive Assistant to Head of Finance"])).toBeNull()
     expect(headlineFor("Head of Finance", ["Sustainability Analyst (reported to Head of Finance)"])).toBeNull()
-    // A relation word that ends the title stays, so it is not the tail of the profile segment.
+    // A relation word that ends the title stays, so it is not the posting title whole.
     expect(headlineFor("Head of Sustainability", ["Head of Sustainability Reporting"])).toBeNull()
-    // The text before the relation word is still a title the profile holds.
-    expect(headlineFor("Assistant", ["Assistant to the Head of Finance"])).toBe("Assistant")
-    expect(headlineFor("Data Analyst", ["Data Analyst to Senior Software Engineer"])).toBe("Data Analyst")
+    // R21: the relation cut is gone, so neither role is found inside "Assistant to the Head of Finance".
+    expect(headlineFor("Assistant", ["Assistant to the Head of Finance"])).toBeNull()
+    expect(headlineFor("Data Analyst", ["Data Analyst to Senior Software Engineer"])).toBeNull()
   })
 
   it("strips a trailing period, a level or a date before matching (Revision 3, R18)", () => {
     expect(headlineFor("Head of Finance", ["Head of Finance from 2023"])).toBe("Head of Finance")
-    expect(headlineFor("Head of Finance", ["Head of Finance for EMEA"])).toBe("Head of Finance")
+    // R21: an extra qualifier is a word the segment keeps, so it is not the posting title whole.
+    expect(headlineFor("Head of Finance", ["Head of Finance for EMEA"])).toBeNull()
     expect(headlineFor("Engineer", ["Engineer II"])).toBe("Engineer")
     expect(headlineFor("Engineer", ["Engineer, present"])).toBe("Engineer")
     expect(headlineFor("Engineer", ["Engineer since March 2021"])).toBe("Engineer")
@@ -60,18 +61,50 @@ describe("resume headline support (EPIC-0012 rule 1)", () => {
 
   it("accepts the posting title only as the tail of a segment, behind a step-down word (Revision 3, R18)", () => {
     expect(headlineFor("Consultant", ["Senior Consultant"])).toBe("Consultant")
-    expect(headlineFor("Engineer", ["Junior Engineer"])).toBe("Engineer")
+    // R21: "junior" is not a step down, so it is not a supported lead-in.
+    expect(headlineFor("Engineer", ["Junior Engineer"])).toBeNull()
     expect(headlineFor("Engineer", ["Lead Engineer"])).toBe("Engineer")
     expect(headlineFor("Consultant", ["Associate Consultant"])).toBeNull()
     expect(headlineFor("Consultant", ["Senior Associate Consultant"])).toBeNull()
-    // A relation word inside the posting title prints only from an owner-approved alternate.
-    expect(headlineFor("Assistant to the CFO", ["Assistant to the CFO"])).toBeNull()
+    // R21 changed case: with no relation cut, an entry that is exactly the posting title matches whole, so it
+    // prints. Only an entry that holds the title inside a longer phrase prints nothing (and an approved
+    // alternate is then the way out, 3h).
+    expect(headlineFor("Assistant to the CFO", ["Assistant to the CFO"])).toBe("Assistant to the CFO")
+    expect(headlineFor("Assistant to the CFO", ["Assistant to the CFO, EMEA"])).toBeNull()
     expect(headlineFor("Assistant to the CFO", [], ["Assistant to the CFO"])).toBe("Assistant to the CFO")
   })
 
   it("accepts a promotion written as a relation only through an approved alternate (Revision 3, R18 cost)", () => {
     expect(headlineFor("Head of Finance", ["Analyst promoted to Head of Finance"])).toBeNull()
     expect(headlineFor("Head of Finance", ["Analyst, later Head of Finance"])).toBeNull()
+  })
+
+  // Revision 4, R21: a qualifier after a separator is its own segment, so the entry no longer holds one title;
+  // a qualifier the separator does not know stays in the one segment, where the whole match refuses it.
+  it.each([
+    ["Head of Sustainability Reporting (EMEA)", "Head of Sustainability"],
+    ["Head of Sustainability Reporting - London", "Head of Sustainability"],
+    ["Head of Sustainability Reporting & Assurance", "Head of Sustainability"],
+    ["Head of Finance Reporting and Analysis", "Head of Finance"],
+    ["Head of Finance Reporting, EMEA", "Head of Finance"],
+    ["Head of Finance Reporting Systems", "Head of Finance"],
+    ["Head of Finance (Intern)", "Head of Finance"],
+    ["Head of Finance – Intern", "Head of Finance"],
+    ["Head of Finance - Trainee", "Head of Finance"],
+    ["Head of Finance, Deputy", "Head of Finance"],
+    ["Head of Finance | Assistant", "Head of Finance"],
+    ["Head of Finance [Apprentice]", "Head of Finance"],
+    ["Head of Finance: Intern", "Head of Finance"],
+    ["Analyst / Head of Finance", "Head of Finance"],
+    ["Head of Finance & Operations", "Head of Finance"],
+  ])("'%s' prints nothing for '%s' (Revision 4, R21: one segment, the posting title whole)", (title, posting) => {
+    expect(headlineFor(posting, [title])).toBeNull()
+  })
+
+  it("drops a bare date or level segment, and trims a trailing one, before the whole match (Revision 4, R21)", () => {
+    expect(headlineFor("Engineer", ["Engineer (2021–present)"])).toBe("Engineer")
+    expect(headlineFor("Engineer", ["Engineer – 2023"])).toBe("Engineer")
+    expect(headlineFor("Head of Finance", ["Head of Finance (from 2023)"])).toBe("Head of Finance")
   })
 
   it("ignores profile words the posting title does not have: a subset is enough", () => {
