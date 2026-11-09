@@ -392,7 +392,7 @@ describe("4. QA3-B4 / R19: quotation provenance", () => {
   // each with both flags off: the employer is quoted saying words it never wrote.
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["„…” (low-9 closed by a right mark)", `Your plan to „${FAB}” is clear.`],
       ["”…” (two right marks)", `Your plan to ”${FAB}” is clear.`],
       ["“…“ (two left marks)", `Your plan to “${FAB}“ is clear.`],

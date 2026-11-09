@@ -150,18 +150,20 @@ function quoteTokens(text: string): string[] {
 }
 
 /**
- * EPIC-0012 Revision 3, R19: the first quoted span in `text` that no source backs, or null. A quotation in
+ * EPIC-0012 Revision 4, R22: the first quoted span in `text` that no source backs, or null. A quotation in
  * a document line may only repeat words the document can point at: a verified direction quote of the
  * posting, or the validation text of a fact the line cites. A span is backed when its tokens are a
- * contiguous run of one source's tokens, at any length. Unbalanced double marks fail closed: the sentence
- * is returned as the unsourced span. Provenance is a string question, so code answers it here and the
- * judge's prompt never changes.
+ * contiguous run of one source's tokens, at any length. An unbalanced mark fails closed: the sentence is
+ * returned as the unsourced span. Provenance is a string question, so code answers it here and the judge's
+ * prompt never changes.
  */
 export function unsourcedQuotationIn(text: string, sources: readonly string[]): string | null {
   const sourceTokens = sources.map(quotationTokens)
   for (const sentence of sentencesOf(text)) {
     if (doubleMarkCount(sentence) % 2 === 1) return sentence
-    for (const span of quotedSpans(sentence)) {
+    const marks = quotedSpans(sentence)
+    if (marks.unbalanced) return sentence
+    for (const span of marks.spans) {
       const tokens = quotationTokens(span)
       // An empty span ("“”") says nothing, so there is nothing to source.
       if (tokens.length === 0) continue
@@ -171,27 +173,131 @@ export function unsourcedQuotationIn(text: string, sources: readonly string[]): 
   return null
 }
 
-/** The double quotation marks R19 counts: an odd count in a sentence is an unbalanced quote. */
+/**
+ * The paired quotation marks (R22). None of these is ever an apostrophe, so they pair in order whatever their
+ * family or orientation: "…", „…”, ”…”, “…“, »…«, ‹…›, 「…」, 『…』, ﹁…﹂, 〝…〞, and so on.
+ */
+const PAIRED_MARKS = `"“”„‟«»‹›「」『』﹁﹂﹃﹄〝〞〟＂″`
+
+/** The single quotation marks (R22). Any of these may be an apostrophe instead of a quote. */
+const SINGLE_MARKS = `'‘’‚‛´′＇ʼʻ\``
+
+/** A left mark is never a correct apostrophe, so it opens even between two letters (R22, step 2). */
+const LEFT_SINGLE_MARKS = "‘‚‛"
+
+const PAIRED_MARK = new RegExp(`[${PAIRED_MARKS}]`, "gu")
+const SINGLE_MARK = new RegExp(`[${SINGLE_MARKS}]`, "gu")
+const WORD_CHARACTER = /[\p{L}\p{N}]/u
+
+/** The letters after an in-word mark that make it an apostrophe ("team's", "don't", "they're", "we'll"). */
+const APOSTROPHE_TAILS: ReadonlySet<string> = new Set(["s", "m", "t", "d", "re", "ve", "ll"])
+
+/** Words after an unpaired opener that make it an elision rather than a quotation ("'Twas", "'til"). */
+const ELISIONS: ReadonlySet<string> = new Set(["tis", "twas", "twere", "twill", "em", "n", "cause", "til", "bout"])
+
+/** An odd count of paired marks in a sentence is an unbalanced quote (R22, step 1). */
 function doubleMarkCount(text: string): number {
-  return text.match(/["“”„«»]/gu)?.length ?? 0
+  return text.match(PAIRED_MARK)?.length ?? 0
 }
 
-/** The quoted spans of one sentence, in the order they appear (R19). */
-function quotedSpans(sentence: string): string[] {
-  const found: Array<Readonly<{ at: number; text: string }>> = []
-  for (const pattern of [/«([^»]*)»/g, /„([^“]*)“/g, /“([^”]*)”/g, /"([^"]*)"/g]) {
-    for (const match of sentence.matchAll(pattern)) found.push({ at: match.index ?? 0, text: match[1] ?? "" })
+/** How a single mark reads in its sentence: a quote opener, a quote closer, an apostrophe, or either (R22). */
+type MarkKind = "opener" | "soft-opener" | "apostrophe" | "closer" | "both"
+
+/** One quoted span: where it starts, and the text between its marks. */
+type FoundSpan = Readonly<{ at: number; text: string }>
+
+/**
+ * The quoted spans of one sentence, in the order they appear, or `unbalanced` when a single mark opens and
+ * nothing closes it (R22). Paired marks pair in order with the orientation ignored; single marks are read by
+ * context, and a span runs to the last closer before the next opener, so an inner apostrophe or possessive
+ * never ends it early.
+ */
+function quotedSpans(sentence: string): { spans: string[]; unbalanced: boolean } {
+  const found: FoundSpan[] = []
+  const paired = [...sentence.matchAll(PAIRED_MARK)]
+  for (let index = 0; index + 1 < paired.length; index += 2) {
+    const open = paired[index]
+    const close = paired[index + 1]
+    if (open === undefined || close === undefined) break
+    const at = open.index ?? 0
+    found.push({ at, text: sentence.slice(at + 1, close.index ?? 0) })
   }
-  // A single mark is a quote only when it opens at a line start, a space or "(", and closes before a
-  // non-letter: so "I'm" and "the teams' goals" are apostrophes, not quotes (R19).
-  for (const match of sentence.matchAll(/(^|[\s(])['‘]([^'’]+)['’](?![\p{L}\p{N}])/gu)) {
-    found.push({ at: (match.index ?? 0) + (match[1] ?? "").length, text: match[2] ?? "" })
-  }
-  return found.sort((left, right) => left.at - right.at).map((span) => span.text)
+  const single = singleSpans(sentence)
+  if (single.unbalanced) return { spans: [], unbalanced: true }
+  found.push(...single.spans)
+  return { spans: found.sort((left, right) => left.at - right.at).map((span) => span.text), unbalanced: false }
 }
 
-/** Punctuation and symbols stripped from each end of a token before the provenance test (R19). */
-const QUOTATION_TOKEN_EDGE = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu
+/** The single-mark spans of one sentence (R22, steps 2 and 3). */
+function singleSpans(sentence: string): { spans: FoundSpan[]; unbalanced: boolean } {
+  const marks = [...sentence.matchAll(SINGLE_MARK)].map((match) => ({
+    at: match.index ?? 0,
+    kind: classifyMark(sentence, match.index ?? 0),
+  }))
+  const spans: FoundSpan[] = []
+  let index = 0
+  while (index < marks.length) {
+    const mark = marks[index]
+    if (mark === undefined) break
+    if (mark.kind === "apostrophe" || mark.kind === "closer") {
+      index += 1
+      continue
+    }
+    let close = -1
+    for (let later = index + 1; later < marks.length; later += 1) {
+      const next = marks[later]
+      if (next === undefined) break
+      if (next.kind === "opener" || next.kind === "soft-opener") break
+      if (next.kind === "closer" || next.kind === "both") close = later
+    }
+    if (close === -1) {
+      // A soft opener with nothing to close it is a mark inside a word, not a quotation. An opener or a both
+      // fails closed unless it is an elision, so a stray mark is never read as a quote.
+      if (mark.kind !== "soft-opener" && !isElision(sentence, mark.at)) return { spans: [], unbalanced: true }
+      index += 1
+      continue
+    }
+    const closer = marks[close]
+    if (closer === undefined) break
+    spans.push({ at: mark.at, text: sentence.slice(mark.at + 1, closer.at) })
+    index = close + 1
+  }
+  return { spans, unbalanced: false }
+}
+
+/** A single mark's context: a letter or digit on each side, on one side, or neither (R22, step 2). */
+function classifyMark(sentence: string, at: number): MarkKind {
+  const before = sentence[at - 1]
+  const after = sentence[at + 1]
+  const left = before !== undefined && WORD_CHARACTER.test(before)
+  const right = after !== undefined && WORD_CHARACTER.test(after)
+  if (left && right) {
+    if (LEFT_SINGLE_MARKS.includes(sentence[at] ?? "")) return "opener"
+    if (isApostrophe(sentence, at)) return "apostrophe"
+    return "soft-opener"
+  }
+  if (right) return "opener"
+  if (left) return "closer"
+  return "both"
+}
+
+/** True when an in-word mark is a correct apostrophe: a contraction tail, or a one-letter word before it. */
+function isApostrophe(sentence: string, at: number): boolean {
+  const tail = (sentence.slice(at + 1).match(/^[\p{L}]+/u)?.[0] ?? "").toLowerCase()
+  if (APOSTROPHE_TAILS.has(tail)) return true
+  const word = sentence.slice(0, at).match(/[\p{L}]+$/u)?.[0] ?? ""
+  return word.length === 1
+}
+
+/** True when an unpaired opener starts an elision ("'Twas", "'til", "'90s") rather than a quotation (R22). */
+function isElision(sentence: string, at: number): boolean {
+  const word = (sentence.slice(at + 1).match(/^[\p{L}\p{N}]+/u)?.[0] ?? "").toLowerCase()
+  if (word === "") return false
+  return ELISIONS.has(word) || /^\d{2}s?$/.test(word)
+}
+
+/** Punctuation, symbols and the letter-like apostrophes stripped from a token's edges (R22, step 5). */
+const QUOTATION_TOKEN_EDGE = /^[\p{P}\p{S}ʼʻ]+|[\p{P}\p{S}ʼʻ]+$/gu
 
 /** A span's or source's comparable tokens: whitespace split, edge punctuation removed, case folded (R19). */
 function quotationTokens(text: string): string[] {

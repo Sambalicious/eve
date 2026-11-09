@@ -9,6 +9,9 @@ import { completionWordIn, directionAllowance, sentencesOf, unsourcedQuotationIn
  */
 const QUOTES = ["Our aim is to halve operational emissions by 2030", "We will cut water use by 40% across the group"]
 
+/** Everything a line may point at in the provenance tests: the stored quotes and one cited fact's words. */
+const SOURCES = [...QUOTES, "Mentored 6 junior developers"]
+
 /** Whitespace runs are noise in these checks; the words are what matter. */
 const collapsed = (text: string | null) => text?.replace(/\s+/g, " ").trim() ?? null
 
@@ -89,8 +92,6 @@ describe("EPIC-0012 rule 4: sentences split as the letter repair splits them", (
 
 /** Revision 3, R19: every quoted span in a document line must repeat words the line can point at. */
 describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () => {
-  const SOURCES = [...QUOTES, "Mentored 6 junior developers"]
-
   it.each([
     ["a whole stored quote", "“halve operational emissions by 2030”"],
     ["a run from the middle of a stored quote", "“water use by 40% across”"],
@@ -130,6 +131,84 @@ describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () =
     expect(unsourcedQuotationIn("Your plan to “halve operational emissions by 2030 is clear.", SOURCES)).toBe(
       "Your plan to “halve operational emissions by 2030 is clear."
     )
+  })
+})
+
+/**
+ * Revision 4, R22: paired marks pair in order whatever their family or orientation; single marks are read by
+ * context (a correct apostrophe, an opener, a closer), and anything unpaired fails closed.
+ */
+describe("EPIC-0012 Revision 4, R22: every mark family, either orientation", () => {
+  const FAB = "double revenue within the decade"
+  const STORED = "halve operational emissions by 2030"
+
+  it.each([
+    ["„…” (low-9 opened, right mark closed)", "„", "”"],
+    ["”…” (two right marks)", "”", "”"],
+    ["“…“ (two left marks)", "“", "“"],
+    ["»…« (reversed guillemets)", "»", "«"],
+    ["‹…› (single guillemets)", "‹", "›"],
+    ["「…」 (corner brackets)", "「", "」"],
+    ["『…』 (white corner brackets)", "『", "』"],
+    ["﹁…﹂ (presentation forms)", "﹁", "﹂"],
+    ["〝…〞 (ditto marks)", "〝", "〞"],
+    ["＂…＂ (fullwidth marks)", "＂", "＂"],
+    ["’…’ (right single marks)", "’", "’"],
+    ["‘…’ (left single marks)", "‘", "’"],
+    ["‚…‘ (low single opened, left single closed)", "‚", "‘"],
+    ["´…´ (acute accents)", "´", "´"],
+    ["′…′ (primes)", "′", "′"],
+    ["＇…＇ (fullwidth apostrophes)", "＇", "＇"],
+    ["`…` (backticks)", "`", "`"],
+  ])("%s is a quotation and its span is checked", (_name, open, close) => {
+    expect(unsourcedQuotationIn(`Your plan to ${open}${FAB}${close} is clear.`, SOURCES)).toBe(FAB)
+  })
+
+  it.each([
+    ["‚…‘", "‚", "‘"],
+    ["’…’", "’", "’"],
+    ["「…」", "「", "」"],
+  ])("a sourced phrase in %s passes", (_name, open, close) => {
+    expect(unsourcedQuotationIn(`Your plan to ${open}${STORED}${close} is clear.`, SOURCES)).toBeNull()
+  })
+
+  it("an inner possessive or apostrophe never ends the span early", () => {
+    expect(unsourcedQuotationIn("Your plan to ‘double the team’s revenue within the decade’ is clear.", SOURCES)).toBe(
+      "double the team’s revenue within the decade"
+    )
+    expect(unsourcedQuotationIn("Your plan to ‘double the teams’ revenue within the decade’ is clear.", SOURCES)).toBe(
+      "double the teams’ revenue within the decade"
+    )
+  })
+
+  it("an opener after a dash or a colon opens a span", () => {
+    expect(unsourcedQuotationIn(`Your plan–‘${FAB}’–is clear.`, SOURCES)).toBe(FAB)
+    expect(unsourcedQuotationIn(`Your plan:'${FAB}' is clear.`, SOURCES)).toBe(FAB)
+  })
+
+  it("a single opener with no closer fails closed on its whole sentence", () => {
+    expect(unsourcedQuotationIn("Your plan to 'double revenue is clear.", SOURCES)).toBe("Your plan to 'double revenue is clear.")
+  })
+
+  it("a mark inside a word opens a span when something closes it", () => {
+    expect(unsourcedQuotationIn("Your plan'double revenue' is clear.", SOURCES)).toBe("double revenue")
+  })
+
+  it.each([
+    ["a decade before a plural s", "In the '90s I built models."],
+    ["an elision", "'Twas a pleasure."],
+    ["a contraction", "I'm proud of the team's work."],
+    ["a plural possessive", "The teams' goals are clear."],
+    ["a singular possessive", "I built my team's models."],
+    ["a name", "I worked with O'Brien."],
+    ["a name ending in a mark", "I met the founder at Dunkin' Donuts."],
+    ["a mark inside a name", "I built models in Hawai'i."],
+  ])("%s is not a quotation", (_name, text) => {
+    expect(unsourcedQuotationIn(text, SOURCES)).toBeNull()
+  })
+
+  it("two single-quoted words, each sourced, pass", () => {
+    expect(unsourcedQuotationIn("the 'A' and 'B' awards", ["the A award", "the B award"])).toBeNull()
   })
 })
 

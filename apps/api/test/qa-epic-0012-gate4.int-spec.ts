@@ -329,12 +329,12 @@ describe("4. R19 end to end", () => {
     expect(paragraphs(out.letter).join(" ")).not.toContain("double revenue")
     expect(paragraphs(out.letter).join(" ")).toContain("I built wind farm financial models")
   })
-  it.fails("BLOCKER QA4-B3: „…” (low-9 opened, right-mark closed), both flags off, is not stored", async () => {
+  it("BLOCKER QA4-B3: „…” (low-9 opened, right-mark closed), both flags off, is not stored", async () => {
     const out = await run({ reply: replyWith("Your plan to „double revenue within the decade” is clear."), judge: "all", flags: NO_FLAGS })
     expect(out.detail.state).toBe("documents_ready")
     expect(paragraphs(out.letter).join(" ")).not.toContain("double revenue")
   })
-  it.fails("BLOCKER QA4-B3: a single-quoted span holding an apostrophe, both flags off, is not stored", async () => {
+  it("BLOCKER QA4-B3: a single-quoted span holding an apostrophe, both flags off, is not stored", async () => {
     const out = await run({ reply: replyWith("Your plan to ‘double the team’s revenue within the decade’ is clear."), judge: "all", flags: NO_FLAGS })
     expect(out.detail.state).toBe("documents_ready")
     expect(paragraphs(out.letter).join(" ")).not.toContain("revenue within the decade")
