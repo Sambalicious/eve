@@ -30,7 +30,7 @@ import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/rete
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
-import { type LetterTarget, type LineKind, type PostingGuard, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, postingTerms, validateDocument } from "./document-claims.js"
+import { type LetterTarget, type LineKind, type PostingGuard, dropUnsupportedSentences, fallBackToFactWording, letterBlocksOnlyOnUnjudged, needsMeaningCheck, postingGuard, postingTerms, validateDocument } from "./document-claims.js"
 import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_SYSTEM_PROMPT, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, supportedTexts } from "./meaning-check.js"
 import {
   GENERATION_EFFORT,
@@ -364,6 +364,12 @@ export class DocumentsService implements OnApplicationBootstrap {
     for (const [kind, content] of documents) {
       const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked, postingTermsGuard, wording)
       if (!validation.ok) {
+        // EPIC-0012 Revision 2, R16: a failed judge call must not become a claim block when the letter
+        // blocks only on reworded lines it never judged. That is a retryable provider error.
+        if (kind === "cover_letter" && meaning.failed && letterBlocksOnlyOnUnjudged(cappedLetter.letter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)) {
+          await this.repository.markFailed(id, "provider_error", now())
+          return "failed"
+        }
         await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
         return "blocked"
       }
