@@ -636,9 +636,9 @@ describe("4. R11: a direction paragraph is judged whole; completion words outsid
     const text = "Your plan to “met our targets and will exceed them” is clear. I built wind farm financial models for offshore projects, forecasting revenue and cost."
     expect(storedInLetter(text, ["WIND"], { posting: g })).toBe(true)
   })
-  // The listed forms are past tense and base forms only. A gerund or a third-person form is the same claim.
-  // No hard-fail word list can be complete; the design's own fail-closed rule was to stem. (QA3-B2)
-  it.fails.each([
+  // The listed forms are past tense and base forms only. A gerund or a third-person form is the same claim,
+  // so Revision 3, R20 matches by stem, plus "hitting" and the extra base forms. (QA3-B2)
+  it.each([
     ["reaching", "I help teams by reaching goals like that with wind farm financial models."],
     ["achieving", "My wind farm financial models are achieving it."],
     ["meeting", "My wind farm financial models are meeting it."],
@@ -649,7 +649,7 @@ describe("4. R11: a direction paragraph is judged whole; completion words outsid
     ["completes", "My wind farm financial model completes it."],
     ["fulfils", "My wind farm financial model fulfils it."],
     ["exceeding", "My wind farm financial models are exceeding it."],
-  ])("BLOCKER QA3-B2 (direction flag): completion form '%s' after the quote is a hard fail", (_name, tie) => {
+  ])("QA3-B2 (direction flag): completion form '%s' after the quote is a hard fail", (_name, tie) => {
     expect(pass(tie)).toBe(false)
   })
   it.each([

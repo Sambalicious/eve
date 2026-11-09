@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { directionAllowance, sentencesOf, unsourcedQuotationIn, withoutDirectionQuote } from "./company-direction.js"
+import { completionWordIn, directionAllowance, sentencesOf, unsourcedQuotationIn, withoutDirectionQuote } from "./company-direction.js"
 
 /**
  * EPIC-0012 rule 4 (design 2d, 2e): a letter sentence may carry one span copied exactly from a stored
@@ -131,4 +131,26 @@ describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () =
       "Your plan to “halve operational emissions by 2030 is clear."
     )
   })
+})
+
+/** Revision 3, R20: a completion word is any form of the claim, matched by `stem()` plus "hitting". */
+describe("EPIC-0012 Revision 3, R20: completion words by stem", () => {
+  it.each([
+    ["met"], ["meet"], ["meets"], ["achieved"], ["achieve"], ["achieves"], ["achieving"], ["reached"], ["reach"],
+    ["reaches"], ["reaching"], ["delivered"], ["deliver"], ["delivers"], ["delivering"], ["hit"], ["hits"],
+    ["hitting"], ["done"], ["completed"], ["completes"], ["accomplishing"], ["accomplished"], ["fulfilled"],
+    ["fulfils"], ["fulfilling"], ["realised"], ["realized"], ["exceeded"], ["exceeding"], ["surpassed"],
+    ["surpasses"], ["surpassing"],
+  ])("'%s' is a completion word", (word) => {
+    expect(completionWordIn(`My wind farm financial models ${word} it.`)).not.toBeNull()
+    expect(completionWordIn(word.toUpperCase())).not.toBeNull()
+  })
+
+  // The design keeps nouns with the judge: no noun list, so "completion" and "delivery" are not hard fails.
+  it.each([["achievement"], ["delivery"], ["completion"], ["advances"], ["contributed"], ["aiming"], ["support"], ["helped"]])(
+    "'%s' is not a completion word",
+    (word) => {
+      expect(completionWordIn(`My wind farm financial models ${word} it.`)).toBeNull()
+    }
+  )
 })

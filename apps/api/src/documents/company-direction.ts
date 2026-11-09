@@ -10,6 +10,7 @@
  * unquoted or altered quote stays in, so "your 2030 agenda" still fails on "2030". The resume and the
  * summary never get the allowance (design 2c).
  */
+import { stem } from "../career-profile/claim-check.js"
 
 /**
  * One quoted direction sentence is allowed per cover letter (design 2d). One object carries that
@@ -44,10 +45,26 @@ export const COMPLETION_WORDS: ReadonlySet<string> = new Set([
   "hit", "done", "completed", "accomplished", "fulfilled", "realised", "realized", "exceeded", "surpassed",
 ])
 
-/** The first completion word in `text`, lower-cased, or null (Revision 2, R11). */
+/**
+ * EPIC-0012 Revision 3, R20: the same claim in other grammatical forms. A closed word list cannot hold every
+ * inflection, so a word matches when its `stem()` matches the stem of the list's words and of the extra base
+ * forms here. Accepted cost: "meeting" or "complete" as a noun in that one paragraph drops its sentence.
+ */
+export const COMPLETION_STEMS: ReadonlySet<string> = new Set(
+  [
+    ...COMPLETION_WORDS,
+    "fulfil", "fulfill", "surpass", "exceed", "accomplish", "complete", "achieve", "deliver", "reach", "meet",
+    "realise", "realize",
+  ].map((word) => stem(word))
+)
+
+/** Forms whose stem is not a hint of the word: stem("hitting") is "hitt" (R20). */
+const COMPLETION_FORMS: ReadonlySet<string> = new Set(["hitting"])
+
+/** The first completion word in `text`, lower-cased, or null (Revision 2, R11; by stem, Revision 3 R20). */
 export function completionWordIn(text: string): string | null {
   const words = text.toLowerCase().match(/[\p{L}]+/gu) ?? []
-  return words.find((word) => COMPLETION_WORDS.has(word)) ?? null
+  return words.find((word) => COMPLETION_WORDS.has(word) || COMPLETION_FORMS.has(word) || COMPLETION_STEMS.has(stem(word))) ?? null
 }
 
 /**
