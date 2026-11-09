@@ -137,6 +137,11 @@ and never run or replace the QA, Security, or code review gates.
 - The lead reviews every worker result: skim the diff and checks when mechanical,
   read and re-run when not. Wrong output gets one specific rewrite request; after
   that the lead fixes it. Two failed attempts on the same problem go to the advisor.
+- Implementation escalation ladder: worker (Flash), then one worker rewrite, then
+  the lead (Sonnet), then the advisor (Opus) if the lead's fix also fails. Work
+  never starts above the worker tier when it fits "Workers may take". Record each
+  step up in `metrics.md`. Provider blocks and outages are retried on the worker
+  tier and are not failures.
 - Advisor (Opus) is the exception, not the default: architecture, high-stakes
   decisions, deep diagnosis, and the gates. Name the role and reason before calling.
 
