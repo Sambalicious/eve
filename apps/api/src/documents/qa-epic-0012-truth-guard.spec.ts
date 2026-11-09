@@ -354,9 +354,9 @@ describe("QA EPIC-0012 rule 3: keyword caps", () => {
     expect(repairDenseLines(content, density.lineIds, WORDING).resume.experience[0]?.bullets[0]?.text).toBe("Tested React components with Jest")
   })
 
-  // BLOCKER QA-B6: repairDenseLines writes a fact's wording without the duplicate check that
-  // fallBackToFactWording has, so two bullets citing one fact become the same printed bullet twice.
-  it.fails("BLOCKER QA-B6: density repair never prints the same bullet twice", () => {
+  // QA-B6 (fixed in Revision 1, R6): repairDenseLines now shares `sameLine` with fallBackToFactWording,
+  // so two bullets citing one fact never print the same text twice.
+  it("BLOCKER QA-B6: density repair never prints the same bullet twice", () => {
     const content = resume([
       { text: "Built a React dashboard.", factIds: ["R1"] },
       { text: "Moved the React app to TypeScript.", factIds: ["R2"] },

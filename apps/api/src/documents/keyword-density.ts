@@ -14,6 +14,7 @@
  */
 import { type AtsKeyword, containsKeyword, normaliseForAts } from "../ats/ats-score.js"
 import type { DocumentLine, ResumeContent } from "./document-model.js"
+import { sameLine } from "./line-text.js"
 
 /** More than this many resume lines holding one keyword: the later lines are repaired. */
 export const KEYWORD_LINE_LIMIT = 2
@@ -60,7 +61,9 @@ export function keywordDensity(lines: readonly ResumeLineRef[], keywords: readon
 /**
  * Replaces each flagged line with the plain wording of the first fact it cites, the same fallback the claim
  * repair uses. A line with no fact, or a fact with no wording, is left as written so the document still
- * never blocks over density.
+ * never blocks over density. A repaired line that would repeat (Revision 1, R6, `sameLine`) a line already
+ * kept in its list is dropped: one entry never prints the same bullet twice. The list is never left empty,
+ * and the dropped repair still counts as a repair.
  */
 export function repairDenseLines(
   resume: ResumeContent,
@@ -69,21 +72,33 @@ export function repairDenseLines(
 ): Readonly<{ resume: ResumeContent; replaced: number }> {
   const flagged = new Set(lineIds)
   let replaced = 0
-  const repair = (line: DocumentLine, id: string): DocumentLine => {
-    if (!flagged.has(id)) return line
-    const first = line.factIds[0]
-    const plain = first === undefined ? undefined : wording.get(first)
-    if (first === undefined || plain === undefined) return line
-    replaced += 1
-    return { text: plain, factIds: [first] }
+  const repairList = (lines: readonly DocumentLine[], idOf: (index: number) => string): DocumentLine[] => {
+    const kept: DocumentLine[] = []
+    lines.forEach((line, index) => {
+      if (!flagged.has(idOf(index))) {
+        kept.push(line)
+        return
+      }
+      const first = line.factIds[0]
+      const plain = first === undefined ? undefined : wording.get(first)
+      if (first === undefined || plain === undefined) {
+        kept.push(line)
+        return
+      }
+      replaced += 1
+      const repaired: DocumentLine = { text: plain, factIds: [first] }
+      if (kept.some((already) => sameLine(already.text, repaired.text))) return
+      kept.push(repaired)
+    })
+    return kept
   }
   return {
     resume: {
       ...resume,
-      summary: resume.summary.map((line, index) => repair(line, summaryId(index))),
+      summary: repairList(resume.summary, summaryId),
       experience: resume.experience.map((entry, entryIndex) => ({
         ...entry,
-        bullets: entry.bullets.map((line, bulletIndex) => repair(line, bulletId(entryIndex, bulletIndex))),
+        bullets: repairList(entry.bullets, (bulletIndex) => bulletId(entryIndex, bulletIndex)),
       })),
     },
     replaced,

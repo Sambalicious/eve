@@ -3,6 +3,7 @@ import { factClaimsMissing, numbersIn, postingTermsIn, unsupportedScopeVerbs } f
 import { type DirectionAllowance, directionAllowance, sentencesOf, withoutDirectionQuote } from "./company-direction.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent } from "./document-model.js"
+import { sameLine } from "./line-text.js"
 
 export type ClaimFailureReason = "unsupported_claim" | "unknown_fact" | "no_fact" | "contact_detail" | "names_target"
 
@@ -183,7 +184,7 @@ export function fallBackToFactWording(
       }
       replaced += 1
       // Skip a fallback that repeats a bullet already kept, but never leave the list empty.
-      if (!out.some((kept) => kept.text === fallback.text) || out.length === 0) out.push(fallback)
+      if (!out.some((kept) => sameLine(kept.text, fallback.text)) || out.length === 0) out.push(fallback)
     }
     return out
   }

@@ -135,4 +135,25 @@ describe("repairing dense lines never blocks", () => {
     expect(repaired.replaced).toBe(0)
     expect(repaired.resume.skills).toEqual(content.skills)
   })
+
+  it("drops a repair that is the same printed line as one already kept (Revision 1, R6)", () => {
+    const content = resume([
+      line("built a  React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd", ["F1"]),
+      line("Used React, TypeScript, Node.js, AWS", ["F1"]),
+    ])
+    const repaired = repairDenseLines(content, ["experience:0:bullet:1"], WORDING)
+    expect(repaired.replaced).toBe(1)
+    expect(repaired.resume.experience[0]?.bullets).toHaveLength(1)
+  })
+
+  it("never leaves a list empty, even when every repair repeats a kept line (Revision 1, R6)", () => {
+    const content = resume([
+      line("Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd", ["F1"]),
+      line("Used React, TypeScript, Node.js, AWS", ["F1"]),
+    ])
+    const repaired = repairDenseLines(content, ["experience:0:bullet:0", "experience:0:bullet:1"], WORDING)
+    // Both repairs counted; only the first is kept.
+    expect(repaired.replaced).toBe(2)
+    expect(repaired.resume.experience[0]?.bullets).toHaveLength(1)
+  })
 })
