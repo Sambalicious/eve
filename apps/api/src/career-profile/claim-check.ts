@@ -262,13 +262,20 @@ function usedAsDoer(words: readonly ScopeWord[], family: string): boolean {
   })
 }
 
-/** True when `line` is a contiguous run of `fact`'s words. */
-function containsRun(fact: readonly string[], line: readonly string[]): boolean {
-  if (line.length < 3 || line.length > fact.length) return false
-  for (let start = 0; start + line.length <= fact.length; start++) {
-    if (line.every((word, offset) => fact[start + offset] === word)) return true
-  }
-  return false
+/**
+ * True when `line` is the whole text of one cited fact, not a run of its words. The fallback repair
+ * prints a fact's own text, and the validator holds that text followed by its section heading
+ * ("fact. Title, Employer, dates"), so the fact text is the entry itself or the prefix before ". ".
+ * Case, runs of spaces and one trailing full stop are ignored.
+ */
+function sameFactText(line: string, support: string): boolean {
+  const folded = foldedFactText(line)
+  const fact = foldedFactText(support)
+  return folded === fact || fact.startsWith(`${folded}. `)
+}
+
+function foldedFactText(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim().replace(/\.$/, "")
 }
 
 /** Fragments a contraction leaves after tokenising ("it's", "I've", "don't"). */
@@ -349,14 +356,13 @@ export function postingTermsIn(text: string, support: string, postingText: strin
  * EPIC-0012 rule 2 (design Revision 1, R1): scope verbs a line uses that no cited fact uses as the
  * Candidate's own verb. The fact's section heading does not count: `support` holds each cited fact (its text
  * plus heading, as the service builds it) and only a word after and/then/also/later/I, at a clause start, or
- * as the fact's first word is a doer position, never before "by". A line that is a verbatim run of a cited
- * fact is that fact's own wording and adds no scope, so it is supported; the fallback repair must be able to
- * print the Candidate's approved wording.
+ * as the fact's first word is a doer position, never before "by". Only a line that is the whole text of a
+ * cited fact is that fact's own wording and adds no scope, so the fallback repair can print the Candidate's
+ * approved wording. A shorter run of the fact's words is not exempt: a cut can drop a negation or a "by".
  */
 export function unsupportedScopeVerbs(text: string, support: readonly string[]): string[] {
+  if (support.some((fact) => sameFactText(text, fact))) return []
   const facts = support.map(scopeWords)
-  const line = scopeWords(text).map((each) => each.word)
-  if (facts.some((fact) => containsRun(fact.map((each) => each.word), line))) return []
   return [
     ...new Set(
       tokenise(text)
