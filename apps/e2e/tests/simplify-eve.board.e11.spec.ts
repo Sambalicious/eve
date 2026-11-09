@@ -67,6 +67,17 @@ test.describe("columns (AC-6.1)", () => {
     await expect(page.getByRole("tooltip")).toContainText("Draft means Eve prepared your documents and you haven't applied yet.")
   })
 
+  test("BRD:27b every board column heading explains its word", async ({ page, context }) => {
+    await seedApplication(BOLA.email, { company: "Explained" })
+    await signIn(context, BOLA.email)
+    await openBoard(page)
+    await page.getByRole("button", { name: "What Draft means" }).hover()
+    await expect(page.getByRole("tooltip")).toContainText("Eve prepared the documents and you haven't applied yet.")
+    for (const word of ["Draft", "Applied", "Interview", "Offer", "Closed"]) {
+      await expect(page.getByRole("button", { name: `What ${word} means` })).toBeAttached()
+    }
+  })
+
   test("BRD:27 Sending and Needs you columns show only when they hold items and Advanced is on", async ({ page, context }) => {
     await seedApplication(ADA.email, { company: "Draft Only" })
     await signIn(context, ADA.email)

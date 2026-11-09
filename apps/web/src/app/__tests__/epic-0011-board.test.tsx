@@ -225,6 +225,13 @@ describe("Applications board (applications-board.feature)", () => {
     expect(await screen.findByRole("button", { name: "What Stage means" })).toBeInTheDocument()
   })
 
+  it("R6 every board column heading explains its word", async () => {
+    openEve("/applications", { me: inviteeMe(), entries: [draft(), applied()] })
+    for (const word of ["Draft", "Applied", "Interview", "Offer", "Closed"]) {
+      expect(await screen.findByRole("button", { name: `What ${word} means` })).toBeInTheDocument()
+    }
+  })
+
   it("an empty board says what will appear and gives one action", async () => {
     openEve("/applications", { me: inviteeMe() })
     expect(await screen.findByText("Applications appear here once you prepare one. Paste a job on Home to start.")).toBeVisible()
