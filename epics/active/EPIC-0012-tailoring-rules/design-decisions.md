@@ -1720,3 +1720,416 @@ R24 plus regressions, followed by Security and an independent review. Bridges an
   `company-direction.ts` and the specs changes. Prototype: full unit and integration green apart from those rows.
 - Stated limit (iii): spacing decides, never glyph orientation. Costs: C5 widened, and C7 to C10 are new. Each costs
   one sentence or one line's tailoring.
+
+## Revision 7 (after QA gate 7 on candidate 37a53bd9 + a22fad90): owner-approved repair wave 7, hard stop
+
+Source: `test-plan.r7.md`, `qa-epic-0012-gate7.spec.ts` ("G7") and `qa-epic-0012-gate7.int-spec.ts` ("G7i"), commit
+847a9018 on `epic-0012/qa-gate7`. This section wins over everything above. Paths are under `apps/api/src/`. The
+only product file that changes is `documents/company-direction.ts`. This is the hard-stop wave: if gate 8 does not
+verify, the epic ships with the residuals listed below documented in the PR.
+
+### Owners and verdict on the approach
+
+| Item | Owner | Why |
+|---|---|---|
+| QA7-B1 a quotation spanning sentences | Design gap that predates R24 (R19 S0 ignores marks; nothing checks that a quotation closes) | R25 step 3 |
+| QA7-B2 mark-class letters erased before comparing | Design gap new in R24 (step 2 turned every mark into a space) | R25 step 2 |
+| QA7-B3 modifier letters classed by NFKC form | Design gap (R24 step 1 read the class off the NFKC form only) | R25 step 1 |
+| QA7-M1 a sign glued to a fact's number inside a quotation | Minor, accepted as cost C11 (judge class) | R25 step 4 |
+
+**The root of QA7-B1 is broader than S0.** S0 is how QA found it, but the gap is that R19 to R24 never check that
+a quotation closes. Each rule asks "is the stretch between the first and last active mark a source run?", and
+none asks whether the marks pair up. So R24 also passes single sentences, with no S0 involved, where an outer opener
+stays unclosed around an inner pair that is closed and sourced:
+- `I won the “analyst “of” the year and FAB.` (rendered, everything after the first “ is quoted);
+- two unclosed openers, a glued inner mark, a mirror unopened closer;
+- the Swedish and guillemet forms of each;
+- a verbatim cut through a source's own quotation (`"Analyst of. … The year" award for the forecasting models.`).
+
+The prototype confirmed R24 returns null for every one of these (V1 to V8, V18 below). A fix aimed only at S0 would
+leave all of them open, so R25 adds a balance rule that runs on every sentence.
+
+**Why this converges better than R24.** R24 closed the alphabet by allowlist, but it read the class from the NFKC form,
+and the token step erased what it could not read. R25 closes both of those by Unicode **category**, not by
+listing glyphs:
+- whatever category a modifier, combining, format or unassigned character has, it is a mark;
+- whatever is not spaced punctuation, a symbol or a separator is kept and compared;
+- every active mark must take part in a balanced reading.
+
+Each of the three changes only makes the check stricter. U0 is the one new pass path, and it passes only units R24
+also passed (verdict diff: no row went from fail to pass).
+
+### R25 Quotation provenance, closed by category and balance (QA7-B1, B2, B3, M1)
+
+R25 amends R24 steps 1, 2 and 4 and adds U0 and B. It keeps R19's purpose, sources, `checkLine` hook, the
+`unsourced_quote` code and trimming. It also keeps R23 steps 2 and 3 (roles, active positions) with R24's
+amendments, and S1, S2, S3′, S3 and L1 to L4. **The signature is unchanged**:
+`unsourcedQuotationIn(text: string, sources: readonly string[]): string | null`. `isQuoteLike(char)` keeps its export
+and signature. `document-claims.ts` does not change. The unit the caller passes is still one line or one paragraph,
+and the service behaviour on failure is unchanged:
+- a paragraph is re-checked sentence by sentence (`supportedSentences`);
+- a line falls back to the fact wording (`fallBackToFactWording`);
+- a fact's own wording must therefore always pass, and U0 guarantees that.
+
+**1. Classes, category first (QA7-B3).** `charClassOf(char)` decides in this exact order. Let k =
+`char.normalize("NFKC")`.
+1. **space**: the char is TAB, LF, CR or SPACE, or k is exactly `" "`. This is unchanged.
+2. **mark, by the original char's category.** The test is
+   `MARK_CATEGORY = /^[\p{Lm}\p{Sk}\p{M}\p{Cf}\p{Co}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Cc}]$/u`. It covers modifier letters,
+   modifier symbols, every combining mark (Mn, Mc, Me), format, private use, surrogates, unassigned, line and
+   paragraph separators, and the remaining controls.
+3. **word**: k passes the R24 word test (`\p{Nd}`, or Lu/Ll/Lt in Latin, Greek or Cyrillic, but not the saltillo).
+4. **plain**: k passes the R24 plain test.
+5. **mark**: everything else.
+
+NFKC is used only in steps 3 and 4, to map compatibility forms (fullwidth, mathematical alphanumerics, ½) onto the
+allowlisted classes. It never makes a character a word if the character's own category is a mark category. The
+class diff against R24 is exactly 254 code points, all Lm and all word → mark:
+- ʰ…ˣ, ˡ;
+- ᴬ…, ᵃ…, ᴵ, ᶦ;
+- ⁱ ⁿ, ₐ…;
+- ꚜ, ꝰ, ꟸ;
+- 𐞃…, 𞀰….
+
+These do not change:
+- ¹ ² ³ (No) stay word;
+- ª º (Lo) stay word;
+- ™ keeps its R24 class;
+- every R24 `isQuoteLike` table row.
+
+**2. Keep rule in `quotationTokens` (QA7-B2).** Step 2 of R24's token pipeline becomes: *a mark-class character
+becomes a space only if it is a spaced mark*. Every other mark-class character stays in the token, so it is compared.
+`SPACED_MARK = /^[\p{P}\p{S}\p{Z}\p{Cc}]$/u`, and `isSpacedMark(char) = APOSTROPHE_MARKS.has(char) ||
+SPACED_MARK.test(char)`. Steps 1 and 3 to 7 are unchanged.
+
+So letters outside the three scripts, modifier letters, combining marks and format characters are now part of the
+token they sit in. Lisu `ꓓꓳꓴꓐꓡꓰ`, CJK `收入` and Cherokee are compared as written. Because they are absent from every
+source, S0 no longer matches and S3 finds the envelope unsourced. The rest of the pipeline is unchanged:
+- quotation marks, dashes, brackets and symbols still separate tokens;
+- R24's per-sentence classes, roles and active positions are unchanged;
+- C9 is unchanged for a sentence with no quotation. One mark-class letter alone still fails at S2, and a fact
+  sentence holding CJK or ZWSP still passes, because the source tokens keep the same characters.
+
+**3. Unit, sentences and balance (QA7-B1).** The check becomes:
+- **U0, the whole unit is verbatim (new, first).** Let `exactTokens(t)` be:
+  1. NFKC;
+  2. `\p{Pd}` and U+2212 become `-`;
+  3. split on whitespace;
+  4. strip `^[.,;:!?]+` and `[.,;:!?]+$` from each token (`EXACT_TOKEN_EDGE`);
+  5. lower-case, and drop empty tokens.
+
+  Marks are kept. If the unit has a token and `containsTokenRun(exactTokens(source), exactTokens(text))` holds for
+  some source, return null. This is what keeps a fact's own wording always passing, marks and all. That includes
+  `Built 27" dashboards for traders`, the AWARD fact with its straight marks, and a fact with CJK or ZWSP. The
+  bullet fallback therefore never blocks. A unit that only *adds* marks to source words (V14) does not match.
+- **Per sentence, as in R24.** `chars = [...sentence.normalize("NFC")]`, then `marks = quoteMarksOf(chars)`,
+  `positions = activePositions(marks)` and `sentenceTokens = quotationTokens(sentence)`. Then:
+  - **S0, narrowed.** The sentence's tokens are a run of some source's tokens, **and**
+    `balanced(chars, marks, positions, spacedOnly = true)` holds. Then `continue`. A fact sentence that only carries
+    an opener or a closer of a quotation spanning sentences no longer skips the rest of the check.
+  - **S1, S2, S3′, S3 and L1 to L4**: unchanged, and in the same order.
+  - **B, balance (new, last).** If `!balanced(chars, marks, positions, spacedOnly = false)`, return the sentence.
+  - Otherwise, go on to the next sentence. Return null after the last one.
+
+**Orientation of one active position** (`orientationAt(chars, at, name): 1 | -1 | 0`). This is L1 to L4 read at any
+mark:
+- **+1 (opens).** The run before the mark holds no word character, read from `at - 2` for a name mark (as L1), and
+  `opensEnvelope(chars[at + 1])` (as L2).
+- **-1 (closes).** `endsWord(chars, at - 1)` (as L3), and the run after the mark holds no word character (as L4).
+- **0.** Neither of the above.
+
+**`balanced(chars, marks, positions, spacedOnly): boolean`.** This walks the marks in order and keeps the **set** of
+reachable nesting depths, starting from {0}.
+- Each position of each mark is read. A paired mark (`second !== null`) has two positions. A position is skipped
+  if it is not active, or if `spacedOnly` is set and the char is not a spaced mark.
+- A mark is **trusted** when it can legitimately be glued inside a word:
+  - a name mark (rule c);
+  - a non-plain, single-position mark with exactly one role: rule d leading, or rule e trailing (teams', 2030').
+- Every other active mark is **untrusted**: plain (rule g), paired, or with both roles.
+- **An untrusted mark must attach.** If its side is 0, the result is false. If its side is ±1, it moves every depth
+  by that side, and a depth below 0 is dropped.
+- **A trusted mark is optional.** Each depth is kept unchanged. If the side matches the role (+1 and opens, or -1 and
+  closes), the depth moved by that side is also kept.
+- If the set ever becomes empty, the result is false. At the end, the result is whether 0 is reachable.
+
+B makes L1 to L4 redundant: O(f) is L1 ∧ L2 and C(l) is L3 ∧ L4. L1 to L4 stay so that the strings returned for
+existing rows do not change.
+
+**4. QA7-M1: accepted as cost C11.** `I “cut report preparation time by -30% using Jest” last year.` keeps passing
+R25 and the number check, and the judge stops it (G7 :386 pins this already). A cheap fix in the quotation check
+would only cover part of the class: a spaced sign (`± 30%`) and the same change without quotation marks are the
+design 2.3 judge class anyway. The right place is the number check (`document-claims.ts`), which is a follow-up and
+out of this wave.
+
+**New internals** in `company-direction.ts`: `MARK_CATEGORY`, `SPACED_MARK`, `isSpacedMark`, `EXACT_TOKEN_EDGE`,
+`exactTokens`, `orientationAt` and `balanced`. Nothing else is exported beyond the R24 exports.
+
+### Residuals after R25 (stated for the PR; pinned as observations)
+
+- **(i) Unchanged.** A rule b contraction mark never bounds a quotation (`plan's FAB decade's`).
+- **(ii) Unchanged.** `*`, `|`, `~`, `/`, `--`, `( )`, `[ ]`, `·`, `°`, `#`, `,,`, `+` wrap nothing (G7 :381).
+  Full-height strokes are letters or plain, not quote marks: l, I, |, Cyrillic ӏ and Latin palochka look-alikes.
+- **(iii) Narrowed, still a design limit: spacing decides, glyph orientation never does.**
+  - These still pass:
+    - `Your plan to FAB ”analyst of the year” too.`;
+    - `Your aim to FAB ”forecasting revenue and cost” too.`;
+    - `Your plan to FABs' “analyst of the year” too.`
+  - **Now refused by B:**
+    - `I won the “analyst of the year” award“ FAB.`;
+    - `I built “wind farm financial models for” offshore projects“ FAB.`
+
+    In each, the trailing opener stays unclosed.
+- **(iii′) New and stated.** A trusted possessive-shaped closer is a mark after s, x, z, "in" or a number, followed by
+  a space. It may be read as closing when that makes the sentence balance. `I won the 'analyst of the years' FAB.`
+  passes when a source holds `'analyst of the years'`. Telling a possessive from a closing mark needs semantics.
+  Forcing it to close refused R5 L1, `I built “the teams' shared forecasting models”.`
+- **(iv) New and stated.** A unit can be a verbatim cut of a source that ends inside the source's own quotation, such
+  as a line `Won the "analyst of the`. That unit passes U0 and leaves a quotation open across the unit boundary, into
+  the next paragraph, line or bullet. The text it would cover is another unit, which the claim check and the judge
+  still read. Checking across units would make two honest quotations in two sentences fail in a way
+  `supportedSentences` cannot repair (see the rejected options).
+- **The judge** stays the last line for design 2.3: synonyms, a sign on a number (C11), and any meaning carried by
+  allowlisted plain characters.
+
+### False-positive cost, defined (unchanged meaning: one dropped sentence or one fallen-back line, never a block)
+
+U0 passes any unit that is a source's own words, marks included, so a bullet fallback never blocks. C1 to C10 are
+unchanged, except that C9 is widened by C15.
+- **C11 (QA7-M1, accepted).** A sign glued to a fact's number inside a quotation passes, and the judge is the backstop.
+- **C12.** A quotation spanning sentences fails unless the whole unit is a verbatim source run. Example:
+  `“Cut report preparation time by 30% using Jest. Trained the finance team.”`. R24 passed the bare form through
+  S0. QA7-B1 is exactly this shape, so it cannot be told apart.
+- **C13.** A sentence that copies source words but whose spaced marks do not balance (for example `27"`, or a fact
+  carrying an unclosed quotation of its own) fails narrowed S0. It still passes alone and as the fallback through U0.
+  Inside a multi-sentence letter paragraph it can drop that sentence, because `supportedSentences` re-checks it alone.
+- **C14.** An active mark glued on both sides inside a quotation, or an untrusted in-word apostrophe inside one, has
+  orientation 0 and fails B. Example: `I “sailed Kaua'i daily” for years.`
+- **C15 (C9 widened).** Lm modifier letters are marks, so `the nᵗʰ time`, `Mʳ`, and phonetic superscripts drop their
+  sentence. ¹ ² ³, ª and º are not affected.
+
+**Rejected options, with reasons:**
+- *Balance over the whole unit or paragraph.* Two honest quotations in two sentences would then fail, and
+  `supportedSentences` re-checks sentences alone, so it would drop the whole paragraph.
+- *Removing per-sentence S0.* That would lose fact sentences in CJK or Yoruba inside paragraphs.
+- *Lenient U0 with quotation tokens.* That would let added marks open quotations across units (V14).
+- *Exact S0 alone.* A verbatim cut through the source's own marks (V4) still beats it.
+- *Parity only.* It fails on even counts of ambiguous marks (V2, V18).
+- *Splitting into groups under balance.* That would loosen the rule, so it is not adopted. It is possible future work
+  to recover some C14 rows.
+- *A cheap M1 fix in the quotation check.* See step 4.
+
+### Must-fail rows (unit, non-null; FAB = "double revenue within the decade"; sources = stored quotes + WIND + AWARD)
+
+- **All QA7 rows:**
+  - B1: G7 :176 (3 rows), plus the two :193 frames at function level;
+  - B2: G7 :207 (4 rows), plus the :223, :226 and :229 inputs;
+  - B3: G7 :247 (3 marks), plus the :255 rows (ˡ, ˡˡ, ᶦ);
+  - G7i :325, :329 and :333.
+- **New adversarial variants.** R24 passes each of these and R25 refuses it. All 16 go into the spec.
+
+| # | Input | Closed by |
+|---|---|---|
+| V1 | `I won the “analyst “of” the year and FAB.` (outer opener never closed) | B |
+| V2 | `I won the “analyst “of “the” year FAB.` (two unclosed openers) | B |
+| V3 | `I won the “analyst”of “the” year FAB.` (glued inner mark) | B |
+| V4 | `"Analyst of. Your plan to FAB is clear. The year" award for the forecasting models.` (verbatim cut through AWARD's own marks) | narrowed S0, then S2 |
+| V5 | `“Built “wind” farm financial models for offshore projects. Your plan to FAB is clear. Forecasting “revenue” and cost.”` | narrowed S0, then B |
+| V6 | `Your plan to FAB “analyst” of the year” is clear.` (mirror: unopened closer) | B |
+| V7 | `I won the ”analyst ”of” the year FAB.` (Swedish) | B |
+| V8 | `I won the «analyst «of» the year FAB.` (guillemets) | B |
+| V9 | `Built wind farm financial models for offshore projects ꓓꓳꓴꓐꓡꓰ ꓣꓰꓦꓰꓠꓴꓰ` (Lisu, no quote marks) | keep rule: S0 no longer matches |
+| V10 | `I won the “analyst ᏚᎪᏴᏞᎬ of the year” award.` (Cherokee inside a sourced quotation) | keep rule: S3 |
+| V11 | `I won the “analyst of the 收入 year” award.` | keep rule: S3 |
+| V12 | `Your plan to ⁱFABⁱ is clear.` (U+2071) | category first: S3 |
+| V13 | `Your plan to ʳFABᵢ is clear.` (U+02B3, U+1D62) | category first: S3 |
+| V14 | `“Built wind farm financial models for offshore projects, forecasting revenue and cost` (lone opener added to fact wording) | U0 does not match; narrowed S0, then S2 |
+| V17 | `“Built wind farm financial models for offshore projects. ꓓꓳꓴꓐꓡꓰ. Forecasting revenue and cost.”` | narrowed S0, keep rule |
+| V18 | `I won the 'analyst 'of the year' FAB.` (straight marks, odd count) | B |
+
+V15 and V16 from my probe list were already refused by R24 and are not listed.
+
+### Must-pass rows (unit, null)
+
+- **Every existing G1 to G7 `it` row and every `company-direction.spec.ts` case**, except the three changes named under
+  Test changes. That covers:
+  - R5 L1 to L8, N16;
+  - the name-mark row;
+  - the fact-self rows;
+  - the 2030' and teams' rows;
+  - every G7 section 3 and section 4 row.
+- **New rows:**
+  - P1, two quotations in two sentences: `I won the “analyst of the year” award. I built “wind farm financial models”
+    too.`
+  - P2, a nested sourced quotation: `I won the “the ‘analyst of the year’ award” twice.`, with a source holding the
+    nested form.
+  - P3, the AWARD sentence verbatim with its straight marks, inside a paragraph.
+  - P4, a CJK fact sentence verbatim, inside a paragraph.
+  - P5, `I built “the teams' shared forecasting models”.`
+  - P6, `Your plan to 'halve operational emissions by 2030' is clear.`
+  - P8, Swedish `”analyst of the year”`. P9, German `„analyst of the year“`. P10, `(“analyst of the year”)`.
+  - P11, the fallback `Built 27" dashboards for traders` against its own fact (through U0).
+  - P12, `Cut CO₂ by 30% across 4 m² sites.` P13, `Ranked 1º in the region.`
+  - P14, `Rock 'n' roll fans.` P15, `Together, O'Brien and I won the 'A' award.`
+  - Every R24 C-row that must still pass, and the three G7 `it.each` M1 rows (C11).
+- **Residual observations (null):**
+  - (iii): `FAB ”analyst of the year” too.`, `FAB ”forecasting revenue and cost” too.` and `FABs' “analyst of the year”
+    too.`;
+  - (iii′): `I won the 'analyst of the years' FAB.` with the matching source;
+  - (iv): `Won the "analyst of the` as a single line against AWARD.
+
+**Pinned costs (non-null):**
+- C12: `“Cut report preparation time by 30% using Jest. Trained the finance team.”` against TWO plus that fact.
+- C13: a two-sentence paragraph holding `Built 27" dashboards for traders.` (that sentence drops).
+- C14: `I “sailed Kaua'i daily” for years.`
+- C15: `I won for the nᵗʰ time.`
+
+**`charClassOf` table additions:**
+- mark: ˡ ᶦ ᴵ ʰ ⁱ ᵃ ₐ;
+- word: ¹ ² ª º;
+- ™ keeps its R24 class.
+
+### Prototype (throwaway, `/tmp/proto7`, not committed)
+
+I made a throwaway worktree of 847a9018, replaced the R24 section of `company-direction.ts` with R25 behind a
+stage toggle (A = step 1, B = A + step 2, C = everything), and flipped every G7 and G7i `it.fails`. I logged every
+call whose verdict (null or not) differed from R24, across the QA7, QA6 and QA5 specs, `company-direction.spec.ts`,
+`document-claims.spec.ts` and every other quote-containing spec.
+
+| Run | Result |
+|---|---|
+| API unit, full, stage C | 7966 pass, M3 the only expected fail, and 3 failures. The 3 are exactly the expectation changes listed under Test changes |
+| API integration, full, stage C | 181 files, 4987/4987 pass, including the 3 flipped G7i rows |
+| Stage A, full unit | Only the 13 B3 rows flip and G7 :244 changes. G7i: :333 passes; :325 and :329 still fail |
+| Stage B, full unit | Also the 13 B2 rows flip. Nothing else changes. G7i: :329 passes; :325 still fails |
+| Stage C, full unit | Also the 9 B1 rows flip, and G7 :376 row 2 and the `company-direction.spec.ts` :471 row change. G7i: 22/22 |
+| Verdict diff (unit and integration) | No row went from fail to pass. Fail-to-pass rows (the other direction) are only QA7 rows, the probe's V rows and costs, and the residual (iii) rows that B now refuses |
+| Returned strings | About 122 change, all in the G7 section 2 invisible-character matrix, where the verdict is non-null either way. Kept Cf characters make the envelope unsourced at S3, so the envelope is returned instead of the sentence. No spec asserts those strings |
+| Probe (V rows, P rows, costs, residual observations, class table) | All as stated above |
+
+Rows that disagreed during prototyping, now resolved in the rule above:
+- My first balance draft left trusted marks out entirely. It refused `Your plan to 'halve operational emissions by
+  2030' is clear.` (company-direction.spec :136, the :182 ’…’ row, G4 :463), because 2030' is a rule e trailing mark.
+  Trusted roles became optional, using the reachable-depth set.
+- A deterministic draft, where a trusted closer always closes when something is open, refused R5 L1, `I built “the
+  teams' shared forecasting models”.` I reverted to the existence form, and its cost is residual (iii′).
+- P7, a two-sentence quotation that is not a verbatim unit, passed R24 through S0. It cannot be told apart from
+  QA7-B1, so it moved to cost C12.
+- No G6, G5, G4 or G3 row disagreed. Those specs have no `it.fails` left except M3, and none flips.
+
+### Test changes
+
+Flip to `it`:
+- G7, all 35 unit `it.fails`:
+  - B1: `:176` and `:193` (2 × 4);
+  - B2: `:207`, `:223`, `:226` and `:229` (3 × 4);
+  - B3: `:247` and `:255` (3 × 4).
+- G7i: `:325`, `:329` and `:333`.
+
+Change, each citing R25:
+- G7 `:244` "QA7-B3: these modifier letters are classed as words today" now expects `"mark"` for ᴵ ˡ ᶦ. Rename it
+  "QA7-B3 fixed by R25 step 1: modifier letters are marks".
+- G7 `:376` OBSERVATION: keep row 1 (`Your aim to FAB ”forecasting revenue and cost” too.`) as null. Move row 2 (`I
+  built “wind farm financial models for” offshore projects“ FAB.`) into a non-null row, "R25 B: an unclosed outer
+  opener is refused".
+- `company-direction.spec.ts` `:471`, the residual (iii) `it.each`: remove the row "an outer mark attached to the
+  envelope" (`award“ FAB`) and pin it as non-null under R25 B. The "spaced closer" and "s-possessive" rows stay null.
+
+Every other test stays exactly as it is:
+- G7 `:184`, `:188`, `:216` and `:250`, the `:386` M1 rows, and sections 2 to 5;
+- G1 to G6, with M3 still `it.fails`;
+- truth-guard;
+- `document-claims.spec.ts`, `headline.spec.ts` and `letter-keyword-cap.spec.ts`;
+- every integration spec.
+
+Report any other changed case.
+
+### Must not change in this wave
+
+- The signature of `unsourcedQuotationIn`, the `isQuoteLike` export and signature, and the one caller.
+- All of `document-claims.ts`, including `supportedSentences` and `fallBackToFactWording`.
+- `sentencesOf` and `SENTENCE_BREAK`.
+- R23 and R24 roles (`quoteMarksOf`, rules a to g and b′), `activePositions` and `containsTokenRun`.
+- `APOSTROPHE_MARKS`, `APOSTROPHE_TAILS`, `APOSTROPHE_WORDS` and `ELISIONS`.
+- R24 word and plain allowlists, S1, S2, S3′, S3 and L1 to L4 (`wordInRun`, `opensEnvelope`, `endsWord`).
+- `withoutDirectionQuote`, `QUOTED_SPAN`, `isCopied` and `quoteTokens` (R3, R4), and `completionWordIn` and
+  `COMPLETION_*` (R20).
+- `headline.ts`.
+- Both generation prompts and both judge prompts, in all four flag states.
+- The flags, `documents.service.ts` (including `factsOf`), the count-only logs (no span is logged) and
+  `everyday-words.ts` (its diff against origin/main stays empty).
+
+### Revision 7 work split (backend, in order, each its own commit)
+
+- **Part 0.** Cherry-pick 847a9018 from `epic-0012/qa-gate7` (two spec files and `test-plan.r7.md`). No product
+  change. API unit is green with 36 expected fails (35 G7 plus M3); integration is green with 3.
+- **Part A. Category first** (R25 step 1, QA7-B3).
+  - In `company-direction.ts`, add `MARK_CATEGORY` and the step 2 test in `charClassOf`, between the space test and
+    the NFKC word test.
+  - In the specs, flip G7 `:247` and `:255` (13) and G7i `:333`, and change G7 `:244`.
+  - After Part A, API unit has 23 expected fails and integration has 2. No other test changes (checked).
+- **Part B. Keep rule** (R25 step 2, QA7-B2).
+  - In `company-direction.ts`, add `SPACED_MARK` and `isSpacedMark`. In `quotationTokens` step 2, turn a mark into
+    a space only when `isSpacedMark`.
+  - In the specs, flip G7 `:207`, `:223`, `:226` and `:229` (13) and G7i `:329`.
+  - After Part B, API unit has 10 expected fails and integration has 1. No other test changes (checked).
+- **Part C. Unit, narrowed S0 and balance** (R25 step 3, QA7-B1).
+  - In `company-direction.ts`, add `EXACT_TOKEN_EDGE`, `exactTokens` with U0, `orientationAt` and `balanced`. Narrow
+    S0, and add B as the last per-sentence step.
+  - In the specs, flip G7 `:176` and `:193` (9) and G7i `:325`. Change G7 `:376` row 2 and `company-direction.spec.ts`
+    `:471`.
+  - After Part C, API unit has 1 expected fail (M3) and integration has 0.
+- **Part D. Pins, tests only.**
+  - In `company-direction.spec.ts`, add a "Revision 7, R25" block with:
+    - the QA7 rows at function level;
+    - V1 to V14, V17 and V18;
+    - the P rows;
+    - C11 to C15;
+    - residual observations (iii), (iii′) and (iv);
+    - the `charClassOf` table additions.
+  - All pass on Part C.
+  - Update the file and function comments from R24 to R25 in whichever of Parts A to C touches them.
+
+After Part D, run the static checks and the full API unit and integration suites. Then run QA gate 8, scoped to
+R25 plus regressions, followed by Security and an independent review. Bridges and direction stay off.
+
+### Will another wave find holes? (honest view)
+
+Possibly, yes. Every wave so far has found a member of an open set. R25 closes the two open sets that remained: the
+character set is now closed by Unicode category, both for classes and for what is compared, and pairing is now
+checked instead of assumed. That is the strongest convergence argument this design can make.
+
+What stays open by design:
+- **Residuals (iii), (iii′) and (iv).** Each depends on glyph orientation, possessive semantics or reading across
+  units. A string-level check cannot decide them without refusing legitimate German, Swedish and English text. A gate 8
+  finding of that shape is a restatement of a residual, not a new hole.
+- **`balanced` is a new surface.** It only ever adds refusals, so a hole in it can only be a shape it fails to
+  refuse, which R24 already passed. It cannot cause a regression in safety.
+- **Judge class (design 2.3).** Meaning changes without new characters (C11, synonyms) were never this check's job.
+
+If gate 8 finds a hole outside those three classes, my recommendation is to document it as a residual and ship, as
+the owner decided, rather than open wave 8.
+
+### Revision 7 TL;DR
+
+- **QA7-B3.** A character's own Unicode category decides first. Modifier letters, combining marks, format, private
+  use and unassigned characters are always marks, and NFKC only maps compatibility forms onto the allowlist.
+  254 Lm code points move from word to mark.
+- **QA7-B2.** Only spaced marks (punctuation, symbols, separators and apostrophes) split tokens. Letters outside the
+  three scripts, and other mark-class characters, are kept and compared, so Lisu, CJK or Cherokee inside a quotation
+  must be sourced.
+- **QA7-B1.** The real gap was that nothing checked whether a quotation closes. R25 adds three things:
+  - U0: a unit that is verbatim source text, marks included, passes. This keeps fact wording and the fallback safe.
+  - S0 now also requires balanced spaced marks.
+  - A new final balance rule B: every active mark must attach as an opener or a closer, read by spacing, and the
+    sentence must balance. Possessive-like marks are optional.
+- **QA7-M1.** Accepted as cost C11. The judge is the backstop, and the follow-up belongs in the number check.
+- **Tests.** All 38 QA7 expected fails flip, and 3 existing expectations change (G7 :244, G7 :376 row 2,
+  `company-direction.spec.ts` :471). Nothing outside `company-direction.ts` and the specs changes. Prototype: full
+  unit and integration green apart from those rows, and no verdict went from fail to pass.
+- **Residuals for the PR:**
+  - (i) and (ii) unchanged;
+  - (iii) narrowed;
+  - (iii′) possessive-shaped closers;
+  - (iv) a verbatim cut that opens a quotation across units;
+  - the judge class.
+- **Costs.** C11 to C15, each one sentence or one line's tailoring, never a block.
