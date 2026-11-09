@@ -3,6 +3,7 @@ import { z } from "zod"
 import { letterName } from "../career-profile/posting-name.js"
 import type { StoredSection } from "../db/schema.js"
 import { containsContactDetail } from "./contact-detail.js"
+import { namesTarget } from "./document-claims.js"
 import type { ContactHeader, CoverLetterContent, DocumentLine, ResumeContent, RoleHeading } from "./document-model.js"
 
 /**
@@ -134,7 +135,13 @@ export function resolveFactIds(documents: GeneratedDocuments, realId: (alias: st
 /** A posting keyword the Career Profile states, with the (aliased) facts that state it. */
 export type AtsTarget = Readonly<{ keyword: string; factIds: readonly string[] }>
 
-export function buildGenerationPrompt(sections: readonly StoredSection[], posting: PostingForGeneration, themes: readonly EmphasisTheme[], atsTargets: readonly AtsTarget[] = []): string {
+/**
+ * EPIC-0012 rule 4 (design 2b): the posting's verified forward-looking quotes.
+ * A quote that names the target employer or role is dropped here, because a
+ * quoted employer name in a letter body would block the whole letter. No quotes
+ * (or only dropped ones) leaves the `<company_direction>` block out.
+ */
+export function buildGenerationPrompt(sections: readonly StoredSection[], posting: PostingForGeneration, themes: readonly EmphasisTheme[], atsTargets: readonly AtsTarget[] = [], companyDirection: readonly string[] = []): string {
   const neutral = (text: string) => text.replace(/</g, "‹").replace(/>/g, "›")
   const profile = sections
     .flatMap((section) => {
@@ -144,12 +151,19 @@ export function buildGenerationPrompt(sections: readonly StoredSection[], postin
     .join("\n")
   const emphasis = themes.map((theme) => `${theme.theme}: ${theme.factIds.join(", ")}`).join("\n")
   const role = neutral([posting.roleTitle, posting.company].filter(Boolean).join(" at "))
-  return [
+  const target = { employer: posting.company ?? "", roleTitle: posting.roleTitle ?? "" }
+  const direction = companyDirection
+    .filter((text) => !namesTarget(text, target))
+    .map((text) => neutral(text.replace(/\s+/g, " ").trim()))
+    .filter((text) => text !== "")
+  const blocks = [
     `<career_profile>\n${profile}\n</career_profile>`,
     `<emphasis>\n${emphasis}\n</emphasis>`,
     `<ats_keywords>\n${atsTargets.map((target) => `${neutral(target.keyword)}: ${target.factIds.join(", ")}`).join("\n")}\n</ats_keywords>`,
-    `<posting>\n${role}\n${neutral(posting.text.slice(0, POSTING_TEXT_LIMIT))}\n</posting>`,
-  ].join("\n")
+  ]
+  if (direction.length > 0) blocks.push(`<company_direction>\n${direction.join("\n")}\n</company_direction>`)
+  blocks.push(`<posting>\n${role}\n${neutral(posting.text.slice(0, POSTING_TEXT_LIMIT))}\n</posting>`)
+  return blocks.join("\n")
 }
 
 type Line = Readonly<{ text: string; factIds: readonly string[] }>

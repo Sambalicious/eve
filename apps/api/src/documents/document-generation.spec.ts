@@ -63,6 +63,34 @@ describe("generation prompt (ADR 0006: data in delimited blocks, no contact deta
   })
 })
 
+describe("company direction (EPIC-0012 rule 4, design 2b)", () => {
+  it("omits the block when the posting has no forward statements", () => {
+    expect(buildGenerationPrompt(SECTIONS, POSTING, emphasisThemes(SECTIONS))).not.toContain("<company_direction>")
+    expect(buildGenerationPrompt(SECTIONS, POSTING, emphasisThemes(SECTIONS), [], [])).not.toContain("<company_direction>")
+  })
+
+  it("adds a company_direction block holding the verified quotes", () => {
+    const prompt = buildGenerationPrompt(SECTIONS, POSTING, emphasisThemes(SECTIONS), [], ["aims to reach net zero by 2030", "will run on renewable power by 2040"])
+    expect(prompt).toContain("<company_direction>")
+    expect(prompt).toContain("aims to reach net zero by 2030")
+    expect(prompt).toContain("will run on renewable power by 2040")
+    expect(prompt.indexOf("</company_direction>")).toBeLessThan(prompt.indexOf("<posting>"))
+  })
+
+  it("drops a quote that names the employer or the role title", () => {
+    const prompt = buildGenerationPrompt(SECTIONS, POSTING, emphasisThemes(SECTIONS), [], ["Globex aims to reach net zero by 2030", "the Frontend Tech Lead role grows the team", "aims to reach net zero by 2030"])
+    expect(prompt).not.toContain("Globex aims")
+    expect(prompt).not.toContain("Frontend Tech Lead role")
+    expect(prompt).toContain("aims to reach net zero by 2030")
+  })
+
+  it("keeps quotes inside their block even when they hold angle brackets", () => {
+    const prompt = buildGenerationPrompt(SECTIONS, POSTING, emphasisThemes(SECTIONS), [], ["aims to reach <net zero> by 2030"])
+    expect(prompt.match(/<\/company_direction>/g)).toHaveLength(1)
+    expect(prompt).toContain("aims to reach ‹net zero› by 2030")
+  })
+})
+
 describe("emphasis themes (AC 5.4) only where facts support them", () => {
   it("all three themes with supporting facts", () => {
     expect(emphasisThemes(SECTIONS)).toEqual([

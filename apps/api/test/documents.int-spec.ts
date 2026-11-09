@@ -347,11 +347,30 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     const sent = JSON.stringify(anthropic.requests[0]?.body)
     expect(sent).not.toMatch(/Ada Okafor|ada@example\.com|\+234 800/)
     expect(sent).toContain("F1: Built a React and TypeScript merchant dashboard")
+    // EPIC-0012 rule 4: no stored forward statements, no direction block.
+    expect(sent).not.toContain("<company_direction>")
     // The model sees only aliases; what is stored cites the real fact IDs.
     expect(sent).not.toContain("6f1c0e8a")
     const storedResume = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()
     expect(JSON.stringify(storedResume.content)).toContain("6f1c0e8a-2222-4a6b-9a01-000000000002")
     expect(JSON.stringify(storedResume.content)).not.toMatch(/"F\d+"/)
+  })
+
+  it("passes stored forward statements as a company_direction block (EPIC-0012 rule 4)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db
+      .updateTable("job_posting")
+      .set({ forward_statements: JSON.stringify(["Acme aims to reach net zero by 2030", "Acme will run on renewable power by 2040"]) })
+      .where("id", "=", jobPostingId)
+      .execute()
+    anthropic.replyWithObject(GOOD)
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const sent = JSON.stringify(anthropic.requests[0]?.body)
+    expect(sent).toContain("<company_direction>")
+    expect(sent).toContain("Acme aims to reach net zero by 2030")
+    expect(sent).toContain("Acme will run on renewable power by 2040")
   })
 
   it("each Application has its own documents", async () => {

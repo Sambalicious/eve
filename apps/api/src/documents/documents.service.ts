@@ -278,7 +278,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
       system: GENERATION_SYSTEM_PROMPT,
-      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets),
+      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets, posting?.forward_statements ?? []),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       tier: "documents",
