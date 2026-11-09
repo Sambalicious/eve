@@ -264,3 +264,226 @@ with the resume matcher. From the 4th mention on, drop the sentence that holds i
   into segments. B6: `sameLine` dedupe.
 - QA-R1: recommend counting only model-added uses (option A). Letter cap of 3: enforce in code by
   dropping a sentence, never blocking.
+
+## Revision 2 (after QA gate 2 on candidate c902b3b6)
+
+Source: test-plan.r2.md and `qa-epic-0012-gate2.spec.ts` (24 `it.fails` cases). This section wins over
+everything above. The live check (`live-check.md`, branch epic-0012/live-check) had not landed when
+this was written; nothing here depends on it except the flag turn-on criteria in 2.4.
+
+### 2.1 Principle: fail closed, by structure
+
+Gates 1 and 2 show the pattern: each word list I added (doer preceders, separators, frame words) leaked
+at its edges. Code cannot tell who did what from neighbouring words. So code stops deciding that a
+reworded line is true. It decides only two things:
+
+1. **Mechanical lines pass without the judge.** After `sameLine` normalisation (fold case, collapse
+   whitespace, drop one final ".", em or en dash between words to ", ", "&" to "and", and in a letter a
+   leading "I " removed), a line passes unjudged only when it is:
+   - (a) a cited fact's own wording (the `wording` map, never the heading);
+   - (b) two or more whole cited fact wordings joined by ", and ", " and ", "; " or ". ";
+   - (c) a skills line or a "Label: a, b, c" technologies bullet whose comma items are each an item of
+     one cited fact's list, in any order, any subset.
+
+   Nothing else: no synonyms, no changed verb, no dropped clause.
+2. **Hard fails that no judge answer can release** (run first, on every line):
+   - numbers that don't come in order from one fact (existing);
+   - capitalised words not in the cited facts (existing);
+   - `DOCUMENT_CLAIM_WORDS` (existing);
+   - borrowed names (R10);
+   - gap skills (R10);
+   - role nouns (1c);
+   - support-role inflation (R8);
+   - completion words in a direction paragraph (R11).
+
+Every other line goes to the meaning check, and passes only on an explicit `supported: true`. A refused
+or unjudged line falls back (bullets), drops (summary, skills) or loses the sentence (letter), as today.
+`needsMeaningCheck(line)` becomes simply: no hard fail and not mechanical. The lower-case waiver
+(`meaningChecked`) stays the only way a reworded line passes.
+
+**What it costs.**
+- The judge is still one call per generation, but it gets almost every tailored line: about 25 to 40
+  items instead of about 5 to 10. That is more input and output tokens on that call. No price
+  estimate: the live check will give real token counts.
+- Fallbacks to fact wording rise by the judge's refusal rate. That rate is unknown until the live check.
+- If the judge call fails, every reworded resume line falls back. A fully reworded letter can then lose
+  every sentence and block with C-DOC-3, wrongly blaming a line. R16 turns that case into
+  `provider_error`, so the user can retry.
+- Pre-epic specs that assert a reworded line passes with no judge (`realistic-lines.spec.ts`, some of
+  the 29 claim cases) change to "reaches the judge; passes when judged". No hard-fail expectation may change.
+
+**Is the feature useless?** No.
+- Selection, ordering, merging facts, the summary, the headline and placing the profile's own ATS
+  keywords all still work.
+- Rewording still happens: it is now judged instead of passed by word lists.
+- At worst (a strict or failing judge) the documents read close to the profile's own wording. That is
+  truthful but less tailored. The live check's refusal rate tells us which case we are in.
+
+### 2.2 Fixes, owners and exact rules
+
+| Item | Owner | Rule |
+|---|---|---|
+| B1a heading/employer as doer | Implementation miss (R1 said fact text, not heading) | R8 |
+| B1b nouns as verbs, distant "by" | Design gap (my clause-start preceders) | R8 |
+| B2 names at line start or after ":" | Design gap (I excluded sentence starts) | R10 |
+| B4 claim moved to next sentence | Design gap (R4 was sentence-scoped) | R11 |
+| B5 separators outside the list | Design gap (closed separator list) | R12 |
+| B6 duplicate, reverse order | Design gap ("already kept" was order-dependent) | R13 |
+| B7 frame words loosen every line | Implementation miss (R4 named `DIRECTION_FRAME_WORDS` only) | R9 |
+| B8 letter cap, one-sentence paragraphs | Design gap (R7 kept the last sentence); the owner decided otherwise | R14 |
+| M1 two-segment posting title prints | Implementation miss (check placed after the loop) | R12 |
+| Launched/Coordinated/Delivered for Supported | Pre-epic gap | R8 |
+| Reworded gap skills ("accounted for carbon") | Design residual | R10 |
+
+**R8 Scope and support verbs (B1a, B1b, minor).** Replaces R1's doer-position test.
+- A scope verb (R1 families, plus launch, coordinate, deliver, ship, build, create) passes unjudged only
+  when the line is mechanical (2.1, rule 1). The doer-position allowance is removed: "Led the API
+  rewrite" citing "Built the billing service and led the API rewrite" now goes to the judge.
+- Hard fail, support-role inflation: every cited fact's own wording opens (after an optional "I") with a
+  `SUPPORT_VERBS` word (supported, assisted, helped, contributed, participated, collaborated, tested,
+  joined, worked, shadowed). The line's first verb is a scope verb, or any `OPENING_WORDS` verb not in
+  `SUPPORT_VERBS`. Then the line fails in code. Example: "Migrated payments" for "Supported the payments
+  migration" fails; "Helped migrate payments" goes to the judge.
+- Facts are read from the `wording` map only, never the validation value. Add a spec asserting the
+  heading is not consulted.
+
+**R9 Frame words stay local (B7).** `DIRECTION_FRAME_WORDS` is read only by `company-direction.ts`.
+`career-profile/everyday-words.ts` returns to its origin/main content: `git diff origin/main --
+apps/api/src/career-profile/everyday-words.ts` must be empty.
+
+**R10 Borrowed names and gaps, position-free (B2, gap residual).**
+- A borrowed name is a word the raw posting writes at least once with a capital first letter or in all
+  caps, and never in all lower case, wherever it stands: line start, after ":", in a list.
+- Excluded: the 1c stop words, `OPENING_WORDS`, `GENERIC_SECTION_WORDS` and month and day names.
+- A line word matching one in any case fails unless a cited fact (heading included; names may come from
+  headings) states it in any case.
+- Cost: a domain word a posting only writes capitalised ("Sustainability consulting firm.") can't be
+  lent. That fails safe. The worker reports every existing case that flips.
+- The gap matcher compares `stem()` forms on both sides, so "accounted for carbon" matches "carbon
+  accounting". The window stays (word count + 3).
+
+**R11 Direction is judged per paragraph (B4).**
+- A letter paragraph that used the direction allowance is never mechanical, so it always reaches the
+  judge. The judge sees the whole paragraph text, quote included.
+- Hard fail in that paragraph, outside the quoted span: `COMPLETION_WORDS` = met, meet, meets, achieved,
+  achieve, reached, reach, delivered, deliver, delivers, hit, done, completed, accomplished, fulfilled,
+  realised, realized, exceeded, surpassed. Each sentence holding one drops.
+- Replace sentence 2f with this, word for word:
+
+  > A line may quote the employer's own words in quotation marks. That quote is the employer's goal, not evidence about the candidate. Answer false if any sentence in the line says or suggests that the candidate's work met, delivered, reached, advanced or contributed to that goal.
+
+**R12 Headline by contiguous run (B5, M1).** Replaces 3d's "all words, any order".
+- Keep the R5 segment split. Then the posting title's tokens must appear as one contiguous run, in the
+  same order, inside one profile segment's tokens. Tokens are compared singularised, with the 3c
+  acronym and join rules. Stop words count as tokens, so "head of" must appear as written.
+- "Head of Sustainability" against any of the B5 joined forms gives null. "Analyst, Sustainability"
+  against "Sustainability Analyst" gives null (M1). "Head of Finance" against "Sustainability Analyst
+  (Head of Finance from 2023)" prints, which is true.
+- Cost: "Data Engineer" against "Senior Data Platform Engineer" gives null; that waits for owner-approved
+  alternates (3h).
+- The two-segment posting check runs before matching.
+
+**R13 Dedupe the finished list (B6).** After both repairs, walk each list (summary, each entry's bullets,
+skills) once. Drop any line that is `sameLine` as an earlier kept line, keeping the first. Never empty a
+list. Applies to `repairDenseLines` and `fallBackToFactWording` output.
+
+**R14 Letter cap of 3, in code (B8, owner decision).**
+- Count `atsKeywords` mentions across body paragraphs in reading order. Drop each sentence that holds
+  mention 4 or later.
+- A paragraph left empty is dropped, as long as another body paragraph remains.
+- Never drop the letter's last body sentence; if that is the case, keep it and log
+  `documents.letter_keyword_cap` with `overCap`. The letter is never blocked by the cap.
+
+**R15 Judge memo key.** `meaningChecked` is keyed by text plus sorted fact ids, so two identical lines
+citing different facts don't share one verdict.
+
+**R16 Judge failure.** When `documents.meaning_check_failed` fires and the letter would then block only on
+lines that were never judged, end the generation as `provider_error` (retryable) instead of a C-DOC-3
+claim block.
+
+### 2.3 Residual risk once the judge is the last line
+
+What can still get through:
+- (a) The judge accepts a false reword: a domain relabel, a quiet scope or seniority lift ("drove"
+  for "contributed to"), an invented causal link ("which cut costs"). The same provider writes and judges.
+- (b) Lower-case words the posting never names and code can't classify: "large-scale", "complex",
+  "critical", "end-to-end". Judge only.
+- (c) Tools the posting writes in lower case that are not in `DOCUMENT_CLAIM_WORDS`. Judge only.
+- (d) Gap skills paraphrased beyond the stem window.
+- (e) Meaning spread over several lines: each line is judged alone, so summary plus letter together can
+  imply more than either one.
+- (f) Text inside a line that reads like instructions to the judge. It is neutralised, but not proven
+  inert.
+
+What would catch it: the existing events, plus small additions. Counts and categories only, no line text
+or career data.
+- `documents.meaning_checked`: add `refused`, and `postingTermLines` (lines with posting terms) with
+  their `supported` count. A supported rate near 100% on posting-term lines suggests rubber-stamping; a
+  low one means the feature delivers little.
+- `documents.meaning_check_failed`: its rate per day.
+- `documents.lines_fell_back` and `documents.letter_sentences_dropped`: rising means the judge or the
+  prompt drifted.
+- `documents.hard_fail` (new): reason counts (borrowed_name, gap, role_noun, support_inflation,
+  completion_word). A spike means the generation prompt is pushing the model into posting words.
+- `documents.direction_used` (new): 0 or 1 per letter, and whether it was judged supported.
+- Owner audit: while bridges or direction are on, the owner reads the stored documents for the first 10
+  applications that used them.
+
+### 2.4 Shipping split
+
+- **Ship on now:**
+  - Rule 1 headline: backend text, deterministic, no judge.
+  - Rule 3 caps: resume option A, letter R14.
+  - The 2.1 structural acceptance with every hard fail, and R13, R15 and R16. They only make the guard
+    stricter; the worst case is plainer wording.
+- **Behind flags, default off:** `DOCUMENT_BRIDGES_ENABLED` and `DOCUMENT_DIRECTION_ENABLED`, parsed in
+  `config/env.ts` like `SUBMISSION_FORM_AGENT_ENABLED` (on only for "1").
+  - Bridges off: no `<posting_terms>` block, no 1e sentence, and no T6 bridge or "lower case" prompt
+    lines.
+  - Direction off: no `<company_direction>` block, no direction prompt line and no span stripping, so a
+    quote fails on its own numbers and names.
+  - Hard fails run whatever the flags say. Forward-statement extraction keeps storing (data only), so
+    turning the flag on needs no re-evaluation.
+- **Turn-on criteria, per flag, the owner's call:**
+  - the live check shows the real judge refusing every QA abuse line from gates 1 and 2;
+  - it accepts most honest rewords on real postings, with the figure recorded in `live-check.md`;
+  - the owner reads 10 documents generated with the flag on.
+
+### Revision 2 worker checklist
+
+Spec line numbers are from `qa-epic-0012-gate2.spec.ts` (G2) and `qa-epic-0012-truth-guard.spec.ts` (G1).
+- [ ] R8 mechanical-or-judge for scope verbs; `SUPPORT_VERBS` hard fail; `wording` map only. Flips G2 85-92
+      (B1a) and 95-102 (B1b) to `it`. Add: "Migrated payments" for "Supported the payments migration"
+      fails in code; "Launched/Coordinated/Delivered the payments migration" for it fail in code; G2's
+      "Led the API rewrite" case moves from pass to "judge, passes when judged".
+- [ ] R9 revert `everyday-words.ts`. Flips G2 178-185 (B7); G2 166-176 stays green.
+- [ ] R10 position-free borrowed names; stemmed gap matcher. Flips G2 120-126 (B2). Add an "accounted for
+      carbon" hard-fail case. Report every existing case that flips because of fail-safe names.
+- [ ] R11 direction paragraph always judged; `COMPLETION_WORDS`; new 2f sentence verbatim. Flips G2 157-163
+      (B4). G1 rule 4 rows stay green. Invert the B4 REPRO in `qa-epic-0012-gate2.int-spec.ts`.
+- [ ] R12 contiguous-run headline; segment check before matching. Flips G2 201-212 (B5) and 214-216 (M1);
+      G2 188-199 and G1 248-268 stay green.
+- [ ] R13 finished-list dedupe. Flips G2 229 (B6); G1 B6 stays green.
+- [ ] R14 letter cap with paragraph drop. Flips G2 264-270 (B8a, B8b); `letter-keyword-cap.spec.ts` green.
+- [ ] R15 memo key (text + fact ids), with a two-identical-lines unit case. R16 `provider_error` on judge
+      failure, with one integration case.
+- [ ] 2.1 `needsMeaningCheck` = no hard fail and not mechanical, with unit cases for (a), (b), (c). Update
+      `realistic-lines.spec.ts` and the claim cases only from "pass" to "pass when judged", and list each
+      change in the handoff.
+- [ ] 2.4 flags in `config/env.ts` with env specs ("1" on; unset, "0", "true" off); prompt and guard
+      specs for both flag states; B1a and B4 REPROs inverted end to end.
+- [ ] 2.3 add `refused`, `postingTermLines`, `documents.hard_fail` and `documents.direction_used` log fields.
+
+### Revision 2 TL;DR
+
+- Principle: code passes a line without the judge only when it is the fact's own wording, whole facts
+  joined, or a reordered or reduced list. Every reword goes to the judge. Code still hard-fails numbers,
+  names, borrowed names, gap skills, role nouns, support-role inflation and completion words in a
+  direction paragraph.
+- Owners: B1b, B2, B4, B5, B6, B8 are my design gaps; B1a, B7, M1 are implementation misses.
+- Cost: a bigger single judge call and more fallbacks; it is not useless, but its value now depends on
+  the judge. Residual risk sits in the judge; new count-only log fields and an owner read of 10
+  documents watch it.
+- Ship the headline, the caps and the stricter guard now. Put bridges and direction behind
+  `DOCUMENT_BRIDGES_ENABLED` and `DOCUMENT_DIRECTION_ENABLED`, default off, until the live check and
+  the owner's read pass.
