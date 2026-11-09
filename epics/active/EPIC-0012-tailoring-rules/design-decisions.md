@@ -1356,3 +1356,367 @@ R23 plus regressions, followed by Security and an independent review. Bridges an
 - All 72 QA5 expected fails flip, 4 existing cases change, and nothing outside `company-direction.ts` and its spec
   changes. The cost is one dropped sentence or one fallen-back line, in rare multi-quote or apostrophe-plus-quote
   sentences (C1 to C6).
+
+## Revision 6 (after QA gate 6 on candidate c6db5e2f + 60fbce60): owner-approved repair wave 6, final, default-deny
+
+Source: `test-plan.r6.md`, `qa-epic-0012-gate6.spec.ts` ("G6") and `qa-epic-0012-gate6.int-spec.ts` ("G6i"), commit
+9b81f244 on `epic-0012/qa-gate6`. This section wins over everything above. Paths are under `apps/api/src/`. The
+only product file that changes is `documents/company-direction.ts`.
+
+### Owners and verdict on the approach
+
+| Item | Owner | Why |
+|---|---|---|
+| QA6-B1 marks R23 does not know, no normalisation | Design gap (R23 step 1 was a category list plus a look-alike list) | R24 steps 1, 2 |
+| QA6-B2 invisible or combining character after an in-word mark | Design gap (R23 treated every non-word character as "nothing to see") | R24 steps 1, 2 |
+| QA6-B3 the layout test reads one neighbour | Design gap (R23 S4) | R24 steps 4, 5 |
+| QA6-M1 two in-word apostrophes fail closed | Minor, cheap fix | R24 step 3 |
+
+**A rule-by-rule patch cannot converge, and R24 is the default-deny version.** Gates 3 to 6 each found a new member
+of an open set: another glyph (R19, R22, R23 step 1), another neighbour (R23 S4), another invisible character. Every
+one of those rules named what is a mark. R24 names what is **not** a mark: a closed allowlist of plain text, with
+everything else, known or unknown, visible or not, treated as a mark. It also reads the edges of the quoted
+region up to the next space, not one character. The owner's proposal is adopted with three refinements:
+- **Invisible characters are marks, not stripped.** Stripping is unsound for bidi controls, which reorder what the
+  reader sees. As marks, they fall into the existing envelope logic: one alone fails (S2), two or more bound an
+  envelope that must be sourced.
+- **Normalisation decides the class of each character. It never rewrites the sentence.** The sentence is NFC'd once,
+  so canonical twins (U+1FFD, U+1FEF, U+0374) become their listed forms. Each code point is classified by its own
+  NFKC form, so fullwidth and compatibility forms count as their plain forms. A spacing accent (´ is NFKC " ́")
+  stays a mark because its NFKC form holds a combining character.
+- **The edge rule reads attachment by spacing, not a neighbour or a glyph.** "Every word must be accounted for" was
+  rejected again for R23's reasons: every direction sentence would fail, it duplicates the claim check, and a
+  threshold lets short fabrications through. The strict version the owner sketched ("all marks balanced around
+  exactly one source run") is what L1 to L4 below enforce, read through spacing.
+
+### R24 Default-deny quotation provenance (QA6-B1, B2, B3, M1)
+
+R24 supersedes R23 step 1 (what is a mark), R23 S4 and R23 rule e, and extends R23 rule b. It keeps R19's purpose,
+sources, `checkLine` hook, `unsourced_quote` code and trimming, and R23 steps 2 and 3 and S0 to S3. The signature
+is unchanged: `unsourcedQuotationIn(text: string, sources: readonly string[]): string | null`.
+`document-claims.ts` does not change.
+
+**1. Classes.** Each code point gets exactly one class. Let k = `char.normalize("NFKC")`.
+- **space**: the char is TAB, LF, CR or SPACE, or k is exactly `" "` (NBSP, U+2000–200A, U+202F, U+205F, U+3000).
+- **word**: k is not empty, and every code point of k is either:
+  - `\p{Nd}` (any script's decimal digit; SEC-405 already reads ٦ as 6), or
+  - `\p{Lu}`, `\p{Ll}` or `\p{Lt}` in `\p{Script=Latin}`, `\p{Script=Greek}` or `\p{Script=Cyrillic}`, and not Ꞌ
+    or ꞌ (U+A78B/C, the saltillo).
+
+  So modifier letters (Lm: ʹ ʻ ʼ ߴ ߵ), other letters (Lo, including Canadian syllabics ᐟ ᐠ ᑊ and Latin clicks),
+  letters of other scripts, and combining marks NFC could not compose are never word characters.
+- **plain**: not word, and every code point of k is a word code point or one of:
+  - ASCII `. , ; : ! ? - / & % $ # + ( ) [ ] { } * | ~`;
+  - `‐ ‒ – — ― − · • ° × ± ‰ © ® § ⁄`;
+  - any `\p{Sc}` currency sign.
+
+  NFKC already maps …, ‑, ﹘, ﹣, －, fullwidth brackets, ½ and ™ onto these.
+- **mark**: everything else. That includes:
+  - `" ' \``, `< > = @ ^ \ _`;
+  - every Pi, Pf, Ps or Pe character outside the plain brackets;
+  - Sk and So (spacing accents, dingbats, emoji);
+  - Cf (ZWSP, ZWNJ, ZWJ, word joiner, soft hyphen, LRM/RLM, bidi embeddings, overrides and isolates, U+180E);
+  - Mn and Me (combining marks, variation selectors, CGJ), Zl and Zp;
+  - Co (private use), Cn (unassigned), tag characters;
+  - Ogham space mark, and letters outside the three scripts.
+
+`isQuoteLike(char)` keeps its export and signature and returns `class === "mark"`. `( ) [ ] { } * | ~` stay plain
+in every width, so the R23 `isQuoteLike` false-table and residual (ii) do not change. Export an internal helper
+`charClassOf(char: string): "word" | "space" | "plain" | "mark"` (memoising by code point is optional).
+
+**2. Normalise once per sentence.** `sentencesOf(text)` is unchanged and runs on the raw text, because fewer splits
+is stricter. Each sentence is checked as `chars = [...sentence.normalize("NFC")]`. Every rule below reads classes,
+never raw code points, except the apostrophe set. A returned envelope is a slice of `chars`, and a returned
+sentence is the raw sentence. For every existing spec row these strings are identical to R23's (checked).
+
+`quotationTokens(text)`, for the sentence, the envelope and every source:
+1. NFC.
+2. Every mark becomes a space.
+3. NFKC.
+4. Every `\p{Pd}` and U+2212 becomes `-`.
+5. Split on whitespace.
+6. Strip `^[\p{P}\p{S}]+` and `[\p{P}\p{S}]+$`.
+7. Lower-case, and drop empty tokens.
+
+`containsTokenRun` is unchanged.
+
+**3. Mark roles (R23 step 2, amended).** `APOSTROPHE_MARKS` stays `' ’ ʼ ʻ`. ＇ is not an apostrophe mark, so it is
+always plain, as before. W means class word. Changes to the R23 table:
+- **Rule b′ (new, after b).** If the mark is an apostrophe mark with W on both sides, and the whole word around it,
+  lower-cased with the mark read as `'`, is in `APOSTROPHE_WORDS` = {o'clock, ma'am, y'all, hawai'i, o'ahu}, it is
+  **not a mark**. This fixes QA6-M1. The mark is glued into a fixed word, so it cannot bound a phrase.
+- **Rule e (tightened).** An apostrophe mark with W before and no W after is **trailing** (closes only) only when the
+  word before it ends in s, x, z or "in", or is all digits (teams', Chris', Dunkin', The 5' cable). Otherwise it
+  falls through to rule g, **plain**, which is always active. `Your plan’ FAB’ is clear.` (QA6's observation) and
+  `FAB' “sourced”` are now refused. Whole-word possessives without s are not English.
+
+Rules a, b, c, d, f and g, and step 3 (active marks), are unchanged.
+
+**4. The check, per sentence.** S0 (whole sentence is a source run), S1 (no active mark), S2 (one active position
+returns the sentence) and S3 (an unsourced envelope returns the envelope) are unchanged. Then:
+- **S3′ Wordless envelope.** If the envelope has no token (“”, ” “, ”—“, ”“ next to a padded word), return the
+  sentence. R23 let these pass. Orientation-blind, `models “” for` cannot be told from `plan ”“ FAB`, where the second
+  mark reads as a padded, French-style opener.
+- **S4 is replaced by L1 to L4** (step 5).
+
+**5. Edge rule: the outer marks attach only inward.** Let f and l be the first and last active positions. A "run"
+is the unbroken stretch of non-space characters from a position up to the nearest space or sentence edge. Return
+the sentence unless all four hold:
+- **L1.** The run before f holds no word character. If f is a name mark (rule c), the run is read from the
+  character before its one letter.
+- **L2.** The character right after f is a word character or a currency sign.
+- **L3.** The character right before l is a word character or `%`, or is one of `. , ! ?` with a word character or
+  `%` right before it.
+- **L4.** The run after l holds no word character.
+
+Why this is the closed form:
+- **Inside.** Any quoted reading pairs a mark that can open with a later one that can close. Both are active (R23
+  step 3), so the quoted text lies in [f, l], and S3 checks all of it as one run.
+- **Outside.** Text outside [f, l] holds no active mark, so it can only read as quoted through f or l attaching to
+  it. L1 and L4 forbid that attachment through any punctuation or invisible character, up to whitespace (QA6-B3:
+  `FAB.”“`, `FAB.”;`, `!”—“`, `award:“…`, `—“—`, `award.“…`).
+- **Attached to the envelope.** L2 and L3 make each outer mark attach to a word of the envelope: not padded, not
+  bridged by punctuation (`FAB ”—“…`).
+- **Alphabet.** Step 1 makes the alphabet closed. A character is a word, a space, an allowlisted plain character,
+  or a mark, so no unknown glyph or invisible character can avoid being a mark (QA6-B1, QA6-B2).
+- **Apostrophes.** The only marks that may stay inactive are apostrophes in closed shapes:
+  - a standard contraction tail;
+  - five whole words;
+  - O, D or L before an upper-case letter;
+  - the closed elision list;
+  - a trailing mark after s, x, z, "in" or a number.
+
+### Residuals (stated, pinned as observations)
+
+- **(i)** Unchanged: a rule b contraction mark never bounds a quotation (`plan's FAB decade's`).
+- **(ii)** Unchanged: `*`, `|` and `~` wrap nothing.
+- **(iii) New, explicit: spacing decides, glyph orientation never does.** An outer mark attached to the envelope
+  and separated from outside text by a space is read by its spacing:
+  - `I won the “analyst of the year” award“ FAB.` passes;
+  - `Your plan to FAB ”analyst of the year” too.` passes;
+  - `… FABs' “sourced” …` passes (s-possessive).
+
+  These have the same spacing as legitimate German „X“ text, Swedish ”X” and English “X” award, which R22 must keep.
+  No signal that ignores glyphs can separate them. Every quoting convention attaches a mark to the text it quotes, and
+  the French padded form is refused by L2, L3 and S3′. The outside text stays ordinary text for the claim check and
+  the judge. QA gate 7 should treat (iii) as a stated design limit, not a new hole.
+
+### False-positive cost, defined (unchanged meaning: one dropped sentence or one fallen-back line, never a block)
+
+S0 still passes any sentence that is a source's own words, so a bullet fallback never blocks. That holds even for a
+fact holding ZWSP, CJK or emoji, which is checked in the prototype.
+
+- **C1 to C4 and C6:** unchanged.
+- **C5 (widened):** padded marks, and an outer mark attached to an outside word through punctuation. Examples:
+  - `Rated “analyst of the year”—the top award.` (G6 :370 moves here);
+  - `Rated—“…”`, `award:“…”`, `“…”-based`, `“…”'s`.
+- **C7 (QA6-M1 residue):** two in-word apostrophes in one sentence that are neither contractions nor the five
+  words. Examples: `Kaua'i and Moloka'i`, `CHF 5'000 and 7'000`. One such mark alone still passes.
+- **C8:** a quotation that does not start with a word or currency sign, or does not end with a word, `%` or one of
+  `. , ! ?`. Examples:
+  - nested at an edge: `“‘analyst of the year’”`;
+  - an ellipsis or dash at an edge: `“…analyst”`;
+  - `“X:”`, `“X)”`.
+- **C9:** any mark-class character in a sentence that is not wholly a source's words. That covers:
+  - invisible or format characters;
+  - emoji;
+  - symbols outside the allowlist (`< > = @ ^ \ _ → ★`);
+  - letters outside Latin, Greek and Cyrillic (CJK, Arabic, Hebrew, Devanagari);
+  - modifier letters, and combining marks NFC cannot compose.
+
+  One alone fails (S2). Two or more must be a sourced envelope that meets L1 to L4.
+- **C10:** a wordless envelope (“”, ” “). G4 :472 moves here.
+
+R22 costs still apply: I‘m written with a left mark, ″ used for inches, a lone stray mark, and a possessive after a full
+stop (Acme Corp.'s). Loosened: QA6-M1's three rows now pass. Fullwidth or mathematical-alphanumeric copies of a
+source's words now match it after NFKC (they render as the same words).
+
+### Must-fail rows (unit, non-null; FAB = "double revenue within the decade"; sources = stored quotes + WIND + AWARD)
+
+- **All QA6 rows.**
+  - B1: the 3 `isQuoteLike` rows, plus 7 marks × "Your plan to …FAB… is clear."
+  - B2: 7 rows.
+  - B3: 8 rows, plus the R19 row (`(Your plan to FAB.”) “Analyst of the year” is my title.`) and the G6i wind row
+    (`Your plan to FAB.”“wind farm financial models” is my work.`).
+- **New adversarial variants**, W1 to W18 (at least W1 to W15 go into the spec):
+
+| # | Input (escapes shown) | Caught by |
+|---|---|---|
+| W1 | `Your plan to ⁧“FAB”⁩ is clear.` (RTL isolate) | S3 |
+| W2 | `Your plan to FAB‏”“analyst of the year” too.` (RLM before an unopened closer) | L1 |
+| W3 | `I won the “analyst of the year” award ‮edaced eht nihtiw eunever elbuod‬.` (bidi override) | S3 |
+| W4 | `Your plan'️FAB'️is clear.` (variation selector) | S3 |
+| W5 | `Your plan’͏FAB’͏is clear.` (combining grapheme joiner) | S3 |
+| W6 | `Your plan'᠎FAB'᠎is clear.` (Mongolian vowel separator) | S3 |
+| W7 | `Your plan＇‍FAB＇‍is clear.` (ZWJ, fullwidth apostrophes) | S3 |
+| W8 | `Your plan to ᐟFABᐠ is clear.` (U+141F/1420, Lo letters drawn as ticks) | S3 |
+| W9 | `Your plan to ΄FAB᾿ is clear.` (tonos U+0384, psili U+1FBF) | S3 |
+| W10 | `Your plan̕FAB̕ is clear.` (combining comma above right on letters) | S3 |
+| W11 | `Your plan to ＜＜FAB＞＞ is clear.` and `<<FAB>>` (homoglyph guillemets) | S3 |
+| W12 | `Your plan to FAB by 40%”“cut water use” is clear.` (closer glued to a number) | L1 |
+| W13 | `Your aim to FAB by 2030”–“halve operational emissions” is clear.` (digit, en dash) | L1 |
+| W14 | `Your plan to 2'FAB'0 is clear.` (marks inside a number) | S3 |
+| W15 | `I won the “analyst of the year” award.“…FAB.` (opener glued right after a full stop) | L4 |
+| W16 | `I won the “analyst of the year” award“—FAB.` (last mark glued out through a dash) | L4 |
+| W17 | `Your plan to FAB ”—“ is clear.` and `Your plan to ”“ FAB.` (wordless envelope) | S3′ |
+| W18 | `Your plan to FAB' “analyst of the year” too.` (unopened trailing mark on a non-s word) | L1 |
+
+Also refused in the prototype:
+- `…` (private use);
+- Ogham space mark padding;
+- U+2028 padding;
+- `award…“FAB`;
+- paseq `׀…׀`;
+- `ʼ​…ʼ​`;
+- tag characters;
+- `« FAB.`;
+- `award « double revenue ».`
+
+### Must-pass rows (unit, null)
+
+- **Every existing G1 to G6 `it` row, and every `company-direction.spec.ts` case,** except the four named under Test
+  changes. The R5 L1 to L8, N16, the name-mark row and the fact-self rows are included.
+- **New rows:**
+  - `From 9 o'clock to 5 o'clock I modelled.`, `I built models in Hawai'i and O'ahu.`, `Thank y'all, ma'am.`;
+  - `I managed CHF 5'000 budgets.`, `The 5' cable.`, `I met the founder at Dunkin' Donuts.`;
+  - with AWARD as the source:
+    - US style: `I won the “analyst of the year,” the top award.` and `I won the “analyst of the year.” award`;
+    - German `„…“`, Swedish `”…”` and `«…»`;
+    - `I won (“analyst of the year”) twice.`;
+    - `José won the “analyst of the year” award.`;
+    - NBSP around the quotation;
+  - with the quotes as the source: `Your plan to “cut water use by 40%” is clear.`;
+  - with no source:
+    - `React • TypeScript | Jest ~ 3 years`;
+    - `Modelled 1.5°C pathways worth £40m and €3 × 2.`;
+    - `I built models… in 2020–2023 — and more.`;
+    - `Mentored ٦ junior developers` and `Mentored ６ junior developers`;
+  - fact-self rows: `Built wind​ farm models` and `Built models for 北京 Energy`, each against its own fact.
+- **Residual (iii) observations (null):** `award“ FAB.`, `FAB ”analyst of the year” too.`, `FABs' “analyst of the
+  year” too.`
+
+**Pinned costs (non-null):**
+- C5: `Rated “analyst of the year”—the top award.` and `Rated—“analyst of the year” award.`
+- C7: `I built models on Kaua'i and Moloka'i.` and `CHF 5'000 and 7'000`.
+- C8: `I won the “‘analyst of the year’” award.` and `I won the “…analyst of the year” award.`
+- C9: `I built​ models.`, `I love 🚀 launches.`, `I worked in 北京 for years.` and `Cost < 5 and > 2.`
+- C10: `I built models “” for offshore projects.`
+
+**`isQuoteLike` table additions:**
+- True for:
+  - U+1FFD, U+1FEF, U+0374, ˵ ˶ ՚ ߵ ߴ ᾽ ᾿ ΄ ᐟ ᐠ ᑊ;
+  - `< > ^ \ = @`;
+  - U+200B, U+00AD, U+0301, U+202E, U+FE0F, U+1680, U+2028, U+E000.
+- False for: `$ £ € # + … · • ° × ±`, a, Z, é, 0, ٦, ６, NBSP and U+3000. The R23 false-table stays.
+
+### Prototype (throwaway, `/tmp/proto6`, not committed)
+
+I exported 9b81f244 into `/tmp`, replaced the R23 section of `company-direction.ts` with R24, flipped every G6 and
+G6i `it.fails`, and logged every call whose verdict (null or not) differed from R23.
+
+| Run | Result |
+|---|---|
+| API unit, full | 7512 pass, M3 the only expected fail, and 5 failures. The 5 are exactly the G6 rows listed under Test changes. G4 :472 was the 6th once S3′ was added |
+| API integration, full | 180 files, 4965 pass, including the 4 flipped G6i rows |
+| Verdict diff, unit and integration | Every call whose verdict differs from R23 is a QA6 row, an M1 row, G6 :241, G6 :370 or G4 :472. Returned spans in `company-direction.spec.ts` are unchanged |
+| Probe spec (W rows, must-pass, costs, `isQuoteLike` table) | 75/75 as stated above |
+
+Rows that disagreed during prototyping, now resolved in the rule above:
+- My first draft read only ASCII digits as words. That refused `Mentored ٦ junior developers`, which
+  `document-claims.spec.ts` (SEC-405) requires to pass, so digits are now `\p{Nd}`.
+- My first draft let an adjacent empty pair pass. A two-letter CJK word then passed as a wordless envelope, and so
+  did `plan ”“ FAB`. S3′ now refuses every wordless envelope, which moves G4 :472 to C10.
+- G6 :370 `”—the` cannot be told from `award“—FAB` without reading glyph orientation, so it becomes a C5 cost.
+
+### Test changes
+
+Flip to `it`:
+- G6, all 92 unit `it.fails`:
+  - `:171` (3);
+  - `:176` (7 × 4);
+  - `:196` (7 × 4);
+  - `:219` (8 × 4);
+  - `:232`.
+- G6i: `:315`, `:318`, `:321` and `:324`.
+
+Change, each citing R24:
+- G6 `:241` OBSERVATION `plan’ FAB’` now expects non-null. Rename it "R24 rule e: a trailing mark after a word not
+  ending in s, x, z or in is plain".
+- G6 `:370`: move "Rated “analyst of the year”—the top award." out of the must-pass table into a C5 cost row
+  (non-null).
+- G6 `:404` (QA6-M1, 3 rows) now expects null. Rename it "QA6-M1 fixed by R24 rule b′".
+- G4 `:472` "an empty pair of marks is ignored" now expects non-null, as C10. Rename it.
+
+Every other test stays exactly as it is:
+- G1 to G5, with M3 still `it.fails`;
+- truth-guard;
+- `company-direction.spec.ts`, `document-claims.spec.ts`, `headline.spec.ts` and `letter-keyword-cap.spec.ts`;
+- every integration spec.
+
+Report any other changed case.
+
+### Must not change in this wave
+
+- The signature of `unsourcedQuotationIn`, the `isQuoteLike` export, and the one caller.
+- All of `document-claims.ts`.
+- `sentencesOf` and `SENTENCE_BREAK`.
+- R23 steps 2a to 2d, 2f and 2g, step 3, and S0 to S3.
+- `containsTokenRun`, `APOSTROPHE_MARKS`, `APOSTROPHE_TAILS` and `ELISIONS`.
+- `withoutDirectionQuote`, `QUOTED_SPAN`, `isCopied` and `quoteTokens` (R3, R4), and `completionWordIn` and
+  `COMPLETION_*` (R20).
+- `headline.ts`.
+- Both generation prompts and both judge prompts, in all four flag states.
+- The flags, `documents.service.ts`, the count-only logs (no span is logged) and `everyday-words.ts` (its diff against
+  origin/main stays empty).
+
+### Revision 6 work split (backend, in order, each its own commit)
+
+- **Part 0.** Cherry-pick 9b81f244 from `epic-0012/qa-gate6` (two spec files and `test-plan.r6.md`). No product
+  change. API unit is green with 93 expected fails (92 G6 plus M3); integration is green with 4.
+- **Part A. Closed alphabet and normalisation** (R24 steps 1 and 2; ships with both flags off).
+  - In `company-direction.ts`:
+    - add `charClassOf`, the plain allowlists and `NOT_LETTERS`, and make `isQuoteLike` return `class === "mark"`;
+    - make W in `quoteMarksOf`, `lettersAfter`, `wordBefore` and `wordAfter` read class word;
+    - run the check on the NFC chars;
+    - change `quotationTokens` as in step 2;
+    - remove `QUOTE_LOOK_ALIKES`, `PLAIN_BRACKETS`, `QUOTATION_CATEGORY`, `BRACKET_CATEGORY` and `WORD_CHARACTER`.
+
+    S4 stays as R23 wrote it for now, with "whitespace" meaning class space.
+  - In the specs, flip 67 G6 rows (`:171`, `:176` and `:196`, plus `:219` rows 7 and 8 × 4) and G6i `:315`, `:318`
+    and `:324`.
+  - After Part A, API unit has 26 expected fails and integration has 1. No other test changes (checked).
+- **Part B. Edge rule** (R24 steps 4 and 5).
+  - In `company-direction.ts`, add S3′ and replace S4 with L1 to L4 (`wordInRun` and the endsWord test). Remove
+    `isWhitespace`.
+  - In the specs, flip G6 `:219` rows 1 to 6 × 4 and `:232`, and G6i `:321`. Change G6 `:370` and G4 `:472`.
+  - After Part B, API unit has 1 expected fail (M3) and integration has 0.
+- **Part C. Apostrophe roles** (R24 step 3).
+  - In `company-direction.ts`, add rule b′ (`APOSTROPHE_WORDS`) and tighten rule e.
+  - In the specs, change G6 `:241` and `:404`.
+- **Part D. Pins, tests only.**
+  - In `company-direction.spec.ts`, add a "Revision 6, R24" block with:
+    - the QA6 rows at function level;
+    - W1 to W18;
+    - the new must-pass rows;
+    - C5 and C7 to C10;
+    - the residual (iii) observations;
+    - the `isQuoteLike` additions.
+  - All pass on Part C.
+  - Update the file and function comments from R23 to R24 in Part A or B, whichever touches them.
+
+After Part D, run the static checks and the full API unit and integration suites. Then run QA gate 7, scoped to
+R24 plus regressions, followed by Security and an independent review. Bridges and direction stay off.
+
+### Revision 6 TL;DR
+
+- Default-deny: a character is a word (Latin, Greek or Cyrillic letter, or a digit), a space, or a short
+  allowlisted plain character. Everything else is a quotation mark, including invisible, bidi, combining,
+  private-use and unknown characters. The sentence is NFC'd, and each character is classified by its NFKC form.
+- The envelope rule (S0 to S3) is unchanged. A wordless envelope now fails. The single-neighbour layout test is
+  replaced by L1 to L4: the first and last marks must attach only to the quoted words, read up to the next space.
+- Apostrophes: five whole words (o'clock, ma'am, y'all, Hawai'i, O'ahu) are not marks, which fixes QA6-M1. A
+  trailing mark is a possessive only after s, x, z, "in" or a number.
+- All 96 QA6 expected fails flip, 4 existing rows change (G6 :241, :370, :404; G4 :472), and nothing outside
+  `company-direction.ts` and the specs changes. Prototype: full unit and integration green apart from those rows.
+- Stated limit (iii): spacing decides, never glyph orientation. Costs: C5 widened, and C7 to C10 are new. Each costs
+  one sentence or one line's tailoring.
