@@ -30,7 +30,7 @@ import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/rete
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
-import { type LetterTarget, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, validateDocument } from "./document-claims.js"
+import { type LetterTarget, type LineKind, type PostingGuard, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, postingTerms, validateDocument } from "./document-claims.js"
 import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_SYSTEM_PROMPT, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, supportedTexts } from "./meaning-check.js"
 import {
   GENERATION_EFFORT,
@@ -48,7 +48,7 @@ import {
   toResumeContent,
   withoutContactFacts,
 } from "./document-generation.js"
-import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type ResumeContent, plainTextOf } from "./document-model.js"
+import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type DocumentLine, type ResumeContent, plainTextOf } from "./document-model.js"
 import { headlineDecision } from "./headline.js"
 import { keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
 import { STORAGE_NAME } from "./document-storage.js"
@@ -220,13 +220,18 @@ export class DocumentsService implements OnApplicationBootstrap {
     letter: CoverLetterContent,
     facts: ReadonlyMap<string, string>,
     letterTarget: LetterTarget,
-    contact: ContactHeader
+    contact: ContactHeader,
+    posting: PostingGuard
   ): Promise<Set<string>> {
-    const resumeLines = [...resume.summary, ...resume.experience.flatMap((entry) => entry.bullets), ...resume.skills]
+    const resumeLines: ReadonlyArray<Readonly<{ line: DocumentLine; kind: LineKind }>> = [
+      ...resume.summary.map((line) => ({ line, kind: "summary" as const })),
+      ...resume.experience.flatMap((entry) => entry.bullets.map((line) => ({ line, kind: "experience_bullet" as const }))),
+      ...resume.skills.map((line) => ({ line, kind: "skills" as const })),
+    ]
     const items: MeaningCheckItem[] = [
-      ...resumeLines.filter((line) => needsMeaningCheck(line, facts, null, contact)),
-      ...letter.paragraphs.filter((line) => needsMeaningCheck(line, facts, letterTarget, contact)),
-    ].map((line) => ({ line, facts: line.factIds.map((factId) => facts.get(factId) ?? "") }))
+      ...resumeLines.filter(({ line, kind }) => needsMeaningCheck(line, facts, null, contact, kind, posting)),
+      ...letter.paragraphs.map((line) => ({ line, kind: "letter_paragraph" as const })).filter(({ line, kind }) => needsMeaningCheck(line, facts, letterTarget, contact, kind, posting)),
+    ].map(({ line }) => ({ line, facts: line.factIds.map((factId) => facts.get(factId) ?? ""), postingTerms: postingTerms(line, facts, posting) }))
     if (items.length === 0) return new Set()
     const result = await this.gateway.generateObject({
       purpose: MEANING_CHECK_PURPOSE,
@@ -314,7 +319,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const wording = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, fact.text] as const)))
     const draftResume = withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact)
     const draftLetter = toCoverLetterContent(generated.coverLetter, target)
-    const meaningChecked = await this.checkMeaning(id, draftResume, draftLetter, facts, letterTarget, contact)
+    const meaningChecked = await this.checkMeaning(id, draftResume, draftLetter, facts, letterTarget, contact, postingTermsGuard)
     const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked, postingTermsGuard)
     const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard)
     if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))

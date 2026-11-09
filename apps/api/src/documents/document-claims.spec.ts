@@ -510,6 +510,13 @@ describe("EPIC-0012 rule 2: posting terms, hard fails and the scope-verb fix", (
     expect(postingTerms(line(BRIDGE), FACTS, postingGuard(POSTING, "Sustainability Consultant", [], false))).toEqual([])
   })
 
+  it("reads the posting title for its role noun, skipping brackets, stop words and a level", () => {
+    expect(postingGuard(POSTING, "Sustainability Consultant (m/f/d)").roleNouns).toContain("consultant")
+    expect(postingGuard(POSTING, "Head of Finance").roleNouns).toContain("finance")
+    expect(postingGuard(POSTING, "Software Engineer II").roleNouns).toContain("engineer")
+    expect(postingGuard(POSTING, "Software Engineer II").roleNouns).not.toContain("ii")
+  })
+
   it("a supported bridge passes only after supported: true, and falls back when refused or the call fails", () => {
     expect(validateDocument(summary(BRIDGE), FACTS, null, null, new Set(), GUARD)).toMatchObject({
       ok: false,

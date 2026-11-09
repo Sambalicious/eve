@@ -38,6 +38,9 @@ const POSTING_TEXT_LIMIT = 12_000
 /** Title words that carry no role meaning ("Head of Finance" ends on "finance"). */
 const POSTING_STOPWORDS: ReadonlySet<string> = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "to", "with", "on", "or"])
 
+/** A title's level or revision, not a role noun: "Engineer II" ends on "engineer". */
+const TITLE_NUMBER = /^(?:\d+|i{1,3}|iv|v|vi{0,3}|ix|x)$/
+
 /**
  * EPIC-0012 rule 2 (design 1a, 1c): what the posting lends the truth guard. `text` is normalised and empty
  * when the posting lends no terms; `gaps` are the posting's ATS keywords the profile does not state;
@@ -58,7 +61,7 @@ export function postingGuard(postingText: string, roleTitle: string | null, gapK
   const title = (roleTitle ?? "").replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ")
   const words = normaliseForAts(title)
     .split(" ")
-    .filter((word) => word.length > 1 && !POSTING_STOPWORDS.has(word))
+    .filter((word) => word.length > 1 && !POSTING_STOPWORDS.has(word) && !TITLE_NUMBER.test(word))
   const titleNoun = words.at(-1)
   return {
     text: hasKeywords ? normaliseForAts(postingText.slice(0, POSTING_TEXT_LIMIT)) : "",
@@ -84,10 +87,15 @@ const POSTING_TERM_KINDS: ReadonlySet<LineKind> = new Set(["summary", "experienc
  * SEC-403 r2: in a cover letter, a model line that names the target employer
  * or role title is blocked (`names_target`), with no context exemption. The
  * backend's greeting, opening, closing line and sign-off are not model lines
- * (`linesOf` returns the body paragraphs only) and are not validated.
+ * (only the body paragraphs are checked) and are not validated.
  *
  * SEC-401: a line with an email, a phone number or an identifying contact line
  * is blocked (`contact_detail`).
+ *
+ * EPIC-0012 rule 2: with a `PostingGuard`, a line may borrow at most two lower-case posting terms, and
+ * only in a summary, experience bullet or letter paragraph that the meaning check accepts. A number,
+ * capitalised word, acronym, listed skill, title, qualification, ATS gap keyword, role noun or out of
+ * place posting term fails in code and no meaning check can lend it.
  *
  * `facts` must hold the approved version's facts only; a draft fact ID is
  * therefore "unknown_fact".
