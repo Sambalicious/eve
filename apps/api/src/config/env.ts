@@ -88,6 +88,10 @@ const envSchema = z.object({
   CANDIDATE_STORAGE_DIR: z.string().trim().min(1).default("/data/candidates"),
   /** Repair wave 3 (SEC-515): the form agent is off unless this is exactly "1" (default "0"). */
   SUBMISSION_FORM_AGENT_ENABLED: z.string().optional(),
+  /** EPIC-0012 (Revision 2, 2.4): tailoring rule 2, bridging with the posting's field words. On only for "1". */
+  DOCUMENT_BRIDGES_ENABLED: z.string().optional(),
+  /** EPIC-0012 (Revision 2, 2.4): tailoring rule 4, quoting the employer's own forward-looking words. On only for "1". */
+  DOCUMENT_DIRECTION_ENABLED: z.string().optional(),
   /** EPIC-0003: HMAC root for the access-request IP hash and fill-time proof. At least 32 bytes. */
   ACCESS_REQUEST_SECRET: z.string().refine((value) => Buffer.byteLength(value, "utf8") >= 32),
   /** Reverse-proxy hops to trust for the client address. Production behind Caddy: 1. */
@@ -110,6 +114,10 @@ export type AppConfig = Readonly<{
   candidateStorageDir: string
   /** Off by default: leftover required fields block as Missing Approved Answer and no model is called. */
   formAgentEnabled: boolean
+  /** Off unless DOCUMENT_BRIDGES_ENABLED=1 (EPIC-0012 rule 2). */
+  documentBridgesEnabled: boolean
+  /** Off unless DOCUMENT_DIRECTION_ENABLED=1 (EPIC-0012 rule 4). */
+  documentDirectionEnabled: boolean
   /** Slice 7: ceiling, prices and caps from the server environment (`SPEND_*`). */
   spend?: SpendConfig
   /** EPIC-0003: the public request-access endpoint. */
@@ -129,7 +137,7 @@ export type AccessRequestConfig = Readonly<{
 }>
 
 /** The part of the config shared by the api and the worker: what ModelGateway and DatabaseModule read. */
-export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic" | "statementTimeoutMs"> & Readonly<{ formAgentEnabled?: boolean; spend?: SpendConfig }>
+export type SharedRuntimeConfig = Pick<AppConfig, "databaseUrl" | "anthropic" | "statementTimeoutMs"> & Readonly<{ formAgentEnabled?: boolean; documentBridgesEnabled?: boolean; documentDirectionEnabled?: boolean; spend?: SpendConfig }>
 
 /**
  * The key is held in a closure, so serialising or logging the config never
@@ -187,6 +195,8 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     anthropic: anthropicConfig(parsed.ANTHROPIC_API_KEY, parsed.ANTHROPIC_MODEL, parsed.ANTHROPIC_DOCUMENTS_MODEL),
     candidateStorageDir: parsed.CANDIDATE_STORAGE_DIR,
     formAgentEnabled: parsed.SUBMISSION_FORM_AGENT_ENABLED === "1",
+    documentBridgesEnabled: parsed.DOCUMENT_BRIDGES_ENABLED === "1",
+    documentDirectionEnabled: parsed.DOCUMENT_DIRECTION_ENABLED === "1",
     spend,
     accessRequest: {
       trustProxy: parsed.TRUST_PROXY,

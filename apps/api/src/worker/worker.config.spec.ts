@@ -31,6 +31,19 @@ describe("parseWorkerConfig browser settings (ADR 0008)", () => {
     expect(parseWorkerConfig({ ...BASE, SUBMISSION_FORM_AGENT_ENABLED: "1" }).formAgentEnabled).toBe(true)
   })
 
+  it.each([[undefined], ["0"], [""], ["true"]])("DOCUMENT_BRIDGES_ENABLED=%j leaves bridging off (EPIC-0012)", (value) => {
+    expect(parseWorkerConfig({ ...BASE, ...(value === undefined ? {} : { DOCUMENT_BRIDGES_ENABLED: value }) }).documentBridgesEnabled).toBe(false)
+  })
+  it.each([[undefined], ["0"], [""], ["true"]])("DOCUMENT_DIRECTION_ENABLED=%j leaves company direction off (EPIC-0012)", (value) => {
+    expect(parseWorkerConfig({ ...BASE, ...(value === undefined ? {} : { DOCUMENT_DIRECTION_ENABLED: value }) }).documentDirectionEnabled).toBe(false)
+  })
+  it("the two document flags turn on only for 1 and are independent", () => {
+    const bridges = parseWorkerConfig({ ...BASE, DOCUMENT_BRIDGES_ENABLED: "1" })
+    expect([bridges.documentBridgesEnabled, bridges.documentDirectionEnabled]).toEqual([true, false])
+    const direction = parseWorkerConfig({ ...BASE, DOCUMENT_DIRECTION_ENABLED: "1" })
+    expect([direction.documentBridgesEnabled, direction.documentDirectionEnabled]).toEqual([false, true])
+  })
+
   it("refuses a browser URL other than an http URL", () => {
     expect(() => parseWorkerConfig({ ...BASE, SUBMISSION_BROWSER_ENABLED: "1", SUBMISSION_BROWSER_MCP_URL: "file:///etc/passwd" })).toThrow(/SUBMISSION_BROWSER_MCP_URL/)
   })
