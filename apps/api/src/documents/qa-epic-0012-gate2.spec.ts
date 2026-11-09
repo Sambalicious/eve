@@ -202,8 +202,9 @@ describe("QA-B5 variants: headline segments (Revision 1, R5)", () => {
     expect(headlineFor("Head of Sustainability", ["Head of Finance", "Sustainability Analyst", "Head of Finance"])).toBeNull()
   })
 
-  // BLOCKER QA2-B5: separators outside the closed list leave both titles in one segment.
-  it.fails.each([
+  // QA2-B5, fixed by Revision 2, R12: the posting title must sit inside one profile segment as one
+  // contiguous run, so a separator outside R5's list cannot leave two titles combining into a third.
+  it.each([
     ["'then'", "Sustainability Analyst then Head of Finance"],
     ["an em dash with no spaces", "Sustainability Analyst—Head of Finance"],
     ["'&' with no spaces", "Sustainability Analyst&Head of Finance"],
@@ -214,9 +215,9 @@ describe("QA-B5 variants: headline segments (Revision 1, R5)", () => {
     expect(headlineFor("Head of Sustainability", [title])).toBeNull()
   })
 
-  // R5 says a posting title with more than one segment gives null. The check sits after the match loop, so
-  // a supported multi-segment title still prints. Minor: the printed words are all supported.
-  it.fails("QA2-M1: a posting title in two segments prints nothing (R5)", () => {
+  // R5 says a posting title with more than one segment gives null. Revision 2, M1 moved the check before
+  // the match loop, so a supported multi-segment title never prints either.
+  it("QA2-M1: a posting title in two segments prints nothing (R5)", () => {
     expect(headlineFor("Analyst, Sustainability", ["Sustainability Analyst"])).toBeNull()
   })
 })

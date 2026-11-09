@@ -7,6 +7,10 @@
  * join to make a third ("Sustainability Analyst" plus "Head of Finance" never yields "Head of
  * Sustainability"). Seniority words are ordinary words with no ladder: Lead is not Senior.
  *
+ * Revision 2, R12: the posting title's tokens must appear as one contiguous run, in the same order, inside
+ * one single profile title. Stop words count as tokens ("head of" must appear as written), and a posting
+ * title with more than one segment prints nothing before matching is tried.
+ *
  * Pure and deterministic. `headlineFor` answers what to print; `headlineDecision` also carries the count of
  * words the profile does not support, for the one log line the caller writes.
  */
@@ -55,18 +59,23 @@ export function headlineDecision(
   const printed = printableTitle(roleTitle)
   if (printed === null) return { headline: null, missing: 0 }
   const wanted = tokensOf(printed)
-  // No meaningful word means no claim to support (and a title such as "The" that says nothing).
-  if (wanted.length === 0) return { headline: null, missing: 0 }
+  // No meaningful word means no claim to support (and a title such as "The" that says nothing). Stop words
+  // are kept in `wanted` because they must match, but they never make a title meaningful (R12).
+  const wantedMeaningful = wanted.filter((word) => !STOP_WORDS.has(word))
+  if (wantedMeaningful.length === 0) return { headline: null, missing: 0 }
   // Every profile segment is its own title, and words never combine across segments (Revision 1, R5).
   // An approved alternate is one extra single title as the owner wrote it, so it is not split.
+  const approved = approvedTitles.map(tokensOf).filter((title) => title.length > 0)
   const titles = [...profileTitles.flatMap(titleSegments), ...approvedTitles].map(tokensOf).filter((title) => title.length > 0)
-  let missing = wanted.length
-  for (const title of titles) {
-    if (supported(title, wanted)) return { headline: printed, missing: 0 }
-    missing = Math.min(missing, uncovered(title, wanted))
-  }
+  let missing = wantedMeaningful.length
+  for (const title of titles) missing = Math.min(missing, uncovered(title, wantedMeaningful))
+  // An owner-approved alternate is one exact title the owner wrote, so it still supports a posting title
+  // that R5 splits into two segments ("Head of Research & Development", 3h).
+  if (approved.some((title) => supported(title, wanted))) return { headline: printed, missing: 0 }
   // More than one segment in the posting title is two roles, or a role plus a location, never one title.
+  // Revision 2, M1: this runs before matching, so a supported multi-segment title never prints.
   if (titleSegments(printed).length > 1) return { headline: null, missing }
+  for (const title of titles) if (supported(title, wanted)) return { headline: printed, missing: 0 }
   return { headline: null, missing }
 }
 
@@ -92,15 +101,15 @@ function printableTitle(roleTitle: string | null | undefined): string | null {
 }
 
 /**
- * A title's meaningful words, compared the way the posting and the profile spell them: `normaliseForAts`,
- * sr to senior and jr to junior, stop words dropped, plurals singularised, acronyms as written.
+ * A title's tokens, compared the way the posting and the profile spell them: `normaliseForAts`, sr to
+ * senior and jr to junior, plurals singularised, acronyms as written. Stop words are tokens here (Revision
+ * 2, R12); `uncovered` takes only the meaningful ones.
  */
 function tokensOf(text: string): string[] {
   return normaliseForAts(text)
     .split(" ")
     .filter((word) => word !== "")
     .map((word) => (word === "sr" ? "senior" : word === "jr" ? "junior" : word))
-    .filter((word) => !STOP_WORDS.has(word))
     .map(singular)
 }
 
@@ -132,22 +141,23 @@ function variants(tokens: readonly string[]): string[][] {
   return out
 }
 
-/** True when one single profile title holds every meaningful word of the posting title, in any order. */
+/**
+ * True when the posting title's tokens appear as one contiguous run, in the same order, inside one single
+ * profile title (Revision 2, R12). The join rule is applied on both sides, so "frontend" is one run of
+ * "front end" and the reverse.
+ */
 function supported(title: readonly string[], wanted: readonly string[]): boolean {
   const titles = variants(title)
-  return variants(wanted).some((words) => titles.some((candidate) => covers(candidate, words)))
+  return variants(wanted).some((run) => titles.some((candidate) => containsRun(candidate, run)))
 }
 
-/** Multiset subset: every word in `needed` appears at least as often in `available`. */
-function covers(available: readonly string[], needed: readonly string[]): boolean {
-  const counts = new Map<string, number>()
-  for (const word of available) counts.set(word, (counts.get(word) ?? 0) + 1)
-  for (const word of needed) {
-    const left = counts.get(word) ?? 0
-    if (left === 0) return false
-    counts.set(word, left - 1)
+/** True when `run` is a contiguous slice of `available`, in the same order. */
+function containsRun(available: readonly string[], run: readonly string[]): boolean {
+  if (run.length > available.length) return false
+  for (let start = 0; start + run.length <= available.length; start += 1) {
+    if (run.every((word, offset) => available[start + offset] === word)) return true
   }
-  return true
+  return false
 }
 
 /**

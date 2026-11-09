@@ -4,9 +4,28 @@ import { HEADLINE_MAX_WORDS, headlineDecision, headlineFor } from "./headline.js
 
 /** The checklist from design-decisions section 3: every case below is one line of it. */
 describe("resume headline support (EPIC-0012 rule 1)", () => {
-  it("prints the posting title when one profile title holds every word of it", () => {
+  it("prints the posting title when one profile title holds its words as one contiguous run", () => {
     expect(headlineFor("Sustainability Consultant", ["Sustainability Consultant"])).toBe("Sustainability Consultant")
-    expect(headlineFor("Engineer Senior Frontend", ["Senior Frontend Engineer"])).toBe("Engineer Senior Frontend")
+    expect(headlineFor("Senior Frontend Engineer", ["Senior Frontend Engineer"])).toBe("Senior Frontend Engineer")
+  })
+
+  // Revision 2, R12: the run is in order. A reversed or interruptible title prints nothing.
+  it("needs the posting title's words in one run and in their written order (Revision 2, R12)", () => {
+    expect(headlineFor("Engineer Senior Frontend", ["Senior Frontend Engineer"])).toBeNull()
+    expect(headlineFor("Data Engineer", ["Senior Data Platform Engineer"])).toBeNull()
+    expect(headlineFor("Head of Finance", ["Finance Head"])).toBeNull()
+  })
+
+  it("needs the posting title's stop words as written, but they never make it unsupportable", () => {
+    expect(headlineFor("Head of Finance", ["Head of Finance"])).toBe("Head of Finance")
+    expect(headlineFor("Head of Finance", ["Head Finance"])).toBeNull()
+    // A bracketed second role is one segment, so a contiguous run inside it prints (Revision 2, R12).
+    expect(headlineFor("Head of Finance", ["Sustainability Analyst (Head of Finance from 2023)"])).toBe("Head of Finance")
+  })
+
+  it("prints nothing for a posting title in two segments, even when the words are supported (Revision 2, M1)", () => {
+    expect(headlineFor("Analyst, Sustainability", ["Sustainability Analyst"])).toBeNull()
+    expect(headlineFor("Sustainability Analyst / Consultant", ["Sustainability Analyst"])).toBeNull()
   })
 
   it("ignores profile words the posting title does not have: a subset is enough", () => {
