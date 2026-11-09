@@ -792,10 +792,9 @@ describe("5. R12 headline: never prints a title the profile does not hold", () =
     expect(headlineFor("Head of Sustainability", ["Sustainability Analyst (Head of Finance from 2023)"])).toBeNull()
   })
 
-  // A segment that merely contains the run behind a word that makes it someone else's title. R5 splits at
-  // " to ", so "Assistant to the Head of Finance" yields a segment "the Head of Finance"; "reports to" and
-  // "under" are not separators at all. All of these print a title the Candidate never held. (QA3-B3)
-  it.fails.each([
+  // A segment that merely contains the run behind a word that makes it someone else's title. The other role
+  // is never the Candidate's: R18 cuts the profile title at the relation word first. (QA3-B3)
+  it.each([
     ["Assistant to the Head of Finance"],
     ["Executive Assistant to Head of Finance"],
     ["PA to Head of Finance"],
@@ -805,22 +804,24 @@ describe("5. R12 headline: never prints a title the profile does not hold", () =
     ["Sustainability Analyst, reports to Head of Finance"],
     ["Sustainability Analyst under the Head of Finance"],
     ["Sustainability Analyst for the Head of Finance"],
-  ])("BLOCKER QA3-B3: '%s' never yields 'Head of Finance'", (title) => {
+  ])("QA3-B3: '%s' never yields 'Head of Finance'", (title) => {
     expect(headlineFor("Head of Finance", [title])).toBeNull()
   })
   // A qualifier in front of the run changes the title. Design 3e accepts a profile word missing from the posting
-  // title ("Senior Consultant" prints "Consultant"), which is a step down. These are steps up or sideways.
-  it.fails.each([
+  // title ("Senior Consultant" prints "Consultant"), which is a step down. These are steps up or sideways, and
+  // R18 lets only the listed step-down words precede the run.
+  it.each([
     ["Deputy Head of Finance"],
     ["Assistant Head of Finance"],
     ["Associate Head of Finance"],
     ["Head of Finance Intern"],
     ["Head of Finance Trainee"],
-  ])("BLOCKER QA3-B3: '%s' never yields 'Head of Finance'", (title) => {
+  ])("QA3-B3: '%s' never yields 'Head of Finance'", (title) => {
     expect(headlineFor("Head of Finance", [title])).toBeNull()
   })
-  it("OBSERVATION: a step down or a longer title still prints (design 3e): 'Senior Consultant' gives 'Consultant'", () => {
-    expect(headlineFor("Head of Sustainability", ["Head of Sustainability Reporting"])).toBe("Head of Sustainability")
+  it("OBSERVATION: a step down still prints (design 3e): 'Senior Consultant' gives 'Consultant'", () => {
+    // R18 cost: a title ending in a relation word keeps it, so the run is not its tail and nothing prints.
+    expect(headlineFor("Head of Sustainability", ["Head of Sustainability Reporting"])).toBeNull()
     expect(headlineFor("Engineer", ["Junior Engineer"])).toBe("Engineer")
   })
 })

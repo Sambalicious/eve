@@ -11,10 +11,17 @@
  * one single profile title. Stop words count as tokens ("head of" must appear as written), and a posting
  * title with more than one segment prints nothing before matching is tried.
  *
+ * Revision 3, R18: an experience title in the profile is cut at the relation word that introduces another
+ * role ("Assistant to the Head of Finance" keeps "Assistant"), split at the R5 separators plus brackets, and
+ * stripped of a trailing period ("from 2023", "II", "present"). A segment then supports the posting title
+ * only as optional step-down words followed by the posting title's tokens and nothing after them, so
+ * "Senior Consultant" still prints "Consultant" but "Deputy Head of Finance" prints nothing.
+ *
  * Pure and deterministic. `headlineFor` answers what to print; `headlineDecision` also carries the count of
  * words the profile does not support, for the one log line the caller writes.
  */
 import { normaliseForAts } from "../ats/ats-score.js"
+import { MONTH_AND_DAY_NAMES } from "../career-profile/claim-check.js"
 import { letterName } from "../career-profile/posting-name.js"
 import { containsContactDetail } from "./contact-detail.js"
 
@@ -25,11 +32,40 @@ export const HEADLINE_MAX_WORDS = 8
 const STOP_WORDS = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "to", "with", "on", "or"])
 
 /**
- * Separators between two titles held in one entry (design Revision 1, R5). A slash, pipe, semicolon,
- * comma or arrow splits with or without spaces; an ampersand, plus, dash or the words and/to split only
- * when written with spaces around them. Words never combine across segments.
+ * Separators between two titles held in one entry (design Revision 1, R5, Revision 3 R18). A slash, pipe,
+ * semicolon, comma, arrow or bracket splits with or without spaces; an ampersand, plus, dash or the word
+ * and splits only when written with spaces around them. Words never combine across segments. "to" is no
+ * longer a separator: it starts a relation, and the relation cut removes the other role first.
  */
-const TITLE_SEGMENT_BREAK = /\s*(?:\/|\||;|,|→|->)\s*|\s+(?:&|\+|–|—|-|and|to)\s+/gi
+const TITLE_SEGMENT_BREAK = /\s*(?:\/|\||;|,|→|->|\(|\)|\[|\])\s*|\s+(?:&|\+|–|—|-|and)\s+/gi
+
+/**
+ * Revision 3, R18: the words that start a relation to another role ("Analyst reporting to the Head of
+ * Finance"). A profile title is cut at the first one that introduces more text, so the other person's title
+ * is never read as the Candidate's.
+ */
+const TITLE_RELATION_WORDS = [
+  "to", "under", "for", "reporting", "reports", "reported", "supporting", "supports", "supported",
+  "assisting", "assists", "assisted", "serving", "serves", "served",
+] as const
+
+const TITLE_RELATION = new RegExp(`\\b(?:${TITLE_RELATION_WORDS.join("|")})\\b`, "gi")
+
+/**
+ * Revision 3, R18: title levels and status words a trailing period may end with ("Engineer II", "Head of
+ * Finance from 2023", "Head of Finance, current").
+ */
+const TITLE_PERIOD_WORDS: ReadonlySet<string> = new Set(["i", "ii", "iii", "iv", "v", "present", "current", "now", "date"])
+
+/** Words that may lead a trailing period ("from 2023", "since March", "until 2024"). */
+const TITLE_PERIOD_LEAD_WORDS: ReadonlySet<string> = new Set(["from", "since", "until", "till", "in"])
+
+/**
+ * Revision 3, R18: words that may stand in front of the posting title as a step down. "Senior Consultant"
+ * prints "Consultant"; nothing else may precede the run.
+ */
+const HEADLINE_STEP_DOWN_WORDS: ReadonlySet<string> = new Set(["senior", "junior", "lead", "principal", "staff"])
+
 
 export type HeadlineDecision = Readonly<{
   /** The posting title to print, or null when no single profile title supports it. */
@@ -63,10 +99,14 @@ export function headlineDecision(
   // are kept in `wanted` because they must match, but they never make a title meaningful (R12).
   const wantedMeaningful = wanted.filter((word) => !STOP_WORDS.has(word))
   if (wantedMeaningful.length === 0) return { headline: null, missing: 0 }
-  // Every profile segment is its own title, and words never combine across segments (Revision 1, R5).
-  // An approved alternate is one extra single title as the owner wrote it, so it is not split.
+  // Every profile segment is its own title, and words never combine across segments (Revision 1, R5). The
+  // relation cut and the trailing period run before the match (Revision 3, R18). An approved alternate is one
+  // extra single title as the owner wrote it, so it is not cut, split or trimmed.
   const approved = approvedTitles.map(tokensOf).filter((title) => title.length > 0)
-  const titles = [...profileTitles.flatMap(titleSegments), ...approvedTitles].map(tokensOf).filter((title) => title.length > 0)
+  const titles = [
+    ...profileTitles.flatMap((title) => titleSegments(relationCut(title))).map(profileTitleTokens).filter((title) => title.length > 0),
+    ...approved,
+  ]
   let missing = wantedMeaningful.length
   for (const title of titles) missing = Math.min(missing, uncovered(title, wantedMeaningful))
   // An owner-approved alternate is one exact title the owner wrote, so it still supports a posting title
@@ -85,6 +125,44 @@ function titleSegments(text: string): string[] {
     .split(TITLE_SEGMENT_BREAK)
     .map((segment) => segment.replace(/\s+/gu, " ").trim())
     .filter((segment) => segment !== "")
+}
+
+/**
+ * Revision 3, R18: the profile title up to the first relation word that introduces more text. A relation
+ * word that ends the title is part of the title ("Head of Sustainability Reporting" stays whole, so the
+ * posting title is not its tail and nothing prints).
+ */
+function relationCut(text: string): string {
+  for (const match of text.matchAll(TITLE_RELATION)) {
+    const at = match.index ?? 0
+    if (/\S/u.test(text.slice(at + match[0].length))) return text.slice(0, at)
+  }
+  return text
+}
+
+/** Revision 3, R18: one profile segment's tokens, with its trailing period (a date, a level) removed. */
+function profileTitleTokens(segment: string): string[] {
+  return trimTrailingPeriod(tokensOf(segment))
+}
+
+/**
+ * Revision 3, R18: from the end of the title, remove the period tokens (numbers, levels, months, "present"),
+ * and the one word that may lead them ("from 2023"). "Head of Finance from 2023" reads "head of finance".
+ */
+function trimTrailingPeriod(tokens: readonly string[]): string[] {
+  const out = [...tokens]
+  let removed = false
+  while (out.length > 0 && isPeriodToken(out[out.length - 1]!)) {
+    out.pop()
+    removed = true
+  }
+  const lead = out.at(-1)
+  if (removed && lead !== undefined && TITLE_PERIOD_LEAD_WORDS.has(lead)) out.pop()
+  return out
+}
+
+function isPeriodToken(token: string): boolean {
+  return /^\p{N}+$/u.test(token) || TITLE_PERIOD_WORDS.has(token) || MONTH_AND_DAY_NAMES.has(token)
 }
 
 /**
@@ -142,22 +220,23 @@ function variants(tokens: readonly string[]): string[][] {
 }
 
 /**
- * True when the posting title's tokens appear as one contiguous run, in the same order, inside one single
- * profile title (Revision 2, R12). The join rule is applied on both sides, so "frontend" is one run of
- * "front end" and the reverse.
+ * True when one profile segment supports the posting title (Revision 3, R18): for some join variant of each
+ * side, the segment is a run of step-down words followed by the posting title's tokens exactly, with nothing
+ * after them. The join rule is applied on both sides, so "frontend" is one run of "front end" and the reverse.
  */
 function supported(title: readonly string[], wanted: readonly string[]): boolean {
   const titles = variants(title)
-  return variants(wanted).some((run) => titles.some((candidate) => containsRun(candidate, run)))
+  return variants(wanted).some((run) => titles.some((candidate) => runEnds(candidate, run)))
 }
 
-/** True when `run` is a contiguous slice of `available`, in the same order. */
-function containsRun(available: readonly string[], run: readonly string[]): boolean {
+/** True when `run` is the tail of `available` and every word before it is a step-down word (R18). */
+function runEnds(available: readonly string[], run: readonly string[]): boolean {
   if (run.length > available.length) return false
-  for (let start = 0; start + run.length <= available.length; start += 1) {
-    if (run.every((word, offset) => available[start + offset] === word)) return true
+  const lead = available.length - run.length
+  for (let offset = 0; offset < run.length; offset += 1) {
+    if (available[lead + offset] !== run[offset]) return false
   }
-  return false
+  return available.slice(0, lead).every((word) => HEADLINE_STEP_DOWN_WORDS.has(word))
 }
 
 /**
