@@ -116,20 +116,25 @@ describe("QA EPIC-0012 rule 2: a line may not borrow evidence from the posting",
     expect(validateDocument(summary(text, "PAY"), FACTS, null, null, NONE, GUARD)).toMatchObject({ ok: false, unsupported: ["led"] })
   })
 
-  // BLOCKER QA-B1: design 1d checks only that the verb's stem occurs somewhere in the cited fact. A fact that
+  // BLOCKER QA-B1: design Revision 1 R1 checks for a doer position in the cited fact's own text. A fact that
   // uses the verb about someone else ("led by the platform team", "the team lead", "managed by finance")
-  // lets the Candidate claim the scope, with no meaning check at all.
-  it.fails("BLOCKER QA-B1a: 'Led' for a fact that says 'Supported a migration led by the platform team'", () => {
+  // must not let the Candidate claim the scope.
+  it("BLOCKER QA-B1a: 'Led' for a fact that says 'Supported a migration led by the platform team'", () => {
     const text = "Led a payments migration"
     expect(validateDocument(summary(text, "PAY_LED_BY"), FACTS, null, null, NONE, GUARD).ok).toBe(false)
   })
-  it.fails("BLOCKER QA-B1b: 'Leads' for a fact that says 'Supported the team lead'", () => {
+  it("BLOCKER QA-B1b: 'Leads' for a fact that says 'Supported the team lead'", () => {
     const text = "Leads the payments migration"
     expect(validateDocument(summary(text, "TEAM_LEAD"), FACTS, null, null, NONE, GUARD).ok).toBe(false)
   })
-  it.fails("BLOCKER QA-B1c: 'Managed' for a fact that says 'Tested a project managed by the finance team'", () => {
+  it("BLOCKER QA-B1c: 'Managed' for a fact that says 'Tested a project managed by the finance team'", () => {
     const text = "Managed a billing project"
     expect(validateDocument(summary(text, "MANAGED_BY"), FACTS, null, null, NONE, GUARD).ok).toBe(false)
+  })
+  it("a scope verb in a doer position in the fact is supported: 'Led the API rewrite' after 'and led'", () => {
+    const facts = new Map([["API", "Built the billing service and led the API rewrite"]])
+    const text = "Led the API rewrite"
+    expect(validateDocument(summary(text, "API"), facts, null, null, NONE, GUARD)).toEqual({ ok: true })
   })
 
   // BLOCKER QA-B2: design 1c/1f make acronyms, qualifications and gap skills hard fails. The hard fail keys

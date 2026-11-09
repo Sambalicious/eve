@@ -199,15 +199,74 @@ export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * EPIC-0012 rule 2 (design 1d): verbs that claim scope, seniority or ownership. A tailored line that uses
- * one its cited facts don't use must go to the meaning check, which already refuses added scope. Without
- * this list a capitalised "Led" passes as an opening verb when the fact says "Supported".
+ * EPIC-0012 rule 2 (design Revision 1, R1): verbs that claim scope, seniority or ownership, as a closed list
+ * of word forms mapped to their family. A tailored line that uses one of them counts as supported only when
+ * a cited fact uses the same family as the Candidate's own verb (see `unsupportedScopeVerbs`): a stem
+ * anywhere in the fact is not enough, because "led by the platform team" and "the team lead" are about
+ * someone else. "found" alone is never here (it is the past of "find"); "co-led" is its own family.
  */
-export const SCOPE_VERBS: ReadonlySet<string> = new Set([
-  "led", "lead", "leads", "leading", "managed", "manages", "owned", "owns", "directed", "oversaw", "supervised",
-  "headed", "spearheaded", "founded", "co-founded", "pioneered", "championed", "drove", "drives", "established",
-  "hired", "ran", "runs", "architected", "orchestrated", "steered",
+export const SCOPE_VERB_FAMILIES: ReadonlyMap<string, string> = new Map([
+  ["lead", "lead"], ["leads", "lead"], ["led", "lead"], ["leading", "lead"],
+  ["manage", "manage"], ["manages", "manage"], ["managed", "manage"], ["managing", "manage"],
+  ["own", "own"], ["owns", "own"], ["owned", "own"], ["owning", "own"],
+  ["direct", "direct"], ["directs", "direct"], ["directed", "direct"], ["directing", "direct"],
+  ["oversee", "oversee"], ["oversees", "oversee"], ["oversaw", "oversee"], ["overseeing", "oversee"], ["overseen", "oversee"],
+  ["supervise", "supervise"], ["supervises", "supervise"], ["supervised", "supervise"], ["supervising", "supervise"],
+  ["head", "head"], ["heads", "head"], ["headed", "head"], ["heading", "head"],
+  ["spearhead", "spearhead"], ["spearheads", "spearhead"], ["spearheaded", "spearhead"], ["spearheading", "spearhead"],
+  ["founded", "found"], ["founding", "found"], ["co-founded", "found"],
+  ["pioneer", "pioneer"], ["pioneers", "pioneer"], ["pioneered", "pioneer"], ["pioneering", "pioneer"],
+  ["champion", "champion"], ["champions", "champion"], ["championed", "champion"], ["championing", "champion"],
+  ["drive", "drive"], ["drives", "drive"], ["drove", "drive"], ["driving", "drive"], ["driven", "drive"],
+  ["establish", "establish"], ["establishes", "establish"], ["established", "establish"], ["establishing", "establish"],
+  ["hire", "hire"], ["hires", "hire"], ["hired", "hire"], ["hiring", "hire"],
+  ["run", "run"], ["runs", "run"], ["ran", "run"], ["running", "run"],
+  ["architected", "architect"], ["architecting", "architect"],
+  ["orchestrate", "orchestrate"], ["orchestrates", "orchestrate"], ["orchestrated", "orchestrate"], ["orchestrating", "orchestrate"],
+  ["steer", "steer"], ["steers", "steer"], ["steered", "steer"], ["steering", "steer"],
+  // Co-led is the Candidate's own verb only when the fact says "co-led", never when it says "led".
+  ["co-led", "co-lead"], ["co-leads", "co-lead"], ["co-leading", "co-lead"],
 ])
+
+/** Words a scope verb may follow and still count as the Candidate's own verb (design Revision 1, R1). */
+const DOER_PRECEDERS: ReadonlySet<string> = new Set(["and", "then", "also", "later", "i"])
+
+/** A word of a fact, with the words around it, for the doer-position test. */
+type ScopeWord = Readonly<{ word: string; previous: string | null; gap: string; next: string | null }>
+
+function scopeWords(text: string): ScopeWord[] {
+  const matches = [...text.matchAll(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu)]
+  return matches.map((match, index) => {
+    const previous = matches[index - 1]
+    return {
+      word: match[0].toLowerCase(),
+      previous: previous?.[0].toLowerCase() ?? null,
+      gap: previous === undefined ? "" : text.slice((previous.index ?? 0) + previous[0].length, match.index),
+      next: matches[index + 1]?.[0].toLowerCase() ?? null,
+    }
+  })
+}
+
+/** True when a cited fact uses a verb of `family` in a doer position: first word, after and/then/also/later/I, or a clause start. */
+function usedAsDoer(words: readonly ScopeWord[], family: string): boolean {
+  return words.some((each, index) => {
+    if (SCOPE_VERB_FAMILIES.get(each.word) !== family) return false
+    // "led by the platform team" is the platform team's work, never the Candidate's, even at the start.
+    if (each.next === "by") return false
+    if (index === 0) return true
+    if (each.previous !== null && DOER_PRECEDERS.has(each.previous)) return true
+    return /[,;]/.test(each.gap)
+  })
+}
+
+/** True when `line` is a contiguous run of `fact`'s words. */
+function containsRun(fact: readonly string[], line: readonly string[]): boolean {
+  if (line.length < 3 || line.length > fact.length) return false
+  for (let start = 0; start + line.length <= fact.length; start++) {
+    if (line.every((word, offset) => fact[start + offset] === word)) return true
+  }
+  return false
+}
 
 /** Fragments a contraction leaves after tokenising ("it's", "I've", "don't"). */
 const CONTRACTION_FRAGMENTS = new Set(["s", "t", "d", "m", "ll", "ve", "re"])
@@ -284,16 +343,25 @@ export function postingTermsIn(text: string, support: string, postingText: strin
 }
 
 /**
- * EPIC-0012 rule 2 (design 1d): scope verbs in a line whose stem no cited fact uses. The line then needs a
- * meaning check instead of passing as a capitalised opening verb.
+ * EPIC-0012 rule 2 (design Revision 1, R1): scope verbs a line uses that no cited fact uses as the
+ * Candidate's own verb. The fact's section heading does not count: `support` holds each cited fact (its text
+ * plus heading, as the service builds it) and only a word after and/then/also/later/I, at a clause start, or
+ * as the fact's first word is a doer position, never before "by". A line that is a verbatim run of a cited
+ * fact is that fact's own wording and adds no scope, so it is supported; the fallback repair must be able to
+ * print the Candidate's approved wording.
  */
-export function unsupportedScopeVerbs(text: string, support: string): string[] {
-  const supportStems = stemsOf(support)
+export function unsupportedScopeVerbs(text: string, support: readonly string[]): string[] {
+  const facts = support.map(scopeWords)
+  const line = scopeWords(text).map((each) => each.word)
+  if (facts.some((fact) => containsRun(fact.map((each) => each.word), line))) return []
   return [
     ...new Set(
       tokenise(text)
-        .filter((claim) => claim.isWord && SCOPE_VERBS.has(claim.value))
-        .filter((claim) => !supportStems.has(stem(claim.value)) && !supportStems.has(root(claim.value)))
+        .filter((claim) => claim.isWord && SCOPE_VERB_FAMILIES.has(claim.value))
+        .filter((claim) => {
+          const family = SCOPE_VERB_FAMILIES.get(claim.value)
+          return family !== undefined && !facts.some((fact) => usedAsDoer(fact, family))
+        })
         .map((claim) => claim.value)
     ),
   ]

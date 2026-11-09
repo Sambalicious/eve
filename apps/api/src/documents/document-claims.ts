@@ -315,10 +315,11 @@ function checkLine(
   }
   const unsupported = factClaimsMissing(checked, support, { documentWords: true, meaningChecked: meaningChecked.has(line.text) })
   if (unsupported.length === 0) {
-    // EPIC-0012 rule 2 (design 1d): an added scope verb is unsupported lower-case wording, so the line goes
-    // to the meaning check instead of passing as an opening verb. An explicit supported answer releases it.
-    const scope = meaningChecked.has(line.text) ? [] : unsupportedScopeVerbs(checked, support)
+    // EPIC-0012 rule 2 (design Revision 1, R1): an added scope verb is unsupported lower-case wording, so
+    // the line goes to the meaning check instead of passing as an opening verb. An explicit supported answer
+    // releases it. The facts are passed one by one: a doer position is judged per cited fact's own text.
     const cited = line.factIds.map((id) => facts.get(id) ?? "")
+    const scope = meaningChecked.has(line.text) ? [] : unsupportedScopeVerbs(checked, cited)
     if (scope.length === 0 && numbersFromOneFact(checked, cited)) return null
     return unsupportedClaim(line, scope.length > 0 ? scope : numbersIn(checked))
   }
