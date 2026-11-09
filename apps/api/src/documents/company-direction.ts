@@ -150,6 +150,42 @@ function quoteTokens(text: string): string[] {
 }
 
 /**
+ * The characters drawn as a tick or a double tick that Unicode does not put in a quotation or bracket
+ * category (EPIC-0012 Revision 5, R23 step 1). Some are letters or symbols: the list only adds marks, so a
+ * missing entry only matters for a character outside Pi, Pf, Ps and Pe.
+ */
+const QUOTE_LOOK_ALIKES: ReadonlySet<string> = new Set([
+  `"`, `'`, "`", "´", "˝",
+  "′", "″", "‴", "‵", "‶", "‷", "⁗",
+  "＂", "＇", "｀",
+  "ʹ", "ʺ", "ʻ", "ʼ", "ʽ", "ʾ", "ʿ", "ˈ", "ˊ", "ˋ", "ˮ",
+  "〃",
+  "❛", "❜", "❝", "❞", "❟", "❠",
+  "🙶", "🙷", "🙸",
+  "׳", "״",
+  "Ꞌ", "ꞌ",
+])
+
+/** Brackets that stay plain text in every width (R23 step 1b); every other bracket counts as a mark. */
+const PLAIN_BRACKETS: ReadonlySet<string> = new Set([..."()[]{}"])
+
+const QUOTATION_CATEGORY = /^[\p{Pi}\p{Pf}\p{Ps}\p{Pe}]$/u
+const BRACKET_CATEGORY = /^[\p{Ps}\p{Pe}]$/u
+
+/**
+ * True when one code point can hold a quotation (EPIC-0012 Revision 5, R23 step 1). It reads a single code
+ * point, so callers iterate with `[...text]`: marks in the astral plane (🙶) are one character there and two
+ * UTF-16 units in a `string`. Ordinary brackets, in every width, are plain text: parentheses, square and
+ * curly brackets say nothing about provenance. Everything else in Pi, Pf, Ps or Pe is a mark, and so is every
+ * tick look-alike in `QUOTE_LOOK_ALIKES`.
+ */
+export function isQuoteLike(char: string): boolean {
+  if (QUOTE_LOOK_ALIKES.has(char)) return true
+  if (!QUOTATION_CATEGORY.test(char)) return false
+  return !(BRACKET_CATEGORY.test(char) && PLAIN_BRACKETS.has(char.normalize("NFKC")))
+}
+
+/**
  * EPIC-0012 Revision 4, R22: the first quoted span in `text` that no source backs, or null. A quotation in
  * a document line may only repeat words the document can point at: a verified direction quote of the
  * posting, or the validation text of a fact the line cites. A span is backed when its tokens are a

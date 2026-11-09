@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 
-import { completionWordIn, directionAllowance, sentencesOf, unsourcedQuotationIn, withoutDirectionQuote } from "./company-direction.js"
+import {
+  completionWordIn,
+  directionAllowance,
+  isQuoteLike,
+  sentencesOf,
+  unsourcedQuotationIn,
+  withoutDirectionQuote,
+} from "./company-direction.js"
 
 /**
  * EPIC-0012 rule 4 (design 2d, 2e): a letter sentence may carry one span copied exactly from a stored
@@ -209,6 +216,35 @@ describe("EPIC-0012 Revision 4, R22: every mark family, either orientation", () 
 
   it("two single-quoted words, each sourced, pass", () => {
     expect(unsourcedQuotationIn("the 'A' and 'B' awards", ["the A award", "the B award"])).toBeNull()
+  })
+})
+
+/**
+ * Revision 5, R23 step 1: a mark is recognised by Unicode category, not a fixed list. Ordinary brackets, in
+ * every width, stay plain text whatever their width or presentation form.
+ */
+describe("EPIC-0012 Revision 5, R23: which characters can hold a quotation", () => {
+  it.each([
+    // QA5-B3: marks outside R22's closed list
+    ["｢"], ["｣"], ["❝"], ["❞"], ["❛"], ["❜"], ["〈"], ["〉"], ["《"], ["》"], ["ˮ"], ["〃"], ["⹂"],
+    // R22 paired marks
+    ['"'], ["“"], ["”"], ["„"], ["‟"], ["«"], ["»"], ["‹"], ["›"], ["「"], ["」"], ["『"], ["』"],
+    ["﹁"], ["﹂"], ["﹃"], ["﹄"], ["〝"], ["〞"], ["〟"], ["＂"], ["″"],
+    // R22 single marks
+    ["'"], ["‘"], ["’"], ["‚"], ["‛"], ["´"], ["′"], ["＇"], ["ʼ"], ["ʻ"], ["`"],
+    // tick look-alikes outside the named marks
+    ["˝"], ["‴"], ["‵"], ["‶"], ["‷"], ["⁗"], ["｀"], ["ʹ"], ["ʺ"], ["ʽ"], ["ʾ"], ["ʿ"], ["ˈ"], ["ˊ"], ["ˋ"],
+    ["❟"], ["❠"], ["🙶"], ["🙷"], ["🙸"], ["׳"], ["״"], ["Ꞌ"], ["ꞌ"],
+  ])("%s is quote-like", (char) => {
+    expect(isQuoteLike(char)).toBe(true)
+  })
+
+  it.each([
+    ["("], [")"], ["["], ["]"], ["{"], ["}"],
+    ["（"], ["）"], ["［"], ["］"], ["｛"], ["｝"], ["﹙"], ["﹚"], ["⁽"], ["⁾"], ["₍"], ["₎"],
+    ["-"], ["–"], ["—"], [","], ["."], [";"], [":"], ["!"], ["?"], ["%"], ["&"], ["/"], ["*"], ["|"], ["~"],
+  ])("%s is not quote-like", (char) => {
+    expect(isQuoteLike(char)).toBe(false)
   })
 })
 
