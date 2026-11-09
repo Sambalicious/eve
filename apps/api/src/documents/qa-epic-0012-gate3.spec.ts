@@ -1025,16 +1025,15 @@ describe("2. salvage of a first-person letter when the judge is down or refuses 
       expect(needsMeaningCheck(line(sentence, sentence.includes("wind") ? "WIND" : "MENT"), FACTS, TARGET, null, "letter_paragraph", guard(), WORDING)).toBe(false)
     }
   })
-  // The joined paragraph strips only the first 'I', so the second 'I mentored…' is not a whole fact wording. The
-  // salvage step re-checks the joined sentences, finds them not mechanical, and gives up: the honest paragraph is
-  // dropped or the letter blocks, though no sentence in it needs a judge. (QA3-M2, minor)
-  it.fails("MINOR QA3-M2: with the judge down, a paragraph of 'I' + fact sentences keeps its sentences (R16 sends it to provider_error)", () => {
+  // The joined paragraph strips the leading 'I' of every sentence (Revision 3, M2), so the paragraph is two
+  // whole fact wordings joined: mechanical, no judge needed, and never a provider error. (QA3-M2)
+  it("QA3-M2: with the judge down, a paragraph of 'I' + fact sentences keeps its sentences (R16 sends it to provider_error)", () => {
     const outcome = finish(emptyResume, letterOf(TWO_I, line("I mentored 6 junior developers.", "MENT")), { judgeFails: true })
     expect(outcome.letterValid).toBe(true)
     expect(outcome.providerError).toBe(false)
     expect(letterTexts(outcome).join(" ")).toContain("I built wind farm financial models")
   })
-  it.fails("MINOR QA3-M2: with the judge refusing, the same paragraph is not blocked as a claim", () => {
+  it("QA3-M2: with the judge refusing, the same paragraph is not blocked as a claim", () => {
     const outcome = finish(emptyResume, letterOf(TWO_I), { judge: REFUSE_ALL })
     expect(outcome.letterValid).toBe(true)
   })
