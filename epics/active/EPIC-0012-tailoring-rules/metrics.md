@@ -21,3 +21,5 @@
 10. Owner decisions: QA-R1 = count only model-added keyword uses (option A); letter cap of 3 enforced in code by dropping the extra sentence.
 11. Repair part 1 of 3 (R1 scope verbs, R2 borrowed words in any case) dispatched to Flash V4.1. Part 2: R3 whole-word quotes, R4 quote sentence frame, R5 headline segments. Part 3: R6 dedupe, R7 caps.
 Side finding: main had 20 failing integration tests (stale daily-summary wording after the owner copy sign-off in PR #80). Fix on fix/main-summary-test-wording (Flash).
+12. Repair part 1 (R1, R2) (Flash V4.1, 9bc37926, 01ba2cc6): unit 5979 pass + 7 expected-fail, int 251 pass twice. Lead review found ONE REWRITE: Flash exempted any 3+ word verbatim excerpt of a cited fact from the scope-verb check (its choice 5, made to keep the fallback printable). That is too wide: 'manage the budget' passes against 'Did not manage the budget'. Sent back to narrow the exemption to the whole fact text. rewrites = 1 (reason: exemption wider than needed, flipped meaning possible; Flash had reported the choice honestly).
+13. main-fix PR #84 (Flash, 84670537): 20 stale-wording tests, wording only; accepted, no rewrite.
