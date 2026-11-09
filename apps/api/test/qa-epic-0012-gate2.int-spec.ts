@@ -90,7 +90,7 @@ beforeAll(async () => {
   app = await createTestApp({
     databaseUrl: database.url,
     clock,
-    config: { candidateStorageDir: join(storage, "candidates"), anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL, "claude-sonnet-5-5") },
+    config: { candidateStorageDir: join(storage, "candidates"), anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL, "claude-sonnet-5-5"), documentDirectionEnabled: true },
   })
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
@@ -167,13 +167,15 @@ describe("QA EPIC-0012 gate 2: bypasses fixed in Revision 2, end to end (fake mo
     // Revision 2: the generation call is followed by one meaning-check call. No judge reply is queued, so
     // the check fails closed and the reworded lines fall back or drop.
     expect(anthropic.requests).toHaveLength(2)
-    // The "Led" line is support-role inflation now, a hard fail in code (R8). The goal-as-met line reaches the judge.
-    expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).toContain(GOAL_MET)
+    // The "Led" line is support-role inflation (R8) and the goal-as-met line holds a completion word (R11):
+    // both are hard fails in code, so neither reaches the judge. The direction flag is on for this app.
+    expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).not.toContain(GOAL_MET)
+    expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).not.toContain(LED_LINE)
     const resume = (await stored(application.id, "resume")) as ResumeContent
     const letter = (await stored(application.id, "cover_letter")) as CoverLetterContent
     // Fixed QA2-B1a: "Supported" may not become "Led" just because the employer is named "Lead Bank".
     expect(resume.experience[0]?.bullets.map((bullet) => bullet.text)).not.toContain(LED_LINE)
-    // Fixed QA2-B4: the goal-as-met sentence is not stored (Revision 2, 2.1 needs the judge; it failed here).
+    // Fixed QA2-B4: the goal-as-met sentence is not stored (R11: a completion word outside the quote is a hard fail).
     expect(letter.paragraphs.map((paragraph) => paragraph.text)).not.toContain(GOAL_MET)
   })
 
