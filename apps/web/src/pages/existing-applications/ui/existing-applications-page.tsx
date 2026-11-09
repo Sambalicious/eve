@@ -51,8 +51,8 @@ export function ExistingApplicationsPage() {
           <LoadErrorAlert onRetry={() => void list.refetch()} />
         ) : list.data ? (
           <>
-            <StepStatus completedAt={list.data.completedAt} />
-            <div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <StepStatus completedAt={list.data.completedAt} />
               <Button ref={openButtonRef} variant="outline" onClick={openDialog}>
                 {c.addButton}
               </Button>
