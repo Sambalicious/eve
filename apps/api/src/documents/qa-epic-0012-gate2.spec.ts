@@ -175,7 +175,7 @@ describe("Everyday words added for R4 (career-profile/everyday-words.ts)", () =>
   // BLOCKER QA2-B7: the words are shared with every document line, so "public", "pledge", "stated aim" and
   // "targets" are now free in a resume bullet and never reach the judge. "public offshore projects" claims a
   // sector the fact does not state.
-  it.fails.each([
+  it.each([
     ["public", "Built wind farm financial models for public offshore projects, forecasting revenue and cost."],
     ["a public pledge", "Built wind farm financial models for offshore projects under a public pledge, forecasting revenue and cost."],
     ["targets", "Built wind farm financial models for offshore projects, forecasting revenue and cost targets."],
