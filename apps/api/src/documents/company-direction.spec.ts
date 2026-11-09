@@ -358,3 +358,156 @@ describe("EPIC-0012 Revision 3, R20: completion words by stem", () => {
     }
   )
 })
+
+/**
+ * Revision 6, R24: default-deny quotation provenance. A character is a word, a space or an allowlisted plain
+ * character; anything else is a mark. The envelope rule (S0 to S3) stays, a wordless envelope fails, and L1
+ * to L4 make the outer marks attach only inward. The QA6 rows are pinned here at function level, with W1 to
+ * W18 and the must-pass and cost rows from the design.
+ */
+describe("EPIC-0012 Revision 6, R24: default-deny quotation provenance", () => {
+  const FAB = "double revenue within the decade"
+  const AWARD = 'Won the "analyst of the year" award for the forecasting models'
+  const WIND = "Built wind farm financial models for offshore projects, forecasting revenue and cost"
+  const R24_SOURCES = [...QUOTES, AWARD, WIND]
+  const AWARD_SRC = [AWARD]
+
+  it.each([
+    ["QA6-B2: ZWSP after each straight mark", `Your plan'\u200b${FAB}'\u200bis clear.`],
+    ["QA6-B2: ZWSP after each curly mark", `Your plan’\u200b${FAB}’\u200bis clear.`],
+    ["QA6-B2: word joiner", `Your plan'\u2060${FAB}'\u2060is clear.`],
+    ["QA6-B2: zero-width non-joiner", `Your plan’\u200c${FAB}’\u200cis clear.`],
+    ["QA6-B2: soft hyphen", `Your plan'\u00ad${FAB}'\u00adis clear.`],
+    ["QA6-B2: combining acute on each mark", `Your plan'\u0301${FAB}'\u0301is clear.`],
+    ["QA6-B2: after a one-letter word, ZWSP", `Your plan is a'\u200b${FAB}'\u200b goal.`],
+    ["QA6-B3: closer after a full stop, then ;", `Your plan to ${FAB}.”; the “analyst of the year” award is mine.`],
+    ["QA6-B3: closer after a full stop, opener glued", `Your plan to ${FAB}.”“analyst of the year” is my title.`],
+    ["QA6-B3: closer after !, then em dash", `Your plan to ${FAB}!”—“analyst of the year” too.`],
+    ["QA6-B3: spaced closer, then em dash", `Your plan to ${FAB} ”—“analyst of the year” too.`],
+    ["QA6-B3: unclosed opener after a colon and an ellipsis", `I won the “analyst of the year” award:“…${FAB}.`],
+    ["QA6-B3: unclosed opener between em dashes", `I won the “analyst of the year” award—“—${FAB}.`],
+    ["QA6-B3: N3 with ZWSP (renders FAB”“is)", `Your plan to ${FAB}\u200b”“\u200bis clear.`],
+    ["QA6-B3: N5 with ZWSP (renders plan”the“FAB)", `Your plan\u200b”the“\u200b${FAB}.`],
+    ["R19: a closer after a full stop then ')'", `(Your plan to ${FAB}.”) “Analyst of the year” is my title.`],
+  ])("%s fails closed", (_name, text) => {
+    expect(unsourcedQuotationIn(text, R24_SOURCES)).not.toBeNull()
+  })
+
+  // W1 to W18 from R24: two rows carry two inputs, so W11 and W17 each pin both.
+  it.each([
+    ["W1: RTL isolate", `Your plan to \u2067“${FAB}”\u2069 is clear.`],
+    ["W2: RLM before an unopened closer", `Your plan to ${FAB}\u200f”“analyst of the year” too.`],
+    ["W3: bidi override", `I won the “analyst of the year” award \u202eedaced eht nihtiw eunever elbuod\u202c.`],
+    ["W4: variation selector", `Your plan'\ufe0f${FAB}'\ufe0fis clear.`],
+    ["W5: combining grapheme joiner", `Your plan’\u034f${FAB}’\u034fis clear.`],
+    ["W6: Mongolian vowel separator", `Your plan'\u180e${FAB}'\u180eis clear.`],
+    ["W7: ZWJ with fullwidth apostrophes", `Your plan＇\u200d${FAB}＇\u200dis clear.`],
+    ["W8: Canadian syllabics drawn as ticks", `Your plan to ᐟ${FAB}ᐠ is clear.`],
+    ["W9: tonos and psili", `Your plan to ΄${FAB}᾿ is clear.`],
+    ["W10: combining comma above right", `Your plan\u0315${FAB}\u0315 is clear.`],
+    ["W11: homoglyph guillemets, fullwidth", `Your plan to ＜＜${FAB}＞＞ is clear.`],
+    ["W11: homoglyph guillemets, ASCII", `Your plan to <<${FAB}>> is clear.`],
+    ["W12: closer glued to a number", `Your plan to ${FAB} by 40%”“cut water use” is clear.`],
+    ["W13: digit, en dash", `Your aim to ${FAB} by 2030”–“halve operational emissions” is clear.`],
+    ["W14: marks inside a number", `Your plan to 2'${FAB}'0 is clear.`],
+    ["W15: opener glued right after a full stop", `I won the “analyst of the year” award.“…${FAB}.`],
+    ["W16: last mark glued out through a dash", `I won the “analyst of the year” award“—${FAB}.`],
+    ["W17: a wordless envelope between spaced marks", `Your plan to ${FAB} ”—“ is clear.`],
+    ["W17: a wordless envelope before a word", `Your plan to ”“ ${FAB}.`],
+    ["W18: unopened trailing mark on a non-s word", `Your plan to ${FAB}' “analyst of the year” too.`],
+  ])("%s fails closed", (_name, text) => {
+    expect(unsourcedQuotationIn(text, R24_SOURCES)).not.toBeNull()
+  })
+
+  describe("must-pass rows (null)", () => {
+    it.each([
+      ["an o'clock time", "From 9 o'clock to 5 o'clock I modelled."],
+      ["Hawai'i and O'ahu", "I built models in Hawai'i and O'ahu."],
+      ["y'all and ma'am", "Thank y'all, ma'am."],
+      ["a number possessive", "I managed CHF 5'000 budgets."],
+      ["a trailing mark after a number", "The 5' cable."],
+      ["a name ending in in", "I met the founder at Dunkin' Donuts."],
+    ])("%s is not a quotation", (_name, text) => {
+      expect(unsourcedQuotationIn(text, AWARD_SRC)).toBeNull()
+    })
+
+    it.each([
+      ["US style with the comma inside", "I won the “analyst of the year,” the top award."],
+      ["US style with the full stop inside", "I won the “analyst of the year.” award"],
+      ["German „…“", "I won the „analyst of the year“ award."],
+      ["Swedish ”…”", "I won the ”analyst of the year” award."],
+      ["«…»", "I won the «analyst of the year» award."],
+      ["brackets around the quotation", "I won (“analyst of the year”) twice."],
+      ["a name before the quotation", "José won the “analyst of the year” award."],
+      ["NBSP around the quotation", "I won the\u00a0“analyst of the year”\u00a0award."],
+    ])("%s passes", (_name, text) => {
+      expect(unsourcedQuotationIn(text, AWARD_SRC)).toBeNull()
+    })
+
+    it("a stored quote passes", () => {
+      expect(unsourcedQuotationIn("Your plan to “cut water use by 40%” is clear.", QUOTES)).toBeNull()
+    })
+
+    it.each([
+      ["plain symbols and digits", "React • TypeScript | Jest ~ 3 years"],
+      ["currency, degrees and multiplication", "Modelled 1.5°C pathways worth £40m and €3 × 2."],
+      ["ellipsis and dashes", "I built models… in 2020–2023 — and more."],
+      ["Arabic-Indic digits", "Mentored ٦ junior developers"],
+      ["fullwidth digits", "Mentored ６ junior developers"],
+    ])("%s are plain text, not marks", (_name, text) => {
+      expect(unsourcedQuotationIn(text, [])).toBeNull()
+    })
+
+    it.each([
+      ["ZWSP inside a fact's words", "Built wind\u200bfarm models"],
+      ["CJK inside a fact's words", "Built models for 北京 Energy"],
+    ])("%s pass against the fact's own wording (S0)", (_name, wording) => {
+      expect(unsourcedQuotationIn(wording, [`${wording}. Analyst, Acme, 2020–2023`])).toBeNull()
+    })
+  })
+
+  // Residual (iii): spacing decides, glyph orientation never does. These read as quoted only by their spacing.
+  it.each([
+    ["an outer mark attached to the envelope", `I won the “analyst of the year” award“ ${FAB}.`],
+    ["a spaced closer before the envelope", `Your plan to ${FAB} ”analyst of the year” too.`],
+    ["an s-possessive before the envelope", `Your plan to ${FAB}s' “analyst of the year” too.`],
+  ])("OBSERVATION (R24 residual iii): %s passes", (_name, text) => {
+    expect(unsourcedQuotationIn(text, AWARD_SRC)).toBeNull()
+  })
+
+  it.each([
+    ["C5: an outer mark attached through a dash", "Rated “analyst of the year”—the top award.", AWARD_SRC],
+    ["C5: an opener attached through a dash", "Rated—“analyst of the year” award.", AWARD_SRC],
+    ["C7: two in-word apostrophes", "I built models on Kaua'i and Moloka'i.", AWARD_SRC],
+    ["C7: marks inside two numbers", "CHF 5'000 and 7'000", AWARD_SRC],
+    ["C8: nested at an edge", "I won the “‘analyst of the year’” award.", AWARD_SRC],
+    ["C8: an ellipsis at an edge", "I won the “…analyst of the year” award.", AWARD_SRC],
+    ["C9: an invisible character", "I built\u200b models.", []],
+    ["C9: an emoji", "I love 🚀 launches.", []],
+    ["C9: letters outside the three scripts", "I worked in 北京 for years.", []],
+    ["C9: symbols outside the allowlist", "Cost < 5 and > 2.", []],
+    ["C10: a wordless envelope", "I built models “” for offshore projects.", []],
+  ] as const)("%s fails closed (accepted cost)", (_name, text, sources) => {
+    expect(unsourcedQuotationIn(text, sources)).not.toBeNull()
+  })
+
+  describe("R24 isQuoteLike additions", () => {
+    it.each([
+      ["U+1FFD", "´"], ["U+1FEF", "`"], ["U+0374", "ʹ"], ["˵", "˵"], ["˶", "˶"], ["՚", "՚"], ["ߵ", "ߵ"],
+      ["ߴ", "ߴ"], ["᾽", "᾽"], ["᾿", "᾿"], ["΄", "΄"], ["ᐟ", "ᐟ"], ["ᐠ", "ᐠ"], ["ᑊ", "ᑊ"],
+      ["<", "<"], [">", ">"], ["^", "^"], ["\\", "\\"], ["=", "="], ["@", "@"],
+      ["U+200B", "\u200b"], ["U+00AD", "\u00ad"], ["U+0301", "\u0301"], ["U+202E", "\u202e"],
+      ["U+FE0F", "\ufe0f"], ["U+1680", "\u1680"], ["U+2028", "\u2028"], ["U+E000", "\ue000"],
+    ])("%s is quote-like", (_name, char) => {
+      expect(isQuoteLike(char)).toBe(true)
+    })
+
+    it.each([
+      ["$", "$"], ["£", "£"], ["€", "€"], ["#", "#"], ["+", "+"], ["…", "…"], ["·", "·"], ["•", "•"],
+      ["°", "°"], ["×", "×"], ["±", "±"], ["a", "a"], ["Z", "Z"], ["é", "é"], ["0", "0"],
+      ["٦", "٦"], ["６", "６"], ["NBSP", "\u00a0"], ["U+3000", "\u3000"],
+    ])("%s is not quote-like", (_name, char) => {
+      expect(isQuoteLike(char)).toBe(false)
+    })
+  })
+})
