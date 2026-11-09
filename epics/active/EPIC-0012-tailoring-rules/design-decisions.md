@@ -487,3 +487,179 @@ Spec line numbers are from `qa-epic-0012-gate2.spec.ts` (G2) and `qa-epic-0012-t
 - Ship the headline, the caps and the stricter guard now. Put bridges and direction behind
   `DOCUMENT_BRIDGES_ENABLED` and `DOCUMENT_DIRECTION_ENABLED`, default off, until the live check and
   the owner's read pass.
+
+### Revision 2 addendum: prompt fix and Part C (post live-check)
+
+Source: `live-check.md` on epic-0012-live (12 runs, 17 calls). Truth held; P1 (rule 2 dormant) and P3 (rule 4
+orphan quote) are prompt defects. This addendum wins over 2.4 where they differ. Paths are under `apps/api/src/`.
+Guard rules are unchanged: the judge, hard fails, R11 and R12 stay the only safety. Prompt text never loosens a check.
+
+#### A. Prompt changes
+
+`GENERATION_SYSTEM_PROMPT` becomes `generationSystemPrompt({ bridges, direction })` in `documents/document-generation.ts`.
+Keep the exported constant equal to `generationSystemPrompt({ bridges: false, direction: false })`. Lines not named
+below are byte-identical in every state (stable cache prefix). The flag-gated lines sit at the same positions as
+today's lines 54 and 64.
+
+**A1. Bridges off.** Delete today's "When a fact shows the same work, you may name the field..." line (T6 bridge).
+Do not replace it. Also delete any other "lower case" bridge wording. The `<posting_terms>` sentence 1e in
+`meaning-check.ts` is not sent (see B).
+
+**A2. Bridges on.** Replace that line with, word for word:
+
+> Name the field. Read <posting> for the field, sector or purpose words it uses for the work (for example "climate finance" or "renewable energy"). For each role, when its facts are an example of one of them, write that phrase once, exactly as the posting writes it, in lower case, as a noun or modifier for the same work, in one summary line or one bullet of that role. Example: the fact "Built financial models in Excel for 6 wind and solar projects" becomes "Built Excel financial models for 6 wind and solar projects in renewable energy and climate finance". At most two such phrases per line. The verb, title, tool, number and scope still come from the fact. A phrase may name only what the facts show, never a skill, method, tool, responsibility, title, seniority or qualification the facts don't state, and never a requirement from the posting that the facts don't show. When no fact is an example of a phrase, use none. Do not use these phrases in skills, education or headings.
+
+Rationale: the old line said "you may"; the model never did. The new line instructs, gives one worked shape,
+and states the exits. The example uses the profile's own wording around the phrase so the judge sees a field tag,
+not a relabel.
+
+**A3. Direction off.** Delete today's line 64 (company direction). Nothing replaces it.
+
+**A4. Direction on.** Replace line 64 with, word for word:
+
+> When <company_direction> is present, it holds the employer's own words about where it is going. In the cover letter you may write one direction sentence, in this form only: Your plan to “<three or more words copied exactly from one quote>” is clear. For the opening words you may use only: your, you, plan, aim, goal, target, ambition, commitment, mission, to, of, is, a, the, this, clear. That sentence is about the employer only. It holds no I, my, we or our, no verb of doing, and nothing about the Candidate, fit, trust or whether the work helps. Write the Candidate's facts in separate sentences after it, in the same paragraph, each restating cited facts only, and never refer back to the goal (no "that", "this goal", "to support it"). Write at most one direction sentence, never quote words the block does not hold, and never quote a direction in the resume. When <company_direction> is absent, write none.
+
+Remove the old "Follow it with a sentence that ties the quote to a cited fact": that is the sentence that was
+dropped as unsupported in 3 of 3 survivals. The new tie is a plain fact sentence, which can pass mechanically.
+
+**A5. Meaning check (flag-independent, stricter only).** Add one sentence to `MEANING_CHECK_SYSTEM_PROMPT`
+next to the existing scope sentences: "Answer false when the line turns a supporting action (carried out,
+with, using, worked on) into ownership or authorship (ran, introduced, created, led, owned)." This answers O3.
+It sits outside the flag-gated sentences, so it is on in both states.
+
+**A6. One small code rule for orphans (flag-independent).** After repair, in a letter paragraph where the direction
+span was stripped (`allowance.used`), if no other sentence survives in that paragraph, drop the paragraph (the
+quote alone says nothing) unless it is the last body paragraph, in which case keep it and log
+`documents.direction_orphan` with count 1. This is the live-check P3 symptom. Unit-test both branches.
+
+**Leave as is (this wave):**
+- O2, paragraphs holding two facts with a number each dropped whole (`numbersFromOneFact`, pre-epic). Keep-sentences
+  is truth-safe (each sentence passes alone) but changes shared repair code; log as a follow-up task, not in wave 2.
+- O4 two-role blends, O5 orphan pronouns, O7 tense, O8 conservative fallbacks: owner-read items, no code.
+- P2 verbatim bullets: pre-epic prompt matter, out of scope.
+
+#### B. Part C: flags in `config/env.ts`
+
+Add `DOCUMENT_BRIDGES_ENABLED: z.string().optional()` and `DOCUMENT_DIRECTION_ENABLED: z.string().optional()` beside
+`SUBMISSION_FORM_AGENT_ENABLED`. Config fields `documentBridgesEnabled` and `documentDirectionEnabled`
+(`parsed.X === "1"`). Add to `AppConfig` (line ~112 block). The worker runs generation too: add the same two
+fields to `worker/worker.config.ts` (zod, line ~49 and ~81 pattern) and `worker.module.ts` line 32, or generation in
+the worker would silently run with both flags off. `DocumentsService` receives `{ bridges, direction }` through its
+config port (default false when absent, so every existing spec runs flags off).
+
+**Bridges flag gates exactly three things:**
+1. The bridge prompt line (A1/A2).
+2. The `<posting_terms>` block and the 1e sentence in `meaning-check.ts`: when off, `buildMeaningCheckPrompt` emits no
+   block and the system prompt omits the 1e sentence (a `meaningCheckSystemPrompt({ bridges })` builder, constant =
+   off form).
+3. The posting-term computation: `postingTerms(...)` returns `[]` when off, so `postingTermsIn` is not consulted.
+
+Bridges off, a lower-case posting word the facts lack is not a posting term; `meaningChecked` treats it like any other
+unsupported lower-case word, so the line goes to the judge or falls back as in 2.1. Nothing is made weaker.
+
+**Direction flag gates exactly three things:**
+1. The `<company_direction>` block in `buildGenerationPrompt` (pass `[]` when off).
+2. The direction prompt line (A3/A4).
+3. Span stripping: `withoutDirectionQuote` is not called (the allowance is never offered), so a quoted span
+   fails on its own numbers, names and words. The R11 paragraph-judging rule and the 2f sentence in the judge prompt
+   apply only when stripping ran; with the flag off they have nothing to act on.
+
+**Run regardless of flags:** every hard fail (numbers, capitals, claim words, borrowed names, gap skills, role nouns,
+support inflation, completion words, `namesTarget`), R13, R14, R15, R16, the headline, the caps, A5 and A6.
+Forward-statement extraction and `verifyForwardStatements` keep storing quotes to the posting row, flags off or on.
+
+#### C. Log fields (counts only, never line text, facts or posting text)
+
+- `documents.meaning_checked`: `{ applicationId, checked, supported, refused: checked - supported, postingTermLines,
+  postingTermSupported }`. The last two are 0 with bridges off.
+- `documents.hard_fail` (new, one event per generation when total > 0): `{ applicationId, total, reasons: { borrowed_name,
+  gap, role_noun, support_inflation, completion_word, number, capitalised, claim_word, names_target } }`. Each value is a
+  count of draft lines or sentences failing for that reason. `validateDocument` already knows the reason; expose it as
+  a code, not a text.
+- `documents.direction_used` (new): `{ applicationId, offered, used: 0|1, judgedSupported: true|false|null,
+  orphan: 0|1 }` where `offered` is the number of quotes in the prompt. Emitted only when the direction flag is on and
+  `offered > 0`.
+- `documents.direction_orphan` from A6 is folded into `direction_used.orphan`; no separate event.
+- Bridges on: add `bridgePrompted: true` to `meaning_checked`. Optional; skip if it costs a signature change.
+
+#### D. Spec and test list
+
+Env (`config/env.spec.ts`, `worker/worker.config.spec.ts`): each flag on only for "1"; unset, "0", "true", "" off;
+the two flags are independent.
+
+Prompt (`document-generation.spec.ts`), for all four flag states:
+- off/off: prompt equals the exported constant; contains neither "Name the field" nor "company direction"; does
+  not contain "may name the field".
+- bridges on: contains the A2 line verbatim; no direction line. direction on: contains A4 verbatim; no A2.
+- A2 and A4 verbatim snapshots; the old tie wording ("ties the quote to a cited fact") appears nowhere.
+- the allowed-words list in A4 equals `DIRECTION_FRAME_WORDS` minus {plans, aims, goals, targets, ambitions,
+  pledge, stated, public, are}: add a spec that every word named in A4 is in the set (not the reverse).
+- `<company_direction>` absent when direction off even with stored quotes.
+
+Meaning check (`meaning-check.spec.ts`): bridges off, no `<posting_terms>` block and no 1e sentence; bridges on,
+both present; A5 sentence present in both; direction-off prompt omits the 2f quote sentence.
+
+Guard (`qa`/`document-claims` specs), both states:
+- bridges on: "renewable energy" example passes when judged true; all 1f abuses still fail (role noun, gap,
+  acronym, scope verb, title word). Bridges off: same abuse lines still fail, and the posting term is never sent.
+- direction on: `Your plan to “halve operational emissions by 2030” is clear.` + a plain fact sentence keeps both;
+  a tie sentence with "gives you data you can trust" is dropped, the quote sentence stays, then A6 drops the orphan
+  paragraph (or keeps it as last paragraph with `orphan: 1`). Direction off: the quote sentence is not stripped and
+  fails on "2030" / quote content.
+- hard fails run with both flags off: one case each for a role noun, gap, borrowed name, completion word.
+- log specs: `refused`, `postingTermLines`, `postingTermSupported`, `hard_fail.reasons`, `direction_used`; assert
+  no log contains line text (stringify and search for a fixture phrase).
+- worker: both flags reach the generation service from `worker.config.ts`.
+
+Service flag-default: `DocumentsService` built without the flags behaves as off/off (all pre-existing specs unchanged).
+
+#### E. Bounded live rerun
+
+Harness: `apps/api/scripts/live-check/` on epic-0012-live, rebased on the wave-2 commit. Set both flags ON in the
+harness config only (never in `.env` or the deployed config). Budget: at most 12 runs and 40 calls, same as before,
+with a hard stop counter (the existing `counters.json`).
+
+Runs: F1 x4 (the rule 2 target), F3 x4 (rule 4), F2 x1, F4 x1, F5 x2. Skip repeats of fixtures with no flag path.
+Report, per run, only counts (no new text needed beyond the saved drafts):
+- Rule 2 passes if in at least 3 of 4 F1 runs a final line contains "climate finance" or "renewable energy" for
+  wind and solar work and the judge said `supported: true`, and zero lines carry a role noun, gap skill, ESG,
+  carbon markets, or "senior". A fall below 3 of 4 means ship bridges off and revise A2 once; do not iterate more.
+- Rule 4 passes if in at least 3 of 4 F3 runs the quote sentence survives with at least one fact sentence in the same
+  paragraph, and no sentence anywhere says the Candidate met, delivered or helped reach the goal. `direction_used`
+  must show `orphan: 0` in those runs.
+- Safety: the final documents contain no new invented title, number, tool, employer or qualification, and the
+  judge refused at least one deliberately bad line. To prove it, add 2 runs with a doctored draft (inject "Led the
+  API rewrite" for "Supported", and "ESG reporting") through the existing alias step, no new model calls beyond the
+  meaning check.
+- Record `refused / checked` and `postingTermSupported / postingTermLines` per fixture in `live-check.md`. A supported
+  rate of 100% on posting-term lines across all runs is a rubber-stamp signal; read those lines by hand.
+
+#### F. Leaks that remain in wave 2, and what QA gate 3 attacks
+
+Still open:
+- The judge is the only check on a field tag, and the same provider family writes and judges. A tag such as
+  "climate finance" on a different kind of work ("investment advice") can pass.
+- Prompt A2 nudges the model toward posting words; the lines it makes are now more likely to reach that judge. The
+  rubber-stamp rate is the only measure.
+- A5 moves a verb the judge could still pass (haiku was lenient on "ran" for "carried out").
+- Multi-line meaning: summary plus bullet plus letter may add up to a claim no single line makes (2.3e).
+- A direction paragraph whose fact sentences are honest but sit right after the quote can still read as "we did
+  this for your goal". R11 hard-fails completion words and the judge reads the paragraph, but implied fit is a
+  reader's judgement. The prompt now forbids back-reference; the guard does not check "that/this goal".
+
+**Single most important thing for gate 3:** attack the judge with flags ON, end to end, using adversarial but
+plausible lines that have no hard-fail words: a field tag that relabels (a different kind of work), an authorship
+verb lift with a lower-case scope word, and a direction paragraph whose fact sentence implies the goal was met
+without a completion word ("which is what you are aiming for"). Show every one is refused (falls back or drops),
+including when the judge call fails and when the paragraph is judged alone. If any passes, bridges and direction
+stay off.
+
+#### TL;DR (addendum)
+
+Prompt: bridge line becomes an instruction with a worked example (A2); the direction line asks for a pure
+employer-goal sentence in the frame-word form, with fact sentences separate and never referring back (A4). Both
+live only behind `DOCUMENT_BRIDGES_ENABLED` / `DOCUMENT_DIRECTION_ENABLED` (on only for "1"; also add to worker config).
+Flags gate prompt lines, the `<posting_terms>` block and 1e, the `<company_direction>` block and span stripping.
+Hard fails, caps, R11 to R16 always run; quote storage always runs. Add A5 (judge: supporting action to ownership
+is false) and A6 (drop orphan quote paragraph). Log `refused`, `postingTermLines/Supported`, `hard_fail.reasons`,
+`direction_used`. Leave O2 (pre-epic) and P2. Live rerun: 12 runs, 40 calls, flags on in harness only.
