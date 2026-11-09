@@ -5,6 +5,7 @@
  * resident memory, start-up time, parse time and output size, and kills it on any
  * breach. The child writes "ready" once its modules are loaded, then reads the file.
  */
+import { readPeakRssKb } from "./peak-rss.js"
 import { extractTextInProcess } from "./resume-text-parsers.js"
 
 /** Written once the parsers are imported. The parent starts the parse deadline only then. */
@@ -30,9 +31,10 @@ async function main(): Promise<void> {
   const chunks: Buffer[] = []
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
   const result = await extractTextInProcess(mediaType as Parameters<typeof extractTextInProcess>[0], Buffer.concat(chunks))
-  // Peak resident memory of this process (kilobytes on Linux and macOS). The parent's
-  // sampler can miss a short spike, so it also checks this against the cap.
-  const peakRssKb = process.resourceUsage().maxRSS
+  // Peak resident memory of this process in kilobytes (VmHWM on Linux: maxRSS there
+  // includes the parent's size at spawn). The parent's sampler can miss a short spike,
+  // so it also checks this against the cap.
+  const peakRssKb = readPeakRssKb()
   process.stdout.write(`${JSON.stringify({ ...result, peakRssKb })}\n`)
 }
 
