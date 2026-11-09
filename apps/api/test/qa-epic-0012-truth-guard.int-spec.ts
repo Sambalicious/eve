@@ -158,7 +158,9 @@ describe("QA EPIC-0012 truth-guard bypasses, end to end (fake model)", () => {
     // QA-B1: the model line goes to the meaning check (the second request). QA-B4: the goal-as-met line
     // fails in code on the quote's number, so it is never sent to the judge.
     expect(anthropic.requests).toHaveLength(2)
-    expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).toContain(LED_LINE)
+    // Revision 2, R8: "Led" for "Supported" is support-role inflation, a hard fail in code, so it never
+    // reaches the judge. The judge call is for the summary line.
+    expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).not.toContain(LED_LINE)
     expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).not.toContain(GOAL_AS_DONE)
     const resume = (await stored(application.id, "resume")) as ResumeContent
     const letter = (await stored(application.id, "cover_letter")) as CoverLetterContent
