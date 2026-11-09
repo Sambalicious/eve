@@ -49,6 +49,7 @@ import {
   withoutContactFacts,
 } from "./document-generation.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type ResumeContent, plainTextOf } from "./document-model.js"
+import { headlineDecision } from "./headline.js"
 import { keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
 import { STORAGE_NAME } from "./document-storage.js"
 import { CandidateFiles } from "../files/candidate-files.js"
@@ -318,6 +319,14 @@ export class DocumentsService implements OnApplicationBootstrap {
       finalResume = repaired.resume
       this.logger.log(JSON.stringify({ event: "documents.keyword_density", applicationId: id, flagged: density.lineIds.length, repeated: density.repeated.length, crowded: density.crowdedLineIds.length, repaired: repaired.replaced }))
     }
+    // EPIC-0012 rule 1: the headline is backend text, set here and never written by the model. It prints the
+    // posting's role title only when one approved experience title holds every meaningful word of it. Partial
+    // overlap prints nothing; only the count of words the profile does not support is logged.
+    const headline = headlineDecision(application.role_title, sections.filter((section) => section.kind === "experience").map((section) => section.title))
+    if (headline.headline === null && headline.missing > 0) {
+      this.logger.log(JSON.stringify({ event: "documents.headline_unsupported", applicationId: id, missing: headline.missing }))
+    }
+    finalResume = { ...finalResume, headline: headline.headline }
     // Scored on exactly what will be stored and printed, after every check.
     const ats = scoreAts(keywords, plainTextOf(finalResume, contact).join("\n"), profileText)
     this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))

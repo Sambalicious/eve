@@ -42,6 +42,12 @@ export type ExperienceEntry = Readonly<{
 
 export type ResumeContent = Readonly<{
   kind: "resume"
+  /**
+   * Rule 1 (EPIC-0012): the posting's role title, printed under the Candidate's name. Backend text, set
+   * after generation and never written by the model, and only when the Career Profile supports it; see
+   * `headline.ts`. Absent in documents stored before this field, which render as they did.
+   */
+  headline?: string | null
   summary: readonly DocumentLine[]
   experience: readonly ExperienceEntry[]
   skills: readonly DocumentLine[]
@@ -118,6 +124,9 @@ export function plainTextOf(content: DocumentContent, contact: ContactHeader): s
     ]
   }
   const out = [...header]
+  // Rule 1 (EPIC-0012): the backend's headline line sits under the contact lines, before the sections.
+  const headline = content.headline?.trim()
+  if (headline) out.push(headline)
   if (content.summary.length > 0) out.push(RESUME_SECTION_TITLES.Summary, ...content.summary.map((line) => line.text))
   if (content.experience.length > 0) {
     out.push(RESUME_SECTION_TITLES.Experience)
