@@ -91,12 +91,21 @@ function joinedFactWordings(line: string, wordings: readonly string[]): boolean 
   return walk(line, 0)
 }
 
+/** Labels a technologies bullet may use and still be a "Label: a, b, c" list (Revision 2, 2.1). */
+const TECHNOLOGY_LABELS: ReadonlySet<string> = new Set([
+  "language", "languages", "tool", "tools", "technology", "technologies", "tech", "stack", "skill", "skills",
+  "framework", "frameworks", "library", "libraries", "platform", "platforms", "database", "databases", "cloud",
+  "devops", "testing", "methodology", "methodologies", "technical", "core", "key", "other",
+])
+
 /** A skills line, or a "Label: a, b, c" bullet, whose comma items all sit in one cited fact's list (2.1). */
 function listFromOneFact(line: string, wordings: readonly string[], kind: LineKind): boolean {
   let body = line
   if (kind !== "skills") {
     const colon = body.indexOf(":")
     if (colon === -1) return false
+    const label = body.slice(0, colon).trim().split(/\s+/)
+    if (label.length === 0 || !label.every((word) => TECHNOLOGY_LABELS.has(word))) return false
     body = body.slice(colon + 1)
   }
   const items = listItems(body)
