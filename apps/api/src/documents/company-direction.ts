@@ -60,6 +60,14 @@ const DIRECTION_FRAME_WORDS: ReadonlySet<string> = new Set([
   "the", "this", "clear",
 ])
 
+/**
+ * The frame words as a read-only set (EPIC-0012 Revision 2 addendum, D): the prompt spec checks that every
+ * opening word named in A4 is one of these.
+ */
+export function directionFrameWords(): ReadonlySet<string> {
+  return DIRECTION_FRAME_WORDS
+}
+
 /** Abbreviations a sentence does not end at ("e.g.", "U.S.", "Dr."), as the letter repair splits lines. */
 const SENTENCE_BREAK =
   /(?<![A-Za-z]\.[A-Za-z]\.)(?<!\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|Inc|Ltd|Co|No|[A-Z]))(?<=[.!?])\s+(?=[A-Z])/
