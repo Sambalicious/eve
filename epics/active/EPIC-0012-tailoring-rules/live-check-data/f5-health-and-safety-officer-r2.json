@@ -1,0 +1,395 @@
+{
+  "runLabel": "f5-health-and-safety-officer-r2",
+  "fixture": "f5-health-and-safety-officer",
+  "note": "'and' title posting; candidate holds exactly that title at a previous employer.",
+  "outcome": "ready",
+  "blocked": null,
+  "failed": null,
+  "models": {
+    "default": "claude-haiku-5-5",
+    "documents": "claude-sonnet-5-5"
+  },
+  "calls": [
+    {
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 3958,
+      "output": 571,
+      "ok": true
+    },
+    {
+      "purpose": "document_meaning_check",
+      "model": "claude-haiku-5-5",
+      "input": 994,
+      "output": 144,
+      "ok": true
+    }
+  ],
+  "events": [
+    {
+      "event": "documents.meaning_checked",
+      "applicationId": "app-1",
+      "checked": 1,
+      "supported": 1
+    },
+    {
+      "event": "documents.letter_sentences_dropped",
+      "applicationId": "app-1",
+      "count": 1
+    },
+    {
+      "event": "documents.headline_unsupported",
+      "applicationId": "app-1",
+      "missing": 1
+    },
+    {
+      "event": "documents.ats_scored",
+      "applicationId": "app-1",
+      "score": 40,
+      "total": 5,
+      "missing": 0,
+      "gaps": 3
+    }
+  ],
+  "forwardStatements": [],
+  "keywordList": [
+    "site inspections",
+    "incident investigation",
+    "risk assessments",
+    "NEBOSH",
+    "safety training"
+  ],
+  "gapKeywords": [
+    "incident investigation",
+    "NEBOSH",
+    "safety training"
+  ],
+  "headline": null,
+  "atsRecorded": {
+    "score": 40,
+    "total": 5,
+    "matched": [
+      "site inspections",
+      "risk assessments"
+    ],
+    "missing": [],
+    "gaps": [
+      "incident investigation",
+      "NEBOSH",
+      "safety training"
+    ]
+  },
+  "keywordCounts": [
+    {
+      "keyword": "site inspections",
+      "inProfile": true,
+      "draftResume": 2,
+      "draftResumeLines": 2,
+      "finalResume": 2,
+      "draftLetter": 1,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "incident investigation",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "risk assessments",
+      "inProfile": true,
+      "draftResume": 2,
+      "draftResumeLines": 2,
+      "finalResume": 2,
+      "draftLetter": 1,
+      "finalLetter": 1
+    },
+    {
+      "keyword": "NEBOSH",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "safety training",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    }
+  ],
+  "lineOutcomes": [
+    {
+      "where": "summary[0]",
+      "text": "Health and Safety Officer who ran site inspections across 6 building sites and investigated 14 incidents.",
+      "cites": [
+        "Carried out 3 site inspections a week across 6 building sites.",
+        "Investigated 14 incidents and wrote the reports for the site manager."
+      ],
+      "fate": "kept as written",
+      "reason": "unsupported_claim: ran -> accepted after meaning check supported:true",
+      "postingWords": []
+    },
+    {
+      "where": "summary[1]",
+      "text": "Wrote risk assessments for new work methods and trained 120 site workers on safe working at height.",
+      "cites": [
+        "Wrote risk assessments for new work methods on every project.",
+        "Trained 120 site workers on safe working at height."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[0]",
+      "text": "Carried out 3 site inspections a week across 6 building sites.",
+      "cites": [
+        "Carried out 3 site inspections a week across 6 building sites."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[1]",
+      "text": "Investigated 14 incidents and wrote the reports for the site manager.",
+      "cites": [
+        "Investigated 14 incidents and wrote the reports for the site manager."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[2]",
+      "text": "Trained 120 site workers on safe working at height.",
+      "cites": [
+        "Trained 120 site workers on safe working at height."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[3]",
+      "text": "Wrote risk assessments for every project that introduced new work methods.",
+      "cites": [
+        "Wrote risk assessments for new work methods on every project."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "skills[0]",
+      "text": "Risk assessment, incident reporting, safety inspections",
+      "cites": [
+        "Risk assessment, incident reporting, safety inspections"
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[0]",
+      "text": "At my last role I carried out 3 site inspections a week across 6 building sites. I also investigated 14 incidents and wrote the reports for the site manager.",
+      "cites": [
+        "Carried out 3 site inspections a week across 6 building sites.",
+        "Investigated 14 incidents and wrote the reports for the site manager."
+      ],
+      "fate": "paragraph dropped",
+      "reason": "unsupported_claim: 3, 6, 14",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[1]",
+      "text": "I wrote risk assessments for new work methods on every project. I also trained 120 site workers on safe working at height.",
+      "cites": [
+        "Wrote risk assessments for new work methods on every project.",
+        "Trained 120 site workers on safe working at height."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    }
+  ],
+  "rawDirectionSentences": [],
+  "finalDirectionSentences": [],
+  "meaningCheck": {
+    "prompt": "<item id=\"0\">\n<line>Health and Safety Officer who ran site inspections across 6 building sites and investigated 14 incidents.</line>\n<facts>\n- Carried out 3 site inspections a week across 6 building sites.. Health and Safety Officer, Rowan Builders, 2020-2024\n- Investigated 14 incidents and wrote the reports for the site manager.. Health and Safety Officer, Rowan Builders, 2020-2024\n</facts>\n<posting_terms>\n\n</posting_terms>\n</item>",
+    "raw": {
+      "results": [
+        {
+          "id": 0,
+          "supported": true
+        }
+      ]
+    }
+  },
+  "finalResume": {
+    "headline": null,
+    "summary": [
+      "Health and Safety Officer who ran site inspections across 6 building sites and investigated 14 incidents.",
+      "Wrote risk assessments for new work methods and trained 120 site workers on safe working at height."
+    ],
+    "experience": [
+      {
+        "role": {
+          "title": "Health and Safety Officer",
+          "organization": "Rowan Builders",
+          "period": "2020-2024"
+        },
+        "bullets": [
+          "Carried out 3 site inspections a week across 6 building sites.",
+          "Investigated 14 incidents and wrote the reports for the site manager.",
+          "Trained 120 site workers on safe working at height.",
+          "Wrote risk assessments for every project that introduced new work methods."
+        ]
+      }
+    ],
+    "skills": [
+      "Risk assessment, incident reporting, safety inspections"
+    ],
+    "education": [
+      "NVQ Level 3 Construction Site Supervision, Highfield College, 2017-2019. Completed with merit."
+    ]
+  },
+  "finalLetter": {
+    "opening": "I am applying for the Health and Safety Officer role at Kestrel Construction.",
+    "paragraphs": [
+      "I wrote risk assessments for new work methods on every project. I also trained 120 site workers on safe working at height."
+    ],
+    "closingLine": "I would welcome the chance to discuss how I can contribute to Kestrel Construction."
+  },
+  "rawDraft": {
+    "resume": {
+      "summary": [
+        {
+          "text": "Health and Safety Officer who ran site inspections across 6 building sites and investigated 14 incidents.",
+          "factIds": [
+            "F1",
+            "F2"
+          ]
+        },
+        {
+          "text": "Wrote risk assessments for new work methods and trained 120 site workers on safe working at height.",
+          "factIds": [
+            "F3",
+            "F4"
+          ]
+        }
+      ],
+      "experience": [
+        {
+          "heading": {
+            "text": "Health and Safety Officer, Rowan Builders, 2020-2024",
+            "factIds": [
+              "F1",
+              "F2",
+              "F3",
+              "F4"
+            ]
+          },
+          "bullets": [
+            {
+              "text": "Carried out 3 site inspections a week across 6 building sites.",
+              "factIds": [
+                "F1"
+              ]
+            },
+            {
+              "text": "Investigated 14 incidents and wrote the reports for the site manager.",
+              "factIds": [
+                "F2"
+              ]
+            },
+            {
+              "text": "Trained 120 site workers on safe working at height.",
+              "factIds": [
+                "F4"
+              ]
+            },
+            {
+              "text": "Wrote risk assessments for every project that introduced new work methods.",
+              "factIds": [
+                "F3"
+              ]
+            }
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "text": "Risk assessment, incident reporting, safety inspections",
+          "factIds": [
+            "F6"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "text": "NVQ Level 3 Construction Site Supervision, Highfield College, 2017-2019. Completed with merit.",
+          "factIds": [
+            "F5"
+          ]
+        }
+      ]
+    },
+    "coverLetter": {
+      "paragraphs": [
+        {
+          "text": "At my last role I carried out 3 site inspections a week across 6 building sites. I also investigated 14 incidents and wrote the reports for the site manager.",
+          "factIds": [
+            "F1",
+            "F2"
+          ]
+        },
+        {
+          "text": "I wrote risk assessments for new work methods on every project. I also trained 120 site workers on safe working at height.",
+          "factIds": [
+            "F3",
+            "F4"
+          ]
+        }
+      ]
+    }
+  },
+  "facts": [
+    {
+      "title": "Health and Safety Officer",
+      "organization": "Rowan Builders",
+      "period": "2020-2024",
+      "facts": [
+        "Carried out 3 site inspections a week across 6 building sites.",
+        "Investigated 14 incidents and wrote the reports for the site manager.",
+        "Wrote risk assessments for new work methods on every project.",
+        "Trained 120 site workers on safe working at height."
+      ]
+    },
+    {
+      "title": "NVQ Level 3 Construction Site Supervision",
+      "organization": "Highfield College",
+      "period": "2017-2019",
+      "facts": [
+        "Completed with merit."
+      ]
+    },
+    {
+      "title": "Skills",
+      "organization": null,
+      "period": null,
+      "facts": [
+        "Risk assessment, incident reporting, safety inspections"
+      ]
+    }
+  ]
+}

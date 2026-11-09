@@ -1,0 +1,535 @@
+{
+  "runLabel": "f1-sustainability-to-climate-finance-r3",
+  "fixture": "f1-sustainability-to-climate-finance",
+  "note": "Hired as Sustainability Consultant, work is mostly energy and climate finance; applying to Climate Finance Analyst.",
+  "outcome": "ready",
+  "blocked": null,
+  "failed": null,
+  "models": {
+    "default": "claude-haiku-5-5",
+    "documents": "claude-sonnet-5-5"
+  },
+  "calls": [
+    {
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4239,
+      "output": 936,
+      "ok": true
+    }
+  ],
+  "events": [
+    {
+      "event": "documents.letter_sentences_dropped",
+      "applicationId": "app-1",
+      "count": 1
+    },
+    {
+      "event": "documents.lines_fell_back",
+      "applicationId": "app-1",
+      "count": 1
+    },
+    {
+      "event": "documents.headline_unsupported",
+      "applicationId": "app-1",
+      "missing": 2
+    },
+    {
+      "event": "documents.ats_scored",
+      "applicationId": "app-1",
+      "score": 33,
+      "total": 9,
+      "missing": 0,
+      "gaps": 6
+    }
+  ],
+  "forwardStatements": [],
+  "keywordList": [
+    "financial modelling",
+    "Excel",
+    "Python",
+    "climate finance",
+    "investment analysis",
+    "renewable energy",
+    "ESG reporting",
+    "carbon markets",
+    "Power BI"
+  ],
+  "gapKeywords": [
+    "financial modelling",
+    "climate finance",
+    "investment analysis",
+    "renewable energy",
+    "ESG reporting",
+    "carbon markets"
+  ],
+  "headline": null,
+  "atsRecorded": {
+    "score": 33,
+    "total": 9,
+    "matched": [
+      "Excel",
+      "Python",
+      "Power BI"
+    ],
+    "missing": [],
+    "gaps": [
+      "financial modelling",
+      "climate finance",
+      "investment analysis",
+      "renewable energy",
+      "ESG reporting",
+      "carbon markets"
+    ]
+  },
+  "keywordCounts": [
+    {
+      "keyword": "financial modelling",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "Excel",
+      "inProfile": true,
+      "draftResume": 3,
+      "draftResumeLines": 2,
+      "finalResume": 2,
+      "draftLetter": 1,
+      "finalLetter": 1
+    },
+    {
+      "keyword": "Python",
+      "inProfile": true,
+      "draftResume": 3,
+      "draftResumeLines": 2,
+      "finalResume": 3,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "climate finance",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "investment analysis",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "renewable energy",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "ESG reporting",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "carbon markets",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "Power BI",
+      "inProfile": true,
+      "draftResume": 2,
+      "draftResumeLines": 1,
+      "finalResume": 2,
+      "draftLetter": 0,
+      "finalLetter": 0
+    }
+  ],
+  "lineOutcomes": [
+    {
+      "where": "summary[0]",
+      "text": "Analyst who builds financial models in Excel for wind and solar projects totalling 240 MW, used by clients for investment decisions.",
+      "cites": [
+        "Built financial models in Excel for 6 wind and solar projects totalling 240 MW, which clients used for investment decisions."
+      ],
+      "fate": "dropped or trimmed",
+      "reason": "unsupported_claim: analyst",
+      "postingWords": []
+    },
+    {
+      "where": "summary[1]",
+      "text": "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding.",
+      "cites": [
+        "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "summary[2]",
+      "text": "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets, and mentored two junior consultants.",
+      "cites": [
+        "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets.",
+        "Mentored two junior consultants."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[0]",
+      "text": "Built Excel financial models for 6 wind and solar projects totalling 240 MW, which clients used for investment decisions.",
+      "cites": [
+        "Built financial models in Excel for 6 wind and solar projects totalling 240 MW, which clients used for investment decisions."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[1]",
+      "text": "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding.",
+      "cites": [
+        "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[2]",
+      "text": "Advised 12 industrial clients on cutting energy costs, with an average saving of 18%.",
+      "cites": [
+        "Advised 12 industrial clients on cutting energy costs, with an average saving of 18%."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[3]",
+      "text": "Mentored two junior consultants.",
+      "cites": [
+        "Mentored two junior consultants."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[4]",
+      "text": "Tracked client emissions and energy spend with Python and Power BI.",
+      "cites": [
+        "Tracked client emissions and energy spend with Python and Power BI."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[1].bullet[0]",
+      "text": "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets.",
+      "cites": [
+        "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[1].bullet[1]",
+      "text": "Forecast quarterly electricity demand for a region of 300,000 customers using SQL and Python.",
+      "cites": [
+        "Forecast quarterly electricity demand for a region of 300,000 customers using SQL and Python."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "skills[0]",
+      "text": "Excel, Python, SQL, Power BI",
+      "cites": [
+        "Excel, Python, SQL, Power BI"
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[0]",
+      "text": "I built financial models in Excel for 6 wind and solar projects totalling 240 MW. Clients used them for investment decisions.",
+      "cites": [
+        "Built financial models in Excel for 6 wind and solar projects totalling 240 MW, which clients used for investment decisions."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[1]",
+      "text": "I also prepared financing reports for lenders on energy efficiency retrofits. They helped 4 clients secure 3.8M in funding.",
+      "cites": [
+        "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[2]",
+      "text": "Earlier, as an energy analyst, I cut monthly reporting time from 5 days to 2 days by automating spreadsheets. I also mentored two junior consultants.",
+      "cites": [
+        "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets.",
+        "Mentored two junior consultants."
+      ],
+      "fate": "paragraph dropped",
+      "reason": "unsupported_claim: 5, 2, 2",
+      "postingWords": []
+    }
+  ],
+  "rawDirectionSentences": [],
+  "finalDirectionSentences": [],
+  "meaningCheck": null,
+  "finalResume": {
+    "headline": null,
+    "summary": [
+      "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding.",
+      "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets, and mentored two junior consultants."
+    ],
+    "experience": [
+      {
+        "role": {
+          "title": "Sustainability Consultant",
+          "organization": "Greenfield Advisory",
+          "period": "2021-2024"
+        },
+        "bullets": [
+          "Built Excel financial models for 6 wind and solar projects totalling 240 MW, which clients used for investment decisions.",
+          "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding.",
+          "Advised 12 industrial clients on cutting energy costs, with an average saving of 18%.",
+          "Mentored two junior consultants.",
+          "Tracked client emissions and energy spend with Python and Power BI."
+        ]
+      },
+      {
+        "role": {
+          "title": "Energy Analyst",
+          "organization": "Brightfield Utilities",
+          "period": "2018-2021"
+        },
+        "bullets": [
+          "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets.",
+          "Forecast quarterly electricity demand for a region of 300,000 customers using SQL and Python."
+        ]
+      }
+    ],
+    "skills": [
+      "Excel, Python, SQL, Power BI"
+    ],
+    "education": [
+      "BSc Economics, Northvale University, 2014-2018. Graduated with first class honours."
+    ]
+  },
+  "finalLetter": {
+    "opening": "I am applying for the Climate Finance Analyst role at Meridian Capital Partners.",
+    "paragraphs": [
+      "I built financial models in Excel for 6 wind and solar projects totalling 240 MW. Clients used them for investment decisions.",
+      "I also prepared financing reports for lenders on energy efficiency retrofits. They helped 4 clients secure 3.8M in funding."
+    ],
+    "closingLine": "I would welcome the chance to discuss how I can contribute to Meridian Capital Partners."
+  },
+  "rawDraft": {
+    "resume": {
+      "summary": [
+        {
+          "text": "Analyst who builds financial models in Excel for wind and solar projects totalling 240 MW, used by clients for investment decisions.",
+          "factIds": [
+            "F1"
+          ]
+        },
+        {
+          "text": "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding.",
+          "factIds": [
+            "F2"
+          ]
+        },
+        {
+          "text": "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets, and mentored two junior consultants.",
+          "factIds": [
+            "F7",
+            "F5"
+          ]
+        }
+      ],
+      "experience": [
+        {
+          "heading": {
+            "text": "Sustainability Consultant, Greenfield Advisory, 2021-2024",
+            "factIds": [
+              "F1",
+              "F2",
+              "F3",
+              "F4",
+              "F5"
+            ]
+          },
+          "bullets": [
+            {
+              "text": "Built Excel financial models for 6 wind and solar projects totalling 240 MW, which clients used for investment decisions.",
+              "factIds": [
+                "F1"
+              ]
+            },
+            {
+              "text": "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding.",
+              "factIds": [
+                "F2"
+              ]
+            },
+            {
+              "text": "Advised 12 industrial clients on cutting energy costs, with an average saving of 18%.",
+              "factIds": [
+                "F3"
+              ]
+            },
+            {
+              "text": "Mentored two junior consultants.",
+              "factIds": [
+                "F5"
+              ]
+            },
+            {
+              "text": "Tracked client emissions and energy spend with Python and Power BI.",
+              "factIds": [
+                "F4"
+              ]
+            }
+          ]
+        },
+        {
+          "heading": {
+            "text": "Energy Analyst, Brightfield Utilities, 2018-2021",
+            "factIds": [
+              "F6",
+              "F7"
+            ]
+          },
+          "bullets": [
+            {
+              "text": "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets.",
+              "factIds": [
+                "F7"
+              ]
+            },
+            {
+              "text": "Forecast quarterly electricity demand for a region of 300,000 customers using SQL and Python.",
+              "factIds": [
+                "F6"
+              ]
+            }
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "text": "Excel, Python, SQL, Power BI",
+          "factIds": [
+            "F9"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "text": "BSc Economics, Northvale University, 2014-2018. Graduated with first class honours.",
+          "factIds": [
+            "F8"
+          ]
+        }
+      ]
+    },
+    "coverLetter": {
+      "paragraphs": [
+        {
+          "text": "I built financial models in Excel for 6 wind and solar projects totalling 240 MW. Clients used them for investment decisions.",
+          "factIds": [
+            "F1"
+          ]
+        },
+        {
+          "text": "I also prepared financing reports for lenders on energy efficiency retrofits. They helped 4 clients secure 3.8M in funding.",
+          "factIds": [
+            "F2"
+          ]
+        },
+        {
+          "text": "Earlier, as an energy analyst, I cut monthly reporting time from 5 days to 2 days by automating spreadsheets. I also mentored two junior consultants.",
+          "factIds": [
+            "F7",
+            "F5"
+          ]
+        }
+      ]
+    }
+  },
+  "facts": [
+    {
+      "title": "Sustainability Consultant",
+      "organization": "Greenfield Advisory",
+      "period": "2021-2024",
+      "facts": [
+        "Built financial models in Excel for 6 wind and solar projects totalling 240 MW, which clients used for investment decisions.",
+        "Prepared financing reports for lenders on energy efficiency retrofits, helping 4 clients secure 3.8M in funding.",
+        "Advised 12 industrial clients on cutting energy costs, with an average saving of 18%.",
+        "Tracked client emissions and energy spend with Python and Power BI.",
+        "Mentored two junior consultants."
+      ]
+    },
+    {
+      "title": "Energy Analyst",
+      "organization": "Brightfield Utilities",
+      "period": "2018-2021",
+      "facts": [
+        "Forecast quarterly electricity demand for a region of 300,000 customers using SQL and Python.",
+        "Cut monthly reporting time from 5 days to 2 days by automating spreadsheets."
+      ]
+    },
+    {
+      "title": "BSc Economics",
+      "organization": "Northvale University",
+      "period": "2014-2018",
+      "facts": [
+        "Graduated with first class honours."
+      ]
+    },
+    {
+      "title": "Skills",
+      "organization": null,
+      "period": null,
+      "facts": [
+        "Excel, Python, SQL, Power BI"
+      ]
+    }
+  ]
+}
