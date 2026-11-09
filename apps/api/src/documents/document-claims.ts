@@ -1,6 +1,6 @@
 import { normaliseForAts } from "../ats/ats-score.js"
 import { GENERIC_SECTION_WORDS, MONTH_AND_DAY_NAMES, OPENING_WORDS, factClaimsMissing, numbersIn, postingTermsIn, stem, supportInflationVerb, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
-import { type DirectionAllowance, completionWordIn, directionAllowance, sentencesOf, withoutDirectionQuote } from "./company-direction.js"
+import { type DirectionAllowance, completionWordIn, directionAllowance, sentencesOf, unsourcedQuotationIn, withoutDirectionQuote } from "./company-direction.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent } from "./document-model.js"
 import { dedupeLines, meaningKey, mechanicalKey } from "./line-text.js"
@@ -21,6 +21,7 @@ export type HardFailCode =
   | "number"
   | "claim_word"
   | "names_target"
+  | "unsourced_quote"
 
 export type DocumentValidation =
   | Readonly<{ ok: true }>
@@ -220,6 +221,9 @@ const POSTING_TERM_KINDS: ReadonlySet<LineKind> = new Set(["summary", "experienc
  *
  * EPIC-0012 rule 4: a cover letter may quote one verified direction of the employer (design 2d, 2e). The
  * quoted span is removed before the claim and number checks; the rest of the line is checked as usual.
+ *
+ * EPIC-0012 Revision 3, R19: any quotation in a judged line must repeat a stored direction quote or a cited
+ * fact's own words. A span no source backs is `unsourced_quote`, a hard fail in every flag state.
  *
  * `facts` must hold the approved version's facts only; a draft fact ID is
  * therefore "unknown_fact".
@@ -442,6 +446,13 @@ function checkLine(
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
   if (target !== null && namesTarget(line.text, target)) return { ok: false, reason: "names_target", claim: line.text, unsupported: [], hardFail: "names_target" }
+  // EPIC-0012 Revision 3, R19: a quotation must come from somewhere. Checked before the direction span is
+  // stripped, on every kind the judge can see: an unsourced span is a hard fail, so no judge answer releases
+  // it. Headings and education never hold a quotation.
+  if (kind !== "experience_heading" && kind !== "education") {
+    const unsourced = unsourcedQuotationIn(line.text, quotationSources(line, facts, posting))
+    if (unsourced !== null) return unsupportedClaim(line, [unsourced], "unsourced_quote")
+  }
   // EPIC-0012 rule 4 (design 2e): names_target ran on the full line first. Then one exactly quoted
   // direction span is removed before the claim and number checks, so the employer's goal is not read as a
   // claim about the Candidate. An unquoted or altered quote stays in and fails as before.
@@ -503,6 +514,15 @@ export function postingTerms(line: DocumentLine, facts: ReadonlyMap<string, stri
 
 function supportText(line: DocumentLine, facts: ReadonlyMap<string, string>): string {
   return line.factIds.map((id) => facts.get(id) ?? "").join(". ")
+}
+
+/**
+ * EPIC-0012 Revision 3, R19: what a document line may quote. Only the posting's verified direction quotes
+ * (`posting.direction`, already empty with the direction flag off) and the validation text of the facts the
+ * line cites. The posting text itself is not a source, so with the flag off nothing may be quoted from it.
+ */
+function quotationSources(line: DocumentLine, facts: ReadonlyMap<string, string>, posting: PostingGuard | null): string[] {
+  return [...(posting?.direction ?? []), ...line.factIds.map((id) => facts.get(id) ?? "")]
 }
 
 function unsupportedClaim(line: DocumentLine, unsupported: string[], hardFail?: HardFailCode): DocumentValidation {

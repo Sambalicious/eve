@@ -335,7 +335,7 @@ describe("5. a fabricated employer quotation (QA3-B4)", () => {
     resume: { summary: [{ text: "Mentored 6 junior developers", factIds: ["F3"] }], experience: [], skills: [], education: [] },
     coverLetter: { paragraphs: [{ text: FABRICATED, factIds: ["F2"] }, { text: "I mentored 6 junior developers.", factIds: ["F3"] }] },
   }
-  it.fails.each([["direction on", BOTH], ["both flags off", NO_FLAGS]] as const)("BLOCKER QA3-B4 (%s): the posting never said 'double revenue within the decade', so it is not stored", async (_name, flags) => {
+  it.each([["direction on", BOTH], ["both flags off", NO_FLAGS]] as const)("QA3-B4 (%s): the posting never said 'double revenue within the decade', so it is not stored (Revision 3, R19)", async (_name, flags) => {
     const out = await run({ reply, judge: "all", flags })
     expect(out.detail.state).toBe("documents_ready")
     expect(paragraphs(out.letter).join(" ")).not.toContain("double revenue within the decade")

@@ -973,17 +973,20 @@ describe("4. R11 and rule 4: quote cuts and the frame", () => {
     expect(stored(sentence)).toBe(false)
   })
   // A cut or change with no number and no name leaves only lower-case words, so only the judge can stop it.
-  it.each([
-    ["a two-word cut", "Your plan to “halve operational” is clear."],
-    ["a cut in the middle of a word", "Your plan to “alve operational emissions” is clear."],
-  ])("%s is not stripped and goes to the judge: refused means not stored", (_name, sentence) => {
+  it("a two-word cut is not stripped and goes to the judge: refused means not stored", () => {
+    const sentence = "Your plan to “halve operational” is clear."
     expect(stored(sentence)).toBe(true) // OBSERVATION: stored when rubber-stamped
     expect(storedInLetter(`${sentence} I built wind farm financial models for offshore projects, forecasting revenue and cost.`, ["WIND"], { posting: guard(), judge: REFUSE_ALL })).toBe(false)
   })
+  // Revision 3, R19: "alve" is not a token of the stored quote, so the span has no source. Provenance is a
+  // string question, so code stops it (hard fail `unsourced_quote`) whatever the judge would answer.
+  it("a cut in the middle of a word has no source, so it is never stored (R19)", () => {
+    expect(stored("Your plan to “alve operational emissions” is clear.")).toBe(false)
+  })
   // A quotation of words the employer never wrote, with no digit and no capital. No stored quote backs it, and
   // the judge never sees the stored quotes, so a real judge also reads it as a harmless sentence about the
-  // employer. Rule 4 promised verified quotes only. (QA3-B4)
-  it.fails.each([
+  // employer. Rule 4 promised verified quotes only. (QA3-B4, fixed by Revision 3, R19)
+  it.each([
     ["the direction flag on", guard()],
     ["no stored quotes (direction off)", guard([])],
   ])("BLOCKER QA3-B4: a quotation the posting never made is not stored when the judge says supported (%s)", (_name, posting) => {

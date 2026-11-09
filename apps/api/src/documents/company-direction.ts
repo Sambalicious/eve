@@ -132,6 +132,68 @@ function quoteTokens(text: string): string[] {
     .filter((token) => token !== "")
 }
 
+/**
+ * EPIC-0012 Revision 3, R19: the first quoted span in `text` that no source backs, or null. A quotation in
+ * a document line may only repeat words the document can point at: a verified direction quote of the
+ * posting, or the validation text of a fact the line cites. A span is backed when its tokens are a
+ * contiguous run of one source's tokens, at any length. Unbalanced double marks fail closed: the sentence
+ * is returned as the unsourced span. Provenance is a string question, so code answers it here and the
+ * judge's prompt never changes.
+ */
+export function unsourcedQuotationIn(text: string, sources: readonly string[]): string | null {
+  const sourceTokens = sources.map(quotationTokens)
+  for (const sentence of sentencesOf(text)) {
+    if (doubleMarkCount(sentence) % 2 === 1) return sentence
+    for (const span of quotedSpans(sentence)) {
+      const tokens = quotationTokens(span)
+      // An empty span ("“”") says nothing, so there is nothing to source.
+      if (tokens.length === 0) continue
+      if (!sourceTokens.some((source) => containsTokenRun(source, tokens))) return span
+    }
+  }
+  return null
+}
+
+/** The double quotation marks R19 counts: an odd count in a sentence is an unbalanced quote. */
+function doubleMarkCount(text: string): number {
+  return text.match(/["“”„«»]/gu)?.length ?? 0
+}
+
+/** The quoted spans of one sentence, in the order they appear (R19). */
+function quotedSpans(sentence: string): string[] {
+  const found: Array<Readonly<{ at: number; text: string }>> = []
+  for (const pattern of [/«([^»]*)»/g, /„([^“]*)“/g, /“([^”]*)”/g, /"([^"]*)"/g]) {
+    for (const match of sentence.matchAll(pattern)) found.push({ at: match.index ?? 0, text: match[1] ?? "" })
+  }
+  // A single mark is a quote only when it opens at a line start, a space or "(", and closes before a
+  // non-letter: so "I'm" and "the teams' goals" are apostrophes, not quotes (R19).
+  for (const match of sentence.matchAll(/(^|[\s(])['‘]([^'’]+)['’](?![\p{L}\p{N}])/gu)) {
+    found.push({ at: (match.index ?? 0) + (match[1] ?? "").length, text: match[2] ?? "" })
+  }
+  return found.sort((left, right) => left.at - right.at).map((span) => span.text)
+}
+
+/** Punctuation and symbols stripped from each end of a token before the provenance test (R19). */
+const QUOTATION_TOKEN_EDGE = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu
+
+/** A span's or source's comparable tokens: whitespace split, edge punctuation removed, case folded (R19). */
+function quotationTokens(text: string): string[] {
+  return text
+    .trim()
+    .split(/\s+/)
+    .map((token) => token.replace(QUOTATION_TOKEN_EDGE, "").toLowerCase())
+    .filter((token) => token !== "")
+}
+
+/** True when `run` is a contiguous slice of `available`, in the same order (R19: one token is enough). */
+function containsTokenRun(available: readonly string[], run: readonly string[]): boolean {
+  if (run.length === 0 || run.length > available.length) return false
+  for (let start = 0; start + run.length <= available.length; start += 1) {
+    if (run.every((token, offset) => available[start + offset] === token)) return true
+  }
+  return false
+}
+
 /** A first person word anywhere in the sentence ("I", "we've", "our") makes it a claim, not a direction. */
 function hasFirstPerson(text: string): boolean {
   const words = text.toLowerCase().replace(/[’‘]/g, "'").match(/[a-z]+(?:'[a-z]+)*/g) ?? []

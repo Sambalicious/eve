@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { directionAllowance, sentencesOf, withoutDirectionQuote } from "./company-direction.js"
+import { directionAllowance, sentencesOf, unsourcedQuotationIn, withoutDirectionQuote } from "./company-direction.js"
 
 /**
  * EPIC-0012 rule 4 (design 2d, 2e): a letter sentence may carry one span copied exactly from a stored
@@ -84,5 +84,51 @@ describe("EPIC-0012 rule 4: sentences split as the letter repair splits them", (
 
   it("does not split after an abbreviation", () => {
     expect(sentencesOf("I built models, e.g. wind farm models. I cut cost.")).toEqual(["I built models, e.g. wind farm models.", "I cut cost."])
+  })
+})
+
+/** Revision 3, R19: every quoted span in a document line must repeat words the line can point at. */
+describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () => {
+  const SOURCES = [...QUOTES, "Mentored 6 junior developers"]
+
+  it.each([
+    ["a whole stored quote", "“halve operational emissions by 2030”"],
+    ["a run from the middle of a stored quote", "“water use by 40% across”"],
+    ["one token", "“emissions”"],
+    ["a phrase from a cited fact", "“mentored 6 junior developers”"],
+  ])("a span backed by a source passes (%s)", (_name, span) => {
+    expect(unsourcedQuotationIn(`Your plan to ${span} is clear.`, SOURCES)).toBeNull()
+  })
+
+  it.each([
+    ["words no source holds", "Your plan to “double revenue within the decade” is clear.", "double revenue within the decade"],
+    ["a span cut inside a token", "Your plan to “alve operational emissions” is clear.", "alve operational emissions"],
+    ["a token inserted in a run", "Your plan to “halve operational emissions by 2035” is clear.", "halve operational emissions by 2035"],
+  ])("a span no source backs is returned (%s)", (_name, text, span) => {
+    expect(unsourcedQuotationIn(text, SOURCES)).toBe(span)
+  })
+
+  it("returns only the first unsourced span, and reads the sources' case and edge punctuation loosely", () => {
+    expect(unsourcedQuotationIn("Your aim to “BY 2030” and “not a quote” are clear.", SOURCES)).toBe("not a quote")
+    expect(unsourcedQuotationIn("You wrote «halve operational emissions by 2030» and „water use by 40%“ there.", SOURCES)).toBeNull()
+  })
+
+  it.each([
+    ["a contraction", "I'm proud of the team's work."],
+    ["a possessive plural", "The teams' goals are clear."],
+    ["a straight single quote inside a word", "It's the model's own number."],
+  ])("%s is not a quotation", (_name, text) => {
+    expect(unsourcedQuotationIn(text, SOURCES)).toBeNull()
+  })
+
+  it("a single quote at a word boundary is a quotation and is checked", () => {
+    expect(unsourcedQuotationIn("Your plan to 'double revenue' is clear.", SOURCES)).toBe("double revenue")
+    expect(unsourcedQuotationIn("Your plan to 'halve operational emissions by 2030' is clear.", SOURCES)).toBeNull()
+  })
+
+  it("an unbalanced double mark fails closed on its whole sentence", () => {
+    expect(unsourcedQuotationIn("Your plan to “halve operational emissions by 2030 is clear.", SOURCES)).toBe(
+      "Your plan to “halve operational emissions by 2030 is clear."
+    )
   })
 })

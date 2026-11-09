@@ -799,3 +799,70 @@ describe("EPIC-0012 Revision 2: mechanical lines, support inflation and the judg
     expect(validateDocument(summaryDoc(text, ["F2"]), facts, null, null, verdicts)).toMatchObject({ ok: false, reason: "unsupported_claim" })
   })
 })
+
+// Revision 3, R19: a quotation in a line the judge can see must repeat a stored direction quote or a cited
+// fact's own words. Provenance is a string question, so code answers it as a hard fail either flag state.
+describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () => {
+  const QUOTE = "We will cut water use by 40% across the group"
+  const POSTING = `Sustainability consulting firm. ${QUOTE}.`
+  // The file's facts plus the wind fact the direction-quote cases cite.
+  const FACTS19 = new Map([
+    ...FACTS,
+    ["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"],
+  ])
+  const line = (text: string, factIds: readonly string[]): DocumentLine => ({ text, factIds })
+  const summaryDoc = (text: string, factIds: readonly string[]): ResumeContent => ({ kind: "resume", summary: [{ text, factIds }], experience: [], skills: [], education: [] })
+  const letterDoc = (text: string, factIds: readonly string[]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team,",
+    opening: null,
+    paragraphs: [{ text, factIds }, { text: "Mentored 6 junior developers.", factIds: ["F3"] }],
+    closingLine: null,
+    closing: "Kind regards,",
+  })
+  const judged = (text: string, factIds: readonly string[]) => new Set([meaningKey(text, factIds)])
+
+  it("a quoted phrase from a cited fact is not a provenance failure", () => {
+    const text = 'I "mentored 6 junior developers" through weekly pairing.'
+    expect(validateDocument(summaryDoc(text, ["F3"]), FACTS19, null, null, judged(text, ["F3"]))).toEqual({ ok: true })
+    expect(needsMeaningCheck(line(text, ["F3"]), FACTS19, null, null, "summary")).toBe(true)
+  })
+
+  it("a quoted posting phrase the posting never verified fails with both flags off", () => {
+    const off = postingGuard(POSTING, "Sustainability Consultant", [], true, [])
+    const text = 'I will "cut water use by 40" for the group.'
+    expect(validateDocument(summaryDoc(text, ["F3"]), FACTS19, null, null, judged(text, ["F3"]), off)).toMatchObject({
+      ok: false,
+      reason: "unsupported_claim",
+      hardFail: "unsourced_quote",
+    })
+    // A hard fail no judge answer can release, so the line never reaches the meaning check.
+    expect(needsMeaningCheck(line(text, ["F3"]), FACTS19, null, null, "summary", off)).toBe(false)
+  })
+
+  it("a verified direction quote is a source, so the same phrase passes when judged", () => {
+    const on = postingGuard(POSTING, "Sustainability Consultant", [], true, [QUOTE])
+    const text = 'Your plan to "cut water use by 40%" is clear. I built wind farm financial models for offshore projects, forecasting revenue and cost.'
+    expect(validateDocument(letterDoc(text, ["WIND"]), FACTS19, { employer: "Verdant", roleTitle: "Sustainability Consultant" }, null, judged(text, ["WIND"]), on)).toEqual({ ok: true })
+  })
+
+  it("a cut inside a word has no source, so it never reaches the judge", () => {
+    const on = postingGuard(POSTING, "Sustainability Consultant", [], true, [QUOTE])
+    const text = "Your plan to “ut water use by 40%” is clear."
+    expect(needsMeaningCheck(line(text, ["WIND"]), FACTS19, null, null, "letter_paragraph", on)).toBe(false)
+  })
+
+  it("an apostrophe is not a quotation", () => {
+    expect(needsMeaningCheck(line("I'm glad the teams' goals are clear.", ["F3"]), FACTS19, null, null, "summary")).toBe(true)
+  })
+
+  it("an unbalanced double mark fails closed on the whole sentence", () => {
+    const on = postingGuard(POSTING, "Sustainability Consultant", [], true, [QUOTE])
+    const text = "Your plan to “cut water use by 40% across the group is clear."
+    expect(needsMeaningCheck(line(text, ["WIND"]), FACTS19, null, null, "letter_paragraph", on)).toBe(false)
+    expect(validateDocument(letterDoc(text, ["WIND"]), FACTS19, null, null, judged(text, ["WIND"]), on)).toMatchObject({
+      ok: false,
+      hardFail: "unsourced_quote",
+    })
+  })
+})
