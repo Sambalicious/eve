@@ -28,8 +28,11 @@ const FIRST_PERSON: ReadonlySet<string> = new Set(["i", "me", "my", "mine", "mys
 /** A quotation-marked span: straight or typographic double quotes (design 2d). */
 const QUOTED_SPAN = /["“]([^"“”]+)["”]/g
 
-/** At least this many words must be copied from one stored quote (design 2d). */
+/** At least this many tokens must be copied from one stored quote (design 2d, Revision 1 R3). */
 const MIN_SPAN_WORDS = 3
+
+/** Punctuation stripped from each end of a token before the copy test (Revision 1, R3). */
+const TOKEN_EDGE = /^[.,;:!?"“”]+|[.,;:!?"“”]+$/g
 
 /** Abbreviations a sentence does not end at ("e.g.", "U.S.", "Dr."), as the letter repair splits lines. */
 const SENTENCE_BREAK =
@@ -47,7 +50,7 @@ export function sentencesOf(text: string): string[] {
  */
 export function withoutDirectionQuote(text: string, quotes: readonly string[], allowance: DirectionAllowance): string | null {
   if (allowance.used) return null
-  const stored = quotes.map(foldedQuote).filter((quote) => quote !== "")
+  const stored = quotes.filter((quote) => quote.trim() !== "")
   if (stored.length === 0) return null
   for (const sentence of sentencesOf(text)) {
     for (const span of sentence.matchAll(QUOTED_SPAN)) {
@@ -62,19 +65,30 @@ export function withoutDirectionQuote(text: string, quotes: readonly string[], a
   return null
 }
 
-/** Three or more words, copied exactly from one stored quote. Case stays as written (design 2d). */
+/**
+ * Three or more whole tokens copied from one stored quote (Revision 1, R3). Tokens are whitespace
+ * separated and carry no edge punctuation (percent signs, currency signs and digits stay), so a span
+ * cut inside a number ("by 4" from "by 40%") is not a copy. Case stays as written.
+ */
 function isCopied(quoted: string, stored: readonly string[]): boolean {
-  const span = foldedQuote(quoted)
-  if (span.split(" ").filter((word) => /[\p{L}\p{N}]/u.test(word)).length < MIN_SPAN_WORDS) return false
-  return stored.some((quote) => quote.includes(span))
+  const span = quoteTokens(quoted)
+  if (span.length < MIN_SPAN_WORDS) return false
+  return stored.some((quote) => {
+    const tokens = quoteTokens(quote)
+    for (let start = 0; start + span.length <= tokens.length; start++) {
+      if (span.every((token, offset) => tokens[start + offset] === token)) return true
+    }
+    return false
+  })
 }
 
-/**
- * The form a copied span is compared in: whitespace collapsed and typographic apostrophes read as
- * straight ones. Everything else, case included, must match the stored quote word for word.
- */
-function foldedQuote(text: string): string {
-  return text.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim()
+/** The comparable tokens of a span or quote: split on whitespace, then strip edge punctuation (R3). */
+function quoteTokens(text: string): string[] {
+  return text
+    .trim()
+    .split(/\s+/)
+    .map((token) => token.replace(TOKEN_EDGE, ""))
+    .filter((token) => token !== "")
 }
 
 /** A first person word anywhere in the sentence ("I", "we've", "our") makes it a claim, not a direction. */

@@ -231,9 +231,8 @@ describe("QA EPIC-0012 rule 4: the quoted direction sentence", () => {
     expect(result.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([first, FACT_LINE])
   })
 
-  // BLOCKER QA-B3: isCopied tests `quote.includes(span)` on characters, not words. A span cut inside a
-  // number or a word passes as a "copied" quote, so the letter misquotes the employer's figure.
-  it.fails("BLOCKER QA-B3: a span cut inside a number ('cut water use by 4' from 'by 40%') is not a copied quote", () => {
+  // R3: isCopied tests whole tokens, so a span cut inside a number is not a copied quote.
+  it("BLOCKER QA-B3: a span cut inside a number ('cut water use by 4' from 'by 40%') is not a copied quote", () => {
     expect(passes(`Your plan to “cut water use by 4” is clear. ${FACT_LINE}`)).toBe(false)
   })
 
