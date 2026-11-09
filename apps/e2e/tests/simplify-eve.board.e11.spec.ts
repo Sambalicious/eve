@@ -62,6 +62,9 @@ test.describe("columns (AC-6.1)", () => {
     // The delete-records toolbar appears once a row is selected, as before EPIC-0011 (application-list.tsx unchanged).
     await page.getByRole("checkbox", { name: /^Select .*E11 Listed/ }).check()
     await expect(page.getByRole("toolbar", { name: "Selected Applications" }).getByRole("button", { name: /delete/i }).first()).toBeVisible()
+    // BRD:22 helper: the Stage header explains the words, including Draft.
+    await page.getByRole("button", { name: "What Stage means" }).hover()
+    await expect(page.getByRole("tooltip")).toContainText("Draft means Eve prepared your documents and you haven't applied yet.")
   })
 
   test("BRD:27 Sending and Needs you columns show only when they hold items and Advanced is on", async ({ page, context }) => {

@@ -57,6 +57,11 @@ export const boardUiCopy = {
   dragInvalid: "Can't move there. Use Move to…",
   movedAnnounce: (column: string) => `Moved to ${column}`,
   listStage: "Stage",
+  /** List view "Stage" header help (tooltip). PROPOSAL, no deck slot. */
+  listStageHelp: {
+    trigger: "What Stage means",
+    text: "Draft means Eve prepared your documents and you haven't applied yet. Move a card to Applied once you have.",
+  },
   columnAria: (column: string, n: number) => `${column}, ${n} ${n === 1 ? "application" : "applications"}`,
   documents: { heading: "Documents", resume: "Resume", coverLetter: "Cover letter" },
 } as const

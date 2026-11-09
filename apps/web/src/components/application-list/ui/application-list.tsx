@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { ChevronLeft, ChevronRight, Info } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { applicationName, BoardStageBadge, boardUiCopy, OverrideBadge, PastedApplicationBadge, type Application } from "@/entities/application"
@@ -9,6 +9,7 @@ import { formatWatDate } from "@/shared/lib/format-wat"
 import { Button } from "@/shared/ui/button"
 import { Checkbox } from "@/shared/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/shared/ui/table"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip"
 import { usePagination } from "../model/use-pagination"
 import { useSelection } from "../model/use-selection"
 
@@ -58,7 +59,25 @@ export function ApplicationList({ applications: all }: { applications: readonly 
               <TableHead className="w-8"><span className="sr-only">Select</span></TableHead>
               <TableHead>Application</TableHead>
               <TableHead>Requisition ID</TableHead>
-              <TableHead>{boardUiCopy.listStage}</TableHead>
+              <TableHead>
+                <span className="inline-flex items-center gap-1">
+                  {boardUiCopy.listStage}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        />
+                      }
+                    >
+                      <Info aria-hidden="true" className="size-3.5" />
+                      <span className="sr-only">{boardUiCopy.listStageHelp.trigger}</span>
+                    </TooltipTrigger>
+                    <TooltipContent>{boardUiCopy.listStageHelp.text}</TooltipContent>
+                  </Tooltip>
+                </span>
+              </TableHead>
               <TableHead>Created</TableHead>
               <TableHead>{retentionCopy["applications.columns.expires"]}</TableHead>
             </TableRow>
