@@ -49,6 +49,7 @@ import {
   withoutContactFacts,
 } from "./document-generation.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type ResumeContent, plainTextOf } from "./document-model.js"
+import { keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
 import { STORAGE_NAME } from "./document-storage.js"
 import { CandidateFiles } from "../files/candidate-files.js"
 import { CandidateScope } from "../db/candidate-scope.js"
@@ -308,11 +309,20 @@ export class DocumentsService implements OnApplicationBootstrap {
     const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked)
     if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
     if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
+    // EPIC-0012 rule 3: a repeated keyword, or a line packed with keywords, falls back to its plain fact
+    // wording. Stuffing never blocks; the score below is taken on the repaired text.
+    const density = keywordDensity(resumeLineRefs(tailoredResume.resume), keywords)
+    let finalResume = tailoredResume.resume
+    if (density.lineIds.length > 0) {
+      const repaired = repairDenseLines(finalResume, density.lineIds, wording)
+      finalResume = repaired.resume
+      this.logger.log(JSON.stringify({ event: "documents.keyword_density", applicationId: id, flagged: density.lineIds.length, repeated: density.repeated.length, crowded: density.crowdedLineIds.length, repaired: repaired.replaced }))
+    }
     // Scored on exactly what will be stored and printed, after every check.
-    const ats = scoreAts(keywords, plainTextOf(tailoredResume.resume, contact).join("\n"), profileText)
+    const ats = scoreAts(keywords, plainTextOf(finalResume, contact).join("\n"), profileText)
     this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", { ...tailoredResume.resume, ats }],
+      ["resume", { ...finalResume, ats }],
       ["cover_letter", tailoredLetter.letter],
     ]
     for (const [kind, content] of documents) {

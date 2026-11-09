@@ -389,6 +389,46 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     expect(JSON.stringify(stored.content)).toContain("Mentored 6 junior developers")
   })
 
+  it("repairs a keyword-stuffed line to its fact wording and never blocks (EPIC-0012 rule 3)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db
+      .updateTable("job_posting")
+      .set({
+        technologies: JSON.stringify([{ name: "React", quote: "React" }, { name: "TypeScript", quote: "TypeScript" }]),
+        ats_skills: JSON.stringify([{ name: "release cycle", quote: "release cycle" }, { name: "dashboard", quote: "dashboard" }]),
+      })
+      .where("id", "=", jobPostingId)
+      .execute()
+    const stuffed = {
+      ...GOOD,
+      resume: {
+        ...GOOD.resume,
+        skills: [],
+        experience: [
+          {
+            ...GOOD.resume.experience[0]!,
+            bullets: [
+              ...GOOD.resume.experience[0]!.bullets,
+              {
+                text: "Built a React and TypeScript merchant dashboard from scratch to production, mentored 6 junior developers and cut the release cycle from 2 weeks to 3 days.",
+                factIds: ["F1", "F3", "F4"],
+              },
+            ],
+          },
+        ],
+      },
+    }
+    anthropic.replyWithObject(stuffed)
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_ready", blockedDocument: null })
+    const stored = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()
+    // The four-keyword line fell back to F1's plain wording instead of blocking.
+    expect(JSON.stringify(stored.content)).not.toContain("mentored 6 junior developers and cut")
+    expect(JSON.stringify(stored.content)).toContain("Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd")
+  })
+
   it.each([
     [true, "Mentored 6 junior developers through weekly pairing."],
     [false, "Mentored 6 junior developers"],

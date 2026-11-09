@@ -53,6 +53,14 @@ describe("generation prompt (ADR 0006: data in delimited blocks, no contact deta
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/factIds/)
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/never include .*name.*contact/i)
   })
+
+  it("caps keyword use (EPIC-0012 rule 3): once each where it fits, at most twice in the resume, never a bare list, at most 3 in the letter", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/use each posting keyword once where it fits naturally/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/at most twice in the resume/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/never write a bare list of keywords/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/in the cover letter, use at most 3 keyword mentions in total/i)
+    expect(GENERATION_SYSTEM_PROMPT).not.toMatch(/use every one at least once/i)
+  })
 })
 
 describe("emphasis themes (AC 5.4) only where facts support them", () => {
