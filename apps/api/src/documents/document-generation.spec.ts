@@ -91,6 +91,54 @@ describe("company direction (EPIC-0012 rule 4, design 2b)", () => {
   })
 })
 
+// EPIC-0012 T6: the prompt text for rules 1, 2 and 4, in plain words with no em dash or banned filler.
+// The unslop line names its own forbidden words, so the sweep leaves that line out.
+describe("prompt text for rules 1, 2 and 4 (EPIC-0012 T6)", () => {
+  const BANNED = [
+    "leverage", "utilize", "facilitate", "numerous", "in order to", "additionally", "crucial", "delve", "enhance",
+    "foster", "garner", "intricate", "landscape", "pivotal", "showcase", "seamless", "robust", "spearhead",
+    "synergy", "testament", "underscore", "vibrant",
+  ]
+  const promptLines = GENERATION_SYSTEM_PROMPT.split("\n").filter((text) => !text.includes("the unslop rules"))
+
+  it("rule 1: the model writes no title line, the backend prints the headline", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Never write a title line or headline for the resume: the backend prints the headline/)
+  })
+
+  it("rule 2: posting field words are lower case, at most two per line, and only in prose lines", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/name the field, sector or purpose of that work in the posting's own words/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Use lower case, at most two such words in a line/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/only in summary lines, experience bullets and cover-letter paragraphs/)
+  })
+
+  it("rule 2: the verb, title, tool, number and scope stay with the fact", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/The verb, title, tool, number and scope always come from the fact/)
+  })
+
+  it("rule 4: one quoted direction sentence, cover letter only, about the employer, no first person", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/one sentence that quotes them/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/copy three or more words exactly from one quote/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/keep them inside quotation marks/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/address the employer with you or your/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/use no first-person word/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Write at most one such sentence/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/never quote a direction in the resume/)
+  })
+
+  it("keeps Truth comes first and the rule 3 keyword caps intact", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toContain("Truth comes first.")
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/use each posting keyword once where it fits naturally/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/at most twice in the resume/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/in the cover letter, use at most 3 keyword mentions in total/i)
+    expect(GENERATION_SYSTEM_PROMPT).not.toMatch(/use every one at least once/i)
+  })
+
+  it.each(promptLines.map((text) => [text.slice(0, 60), text] as const))("plain words: %s", (_label, text) => {
+    expect(text).not.toMatch(/\u2014/)
+    for (const word of BANNED) expect(text.toLowerCase()).not.toContain(word)
+  })
+})
+
 describe("emphasis themes (AC 5.4) only where facts support them", () => {
   it("all three themes with supporting facts", () => {
     expect(emphasisThemes(SECTIONS)).toEqual([
