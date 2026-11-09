@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { MEANING_CHECK_SYSTEM_PROMPT, buildMeaningCheckPrompt, supportedTexts } from "./meaning-check.js"
+import { meaningKey } from "./line-text.js"
 
 /** EPIC-0012 design 1e: the posting-term sentence, word for word. */
 const POSTING_TERMS_SENTENCE =
@@ -45,7 +46,7 @@ describe("EPIC-0012 rule 2: the posting terms the meaning check sees", () => {
 
   it("accepts only an explicit supported: true for a known id", () => {
     const items = [ITEM]
-    expect(supportedTexts(items, { results: [{ id: 0, supported: true }] })).toEqual(new Set([ITEM.line.text]))
+    expect(supportedTexts(items, { results: [{ id: 0, supported: true }] })).toEqual(new Set([meaningKey(ITEM.line.text, ITEM.line.factIds)]))
     expect(supportedTexts(items, { results: [{ id: 0, supported: false }] })).toEqual(new Set())
     expect(supportedTexts(items, { results: [{ id: 7, supported: true }] })).toEqual(new Set())
   })

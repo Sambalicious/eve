@@ -14,7 +14,7 @@
  */
 import { type AtsKeyword, containsKeyword, normaliseForAts } from "../ats/ats-score.js"
 import type { DocumentLine, ResumeContent } from "./document-model.js"
-import { sameLine } from "./line-text.js"
+import { dedupeLines } from "./line-text.js"
 
 /** More than this many resume lines holding one keyword: the later lines are repaired. */
 export const KEYWORD_LINE_LIMIT = 2
@@ -61,9 +61,9 @@ export function keywordDensity(lines: readonly ResumeLineRef[], keywords: readon
 /**
  * Replaces each flagged line with the plain wording of the first fact it cites, the same fallback the claim
  * repair uses. A line with no fact, or a fact with no wording, is left as written so the document still
- * never blocks over density. A repaired line that would repeat (Revision 1, R6, `sameLine`) a line already
- * kept in its list is dropped: one entry never prints the same bullet twice. The list is never left empty,
- * and the dropped repair still counts as a repair.
+ * never blocks over density. After repair, each list is de-duplicated with `sameLine`, keeping the first
+ * copy (Revision 2, R13): one entry never prints the same bullet twice, whatever the order. The list is
+ * never left empty, and the dropped repair still counts as a repair.
  */
 export function repairDenseLines(
   resume: ResumeContent,
@@ -86,11 +86,9 @@ export function repairDenseLines(
         return
       }
       replaced += 1
-      const repaired: DocumentLine = { text: plain, factIds: [first] }
-      if (kept.some((already) => sameLine(already.text, repaired.text))) return
-      kept.push(repaired)
+      kept.push({ text: plain, factIds: [first] })
     })
-    return kept
+    return dedupeLines(kept)
   }
   return {
     resume: {

@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import type { DocumentLine } from "./document-model.js"
+import { meaningKey } from "./line-text.js"
 
 /**
  * The meaning check (owner decision 2026-11-01): a tailored line that fails the word check only on
@@ -47,12 +48,12 @@ export function buildMeaningCheckPrompt(items: readonly MeaningCheckItem[]): str
     .join("\n")
 }
 
-/** The texts of the lines the model explicitly marked supported. */
+/** The memo keys of the lines the model explicitly marked supported (text plus sorted fact ids, R15). */
 export function supportedTexts(items: readonly MeaningCheckItem[], output: z.output<typeof meaningCheckSchema>): Set<string> {
   const supported = new Set<string>()
   for (const result of output.results) {
     const item = items[result.id]
-    if (item && result.supported === true) supported.add(item.line.text)
+    if (item && result.supported === true) supported.add(meaningKey(item.line.text, item.line.factIds))
   }
   return supported
 }
