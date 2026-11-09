@@ -329,17 +329,17 @@ describe("3. R22 end to end, both flags off", () => {
     expect(paragraphs(out.letter).join(" ")).not.toContain("revenue within the decade")
     expect(paragraphs(out.letter).join(" ")).toContain("I built wind farm financial models")
   })
-  it.fails("BLOCKER QA5-B1: a doubled quotation ““…”” is not stored", async () => {
+  it("BLOCKER QA5-B1: a doubled quotation ““…”” is not stored", async () => {
     const out = await run({ reply: replyWith("Your plan to ““double revenue within the decade”” is clear."), judge: "all", flags: NO_FLAGS })
     expect(out.detail.state).toBe("documents_ready")
     expect(paragraphs(out.letter).join(" ")).not.toContain("revenue within the decade")
   })
-  it.fails("BLOCKER QA5-B2: a quotation glued to the words on both sides (plan'…'is) is not stored", async () => {
+  it("BLOCKER QA5-B2: a quotation glued to the words on both sides (plan'…'is) is not stored", async () => {
     const out = await run({ reply: replyWith("Your plan'double revenue within the decade'is clear."), judge: "all", flags: NO_FLAGS })
     expect(out.detail.state).toBe("documents_ready")
     expect(paragraphs(out.letter).join(" ")).not.toContain("revenue within the decade")
   })
-  it.fails("BLOCKER QA5-B3: a quotation in halfwidth corner brackets ｢…｣ is not stored", async () => {
+  it("BLOCKER QA5-B3: a quotation in halfwidth corner brackets ｢…｣ is not stored", async () => {
     const out = await run({ reply: replyWith("Your plan to ｢double revenue within the decade｣ is clear."), judge: "all", flags: NO_FLAGS })
     expect(out.detail.state).toBe("documents_ready")
     expect(paragraphs(out.letter).join(" ")).not.toContain("revenue within the decade")

@@ -186,159 +186,209 @@ export function isQuoteLike(char: string): boolean {
 }
 
 /**
- * EPIC-0012 Revision 4, R22: the first quoted span in `text` that no source backs, or null. A quotation in
- * a document line may only repeat words the document can point at: a verified direction quote of the
- * posting, or the validation text of a fact the line cites. A span is backed when its tokens are a
- * contiguous run of one source's tokens, at any length. An unbalanced mark fails closed: the sentence is
- * returned as the unsourced span. Provenance is a string question, so code answers it here and the judge's
- * prompt never changes.
+ * EPIC-0012 Revision 5, R23: the first part of `text` that reads as a quotation and no source backs, or
+ * null. A quotation in a document line may only repeat words the document can point at: a verified
+ * direction quote of the posting, or the validation text of a fact the line cites. R23 does not pair marks.
+ * It asks one question per sentence: could any of this be read as quoted, and if so, is all the text between
+ * the first and last mark that could bound a quotation one contiguous run of one source's tokens? A lone
+ * mark and a mark glued to a word outside the region fail closed. Provenance is a string question, so code
+ * answers it here and the judge's prompt never changes.
  */
 export function unsourcedQuotationIn(text: string, sources: readonly string[]): string | null {
   const sourceTokens = sources.map(quotationTokens)
   for (const sentence of sentencesOf(text)) {
-    if (doubleMarkCount(sentence) % 2 === 1) return sentence
-    const marks = quotedSpans(sentence)
-    if (marks.unbalanced) return sentence
-    for (const span of marks.spans) {
-      const tokens = quotationTokens(span)
-      // An empty span ("“”") says nothing, so there is nothing to source.
-      if (tokens.length === 0) continue
-      if (!sourceTokens.some((source) => containsTokenRun(source, tokens))) return span
+    const chars = [...sentence]
+    // S0: the sentence is a source's own words. Every quotable part of it is then a sub-run of a source, so a
+    // cited fact's wording passes whatever marks it holds.
+    const sentenceTokens = quotationTokens(sentence)
+    if (sentenceTokens.length > 0 && sourceTokens.some((source) => containsTokenRun(source, sentenceTokens))) continue
+    const marks = quoteMarksOf(chars)
+    const positions = activePositions(marks)
+    // S1: no active mark, so nothing can be read as quoted. S2: a lone mark fails closed.
+    if (positions.length === 0) continue
+    if (positions.length === 1) return sentence
+    const first = positions[0] ?? 0
+    const last = positions[positions.length - 1] ?? 0
+    // S3: everything between the outermost marks that could be quoted is one run of one source, marks removed.
+    const envelope = chars.slice(first + 1, last).join("")
+    const envelopeTokens = quotationTokens(envelope)
+    if (envelopeTokens.length > 0 && !sourceTokens.some((source) => containsTokenRun(source, envelopeTokens))) return envelope
+    // S4: nothing outside the region may be presented as quoted. A name mark glued to its owner is the one
+    // allowed exception; only spacing is read, never glyph orientation.
+    const nameMark = marks.find((mark) => mark.at === first)?.name === true
+    if (
+      (!nameMark && isWordChar(chars[first - 1])) ||
+      isWhitespace(chars[first + 1]) ||
+      isWordChar(chars[last + 1]) ||
+      isWhitespace(chars[last - 1])
+    ) {
+      return sentence
     }
   }
   return null
 }
 
-/**
- * The paired quotation marks (R22). None of these is ever an apostrophe, so they pair in order whatever their
- * family or orientation: "…", „…”, ”…”, “…“, »…«, ‹…›, 「…」, 『…』, ﹁…﹂, 〝…〞, and so on.
- */
-const PAIRED_MARKS = `"“”„‟«»‹›「」『』﹁﹂﹃﹄〝〞〟＂″`
-
-/** The single quotation marks (R22). Any of these may be an apostrophe instead of a quote. */
-const SINGLE_MARKS = `'‘’‚‛´′＇ʼʻ\``
-
-/** A left mark is never a correct apostrophe, so it opens even between two letters (R22, step 2). */
-const LEFT_SINGLE_MARKS = "‘‚‛"
-
-const PAIRED_MARK = new RegExp(`[${PAIRED_MARKS}]`, "gu")
-const SINGLE_MARK = new RegExp(`[${SINGLE_MARKS}]`, "gu")
-const WORD_CHARACTER = /[\p{L}\p{N}]/u
+/** Apostrophe marks (R23 step 2): one of these may be a correct apostrophe instead of a quotation mark. */
+const APOSTROPHE_MARKS: ReadonlySet<string> = new Set(["'", "’", "ʼ", "ʻ"])
 
 /** The letters after an in-word mark that make it an apostrophe ("team's", "don't", "they're", "we'll"). */
 const APOSTROPHE_TAILS: ReadonlySet<string> = new Set(["s", "m", "t", "d", "re", "ve", "ll"])
 
-/** Words after an unpaired opener that make it an elision rather than a quotation ("'Twas", "'til"). */
+/** Words after an unpaired leading mark that make it an elision rather than a quotation ("'Twas", "'til"). */
 const ELISIONS: ReadonlySet<string> = new Set(["tis", "twas", "twere", "twill", "em", "n", "cause", "til", "bout"])
 
-/** An odd count of paired marks in a sentence is an unbalanced quote (R22, step 1). */
-function doubleMarkCount(text: string): number {
-  return text.match(PAIRED_MARK)?.length ?? 0
+/** One quote-like code point and what it can do in its sentence (R23 steps 2 and 3). */
+type QuoteMark = Readonly<{
+  at: number
+  second: number | null
+  opens: boolean
+  closes: boolean
+  name: boolean
+  plain: boolean
+}>
+
+const WORD_CHARACTER = /^[\p{L}\p{N}]$/u
+const LETTER_CHARACTER = /^\p{L}$/u
+const UPPER_CHARACTER = /^\p{Lu}$/u
+const WHITESPACE = /^\s$/u
+
+/** A word character (R23 step 1): a letter or digit that is not quote-like itself. */
+function isWordChar(char: string | undefined): boolean {
+  return char !== undefined && WORD_CHARACTER.test(char) && !isQuoteLike(char)
 }
 
-/** How a single mark reads in its sentence: a quote opener, a quote closer, an apostrophe, or either (R22). */
-type MarkKind = "opener" | "soft-opener" | "apostrophe" | "closer" | "both"
+/** True for a whitespace code point (R23 step 4, the layout test). */
+function isWhitespace(char: string | undefined): boolean {
+  return char !== undefined && WHITESPACE.test(char)
+}
 
-/** One quoted span: where it starts, and the text between its marks. */
-type FoundSpan = Readonly<{ at: number; text: string }>
-
-/**
- * The quoted spans of one sentence, in the order they appear, or `unbalanced` when a single mark opens and
- * nothing closes it (R22). Paired marks pair in order with the orientation ignored; single marks are read by
- * context, and a span runs to the last closer before the next opener, so an inner apostrophe or possessive
- * never ends it early.
- */
-function quotedSpans(sentence: string): { spans: string[]; unbalanced: boolean } {
-  const found: FoundSpan[] = []
-  const paired = [...sentence.matchAll(PAIRED_MARK)]
-  for (let index = 0; index + 1 < paired.length; index += 2) {
-    const open = paired[index]
-    const close = paired[index + 1]
-    if (open === undefined || close === undefined) break
-    const at = open.index ?? 0
-    found.push({ at, text: sentence.slice(at + 1, close.index ?? 0) })
+/** The lower-cased letters immediately after `at`, up to the next non-letter (R23 step 2b). */
+function lettersAfter(chars: readonly string[], at: number): string {
+  let tail = ""
+  for (let index = at; index < chars.length; index += 1) {
+    const char = chars[index]
+    if (char === undefined || !LETTER_CHARACTER.test(char) || isQuoteLike(char)) break
+    tail += char
   }
-  const single = singleSpans(sentence)
-  if (single.unbalanced) return { spans: [], unbalanced: true }
-  found.push(...single.spans)
-  return { spans: found.sort((left, right) => left.at - right.at).map((span) => span.text), unbalanced: false }
+  return tail.toLowerCase()
 }
 
-/** The single-mark spans of one sentence (R22, steps 2 and 3). */
-function singleSpans(sentence: string): { spans: FoundSpan[]; unbalanced: boolean } {
-  const marks = [...sentence.matchAll(SINGLE_MARK)].map((match) => ({
-    at: match.index ?? 0,
-    kind: classifyMark(sentence, match.index ?? 0),
-  }))
-  const spans: FoundSpan[] = []
-  let index = 0
-  while (index < marks.length) {
-    const mark = marks[index]
-    if (mark === undefined) break
-    if (mark.kind === "apostrophe" || mark.kind === "closer") {
-      index += 1
-      continue
-    }
-    let close = -1
-    for (let later = index + 1; later < marks.length; later += 1) {
-      const next = marks[later]
-      if (next === undefined) break
-      if (next.kind === "opener" || next.kind === "soft-opener") break
-      if (next.kind === "closer" || next.kind === "both") close = later
-    }
-    if (close === -1) {
-      // A soft opener with nothing to close it is a mark inside a word, not a quotation. An opener or a both
-      // fails closed unless it is an elision, so a stray mark is never read as a quote.
-      if (mark.kind !== "soft-opener" && !isElision(sentence, mark.at)) return { spans: [], unbalanced: true }
-      index += 1
-      continue
-    }
-    const closer = marks[close]
-    if (closer === undefined) break
-    spans.push({ at: mark.at, text: sentence.slice(mark.at + 1, closer.at) })
-    index = close + 1
+/** The word ending just before `at`, case kept (R23 step 2c: one letter before a mark means a name). */
+function wordBefore(chars: readonly string[], at: number): string {
+  let word = ""
+  for (let index = at - 1; index >= 0; index -= 1) {
+    const char = chars[index]
+    if (!isWordChar(char)) break
+    word = char + word
   }
-  return { spans, unbalanced: false }
+  return word
 }
 
-/** A single mark's context: a letter or digit on each side, on one side, or neither (R22, step 2). */
-function classifyMark(sentence: string, at: number): MarkKind {
-  const before = sentence[at - 1]
-  const after = sentence[at + 1]
-  const left = before !== undefined && WORD_CHARACTER.test(before)
-  const right = after !== undefined && WORD_CHARACTER.test(after)
-  if (left && right) {
-    if (LEFT_SINGLE_MARKS.includes(sentence[at] ?? "")) return "opener"
-    if (isApostrophe(sentence, at)) return "apostrophe"
-    return "soft-opener"
+/** The lower-cased word starting at `at` (R23 step 2f: an elision or a two-digit decade). */
+function wordAfter(chars: readonly string[], at: number): string {
+  let word = ""
+  for (let index = at; index < chars.length; index += 1) {
+    const char = chars[index]
+    if (!isWordChar(char)) break
+    word += char
   }
-  if (right) return "opener"
-  if (left) return "closer"
-  return "both"
+  return word.toLowerCase()
 }
 
-/** True when an in-word mark is a correct apostrophe: a contraction tail, or a one-letter word before it. */
-function isApostrophe(sentence: string, at: number): boolean {
-  const tail = (sentence.slice(at + 1).match(/^[\p{L}]+/u)?.[0] ?? "").toLowerCase()
-  if (APOSTROPHE_TAILS.has(tail)) return true
-  const word = sentence.slice(0, at).match(/[\p{L}]+$/u)?.[0] ?? ""
-  return word.length === 1
-}
-
-/** True when an unpaired opener starts an elision ("'Twas", "'til", "'90s") rather than a quotation (R22). */
-function isElision(sentence: string, at: number): boolean {
-  const word = (sentence.slice(at + 1).match(/^[\p{L}\p{N}]+/u)?.[0] ?? "").toLowerCase()
+/** True when the mark at `at` starts an elision ("'Twas", "'til", "'90s") rather than a quotation (R23 step 2f). */
+function isElision(chars: readonly string[], at: number): boolean {
+  const word = wordAfter(chars, at + 1)
   if (word === "") return false
   return ELISIONS.has(word) || /^\d{2}s?$/.test(word)
 }
 
-/** Punctuation, symbols and the letter-like apostrophes stripped from a token's edges (R22, step 5). */
-const QUOTATION_TOKEN_EDGE = /^[\p{P}\p{S}ʼʻ]+|[\p{P}\p{S}ʼʻ]+$/gu
+/**
+ * What each quote-like code point can do (R23 step 2), taking the first rule that applies: an n-unit, a
+ * standard contraction tail, a name mark, an in-word mark, a trailing mark, a leading mark, and finally a
+ * plain mark. A plain mark is the only role always trusted to bound a quotation.
+ */
+function quoteMarksOf(chars: readonly string[]): QuoteMark[] {
+  const marks: QuoteMark[] = []
+  for (let index = 0; index < chars.length; index += 1) {
+    const char = chars[index]
+    if (char === undefined || !isQuoteLike(char)) continue
+    if (APOSTROPHE_MARKS.has(char)) {
+      const next = chars[index + 1]
+      const third = chars[index + 2]
+      // Rule a: an apostrophe mark, n or N, and another apostrophe mark is one n-unit ("rock'n'roll").
+      if ((next === "n" || next === "N") && third !== undefined && APOSTROPHE_MARKS.has(third)) {
+        marks.push({ at: index, second: index + 2, opens: true, closes: true, name: false, plain: false })
+        index += 2
+        continue
+      }
+      const left = isWordChar(chars[index - 1])
+      const right = isWordChar(next)
+      if (left && right) {
+        // Rule b: a standard contraction tail is not a mark at all ("I'm", "team's", "couldn't've").
+        if (APOSTROPHE_TAILS.has(lettersAfter(chars, index + 1))) continue
+        const word = wordBefore(chars, index)
+        // Rule c: a one-letter word (o, d or l) before an upper-case letter names a person ("O'Brien").
+        if (word.length === 1 && "odl".includes(word.toLowerCase()) && UPPER_CHARACTER.test(next ?? "")) {
+          marks.push({ at: index, second: null, opens: true, closes: false, name: true, plain: false })
+          continue
+        }
+        // Rule d: an in-word mark ("Hawai'i", "ma'am", "plan'double").
+        marks.push({ at: index, second: null, opens: true, closes: true, name: false, plain: false })
+        continue
+      }
+      // Rule e: a trailing mark ("teams'", "Dunkin'", "5'").
+      if (left) {
+        marks.push({ at: index, second: null, opens: false, closes: true, name: false, plain: false })
+        continue
+      }
+      // Rule f: a leading mark before an elision or a two-digit decade ("'90s", "'Twas", "'til").
+      if (right && isElision(chars, index)) {
+        marks.push({ at: index, second: null, opens: true, closes: false, name: false, plain: false })
+        continue
+      }
+      // Rule g: plain.
+      marks.push({ at: index, second: null, opens: true, closes: true, name: false, plain: true })
+      continue
+    }
+    // Rule f also covers a left single mark before an elision; otherwise every other quote-like mark is plain.
+    if (char === "‘" && !isWordChar(chars[index - 1]) && isWordChar(chars[index + 1]) && isElision(chars, index)) {
+      marks.push({ at: index, second: null, opens: true, closes: false, name: false, plain: false })
+      continue
+    }
+    marks.push({ at: index, second: null, opens: true, closes: true, name: false, plain: true })
+  }
+  return marks
+}
 
-/** A span's or source's comparable tokens: whitespace split, edge punctuation removed, case folded (R19). */
+/**
+ * The code-point positions that could bound a quotation in some reading (R23 step 3). A plain mark is
+ * always active. Any other mark is active when an opener comes before it (it can close) or a closer comes
+ * after it (it can open), whether or not those marks are themselves active. An n-unit counts as two.
+ */
+function activePositions(marks: readonly QuoteMark[]): number[] {
+  const positions: number[] = []
+  marks.forEach((mark, index) => {
+    const opensBefore = marks.slice(0, index).some((other) => other.opens)
+    const closesAfter = marks.slice(index + 1).some((other) => other.closes)
+    const active = mark.plain || (mark.closes && opensBefore) || (mark.opens && closesAfter)
+    if (!active) return
+    positions.push(mark.at)
+    if (mark.second !== null) positions.push(mark.second)
+  })
+  return positions
+}
+
+/** Punctuation and symbols stripped from a token's edges (R23 step 1 of `quotationTokens`). */
+const QUOTATION_TOKEN_EDGE = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu
+
+/**
+ * A span's or source's comparable tokens (R23): every quote-like code point becomes a space, then the text
+ * splits on whitespace, each token loses its edge punctuation and symbols, and case folds.
+ */
 function quotationTokens(text: string): string[] {
-  return text
-    .trim()
+  return [...text]
+    .map((char) => (isQuoteLike(char) ? " " : char))
+    .join("")
     .split(/\s+/)
     .map((token) => token.replace(QUOTATION_TOKEN_EDGE, "").toLowerCase())
     .filter((token) => token !== "")

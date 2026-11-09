@@ -345,7 +345,7 @@ describe("2. R22 quotation marks", () => {
   // stated cost ("a nested quotation … is read as the outer text, which is then usually unsourced") does not hold.
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["““…”” (doubled curly)", `Your plan to ““${FAB}”” is clear.`],
       ["«“…”» (nested, two families)", `Your plan to «“${FAB}”» is clear.`],
       ["\"“…”\" (straight around curly)", `Your plan to "“${FAB}”" is clear.`],
@@ -355,7 +355,7 @@ describe("2. R22 quotation marks", () => {
       expect(quotedStored(frame, posting)).toBe(false)
     })
   })
-  it.fails("BLOCKER QA5-B1: a fabricated quotation nested inside a sourced one is never stored (both flags off)", () => {
+  it("BLOCKER QA5-B1: a fabricated quotation nested inside a sourced one is never stored (both flags off)", () => {
     // marks 1-2 hold "analyst of the year " and 3-4 hold " award": both are runs of the cited AWARD fact
     const frame = `I won the “analyst of the year “${FAB}” award” too.`
     expect(unsourcedQuotationIn(frame, [FACTS.get("AWARD")!])).not.toBeNull()
@@ -368,7 +368,7 @@ describe("2. R22 quotation marks", () => {
   // "d" or "l" is skipped too, and its closer has no opener.
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["straight marks glued on both sides", `Your plan'${FAB}'is clear.`],
       ["right single marks glued on both sides", `Your plan’${FAB}’is clear.`],
       ["opened after the one-letter word 'a'", `Your plan is a'${FAB}' goal.`],
@@ -384,7 +384,7 @@ describe("2. R22 quotation marks", () => {
   // ˮ, the ditto mark 〃 and the double low-reversed-9 ⹂.
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["｢…｣ (halfwidth corner brackets)", `Your plan to ｢${FAB}｣ is clear.`],
       ["❝…❞ (dingbat double)", `Your plan to ❝${FAB}❞ is clear.`],
       ["❛…❜ (dingbat single)", `Your plan to ❛${FAB}❜ is clear.`],
@@ -454,11 +454,13 @@ describe("2. R22 quotation marks", () => {
     const outcome = letterWith("Your plan to »cut water use by 40% across the group« is clear.", guard())
     expect(letterTexts(outcome).join(" ")).not.toContain("40%")
   })
+  it("OBSERVATION (R23 loosens R22): rock 'n' roll is not a quotation", () => {
+    expect(unsourcedQuotationIn("I like rock 'n' roll.", [FACTS.get("AWARD")!])).toBeNull()
+  })
   it.each([
-    ["rock 'n' roll", "I like rock 'n' roll."],
     ["a quote and a later plural possessive", "I won the 'Analyst of the Year' and the teams' award."],
     ["a contraction with a left mark", "I‘m proud of the models."],
-  ])("OBSERVATION (R22 accepted cost, fail closed): %s is read as unbalanced", (_name, text) => {
+  ])("OBSERVATION (R23 accepted cost, fail closed): %s is read as unbalanced", (_name, text) => {
     expect(unsourcedQuotationIn(text, [FACTS.get("AWARD")!])).not.toBeNull()
   })
   it.each([

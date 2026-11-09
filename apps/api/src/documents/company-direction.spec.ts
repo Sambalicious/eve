@@ -116,9 +116,11 @@ describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () =
     expect(unsourcedQuotationIn(text, SOURCES)).toBe(span)
   })
 
-  it("returns only the first unsourced span, and reads the sources' case and edge punctuation loosely", () => {
-    expect(unsourcedQuotationIn("Your aim to “BY 2030” and “not a quote” are clear.", SOURCES)).toBe("not a quote")
-    expect(unsourcedQuotationIn("You wrote «halve operational emissions by 2030» and „water use by 40%“ there.", SOURCES)).toBeNull()
+  it("two quotations in one sentence are checked as one stretch", () => {
+    // Revision 5, R23 (C1): the whole stretch from the first mark to the last is one envelope, so two separate
+    // quotations fail unless that stretch itself is one run of one source.
+    expect(unsourcedQuotationIn("Your aim to “BY 2030” and “not a quote” are clear.", SOURCES)).toBe("BY 2030” and “not a quote")
+    expect(unsourcedQuotationIn("You wrote «halve operational emissions by 2030» and „water use by 40%“ there.", SOURCES)).not.toBeNull()
   })
 
   it.each([
@@ -142,10 +144,11 @@ describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () =
 })
 
 /**
- * Revision 4, R22: paired marks pair in order whatever their family or orientation; single marks are read by
- * context (a correct apostrophe, an opener, a closer), and anything unpaired fails closed.
+ * Revision 5, R23: a quotation is found by content, not by pairing marks. Every quote-like mark that could
+ * bound a quotation is active; the text between the first and the last is checked as one run of one source,
+ * and two layout tests keep anything outside that region from reading as quoted.
  */
-describe("EPIC-0012 Revision 4, R22: every mark family, either orientation", () => {
+describe("EPIC-0012 Revision 5, R23: quotation provenance by content", () => {
   const FAB = "double revenue within the decade"
   const STORED = "halve operational emissions by 2030"
 
@@ -214,8 +217,10 @@ describe("EPIC-0012 Revision 4, R22: every mark family, either orientation", () 
     expect(unsourcedQuotationIn(text, SOURCES)).toBeNull()
   })
 
-  it("two single-quoted words, each sourced, pass", () => {
-    expect(unsourcedQuotationIn("the 'A' and 'B' awards", ["the A award", "the B award"])).toBeNull()
+  it("two quotations in one sentence are one envelope, so two separate sources fail closed (C1)", () => {
+    expect(unsourcedQuotationIn("the 'A' and 'B' awards", ["the A award", "the B award"])).not.toBeNull()
+    // The companion: one source holding the whole stretch from the first mark to the last is still one run.
+    expect(unsourcedQuotationIn("the 'A award' and more", ["the A award and more"])).toBeNull()
   })
 })
 
