@@ -92,7 +92,8 @@ export const hiringCopy = {
   // Check this job
   /** C-HP-CHECK-TITLE. */
   checkTitle: "Check this job",
-  /** C-HP-CHECK-HELP: only while C-HP-HINT is on screen (Phase 1). */
+  /** EPIC-0011: the button in the section that opens the check form in a dialog. */
+  checkOpen: "Check this job",  /** C-HP-CHECK-HELP: only while C-HP-HINT is on screen (Phase 1). */
   checkHelp:
     "Paste the employer's application link from the post, not the LinkedIn post link. No link? Add the job description. Eve checks that job with your usual rules.",
   /** C-HP-CHECK-HELP-SOLO: whenever C-HP-HINT is not on screen. */

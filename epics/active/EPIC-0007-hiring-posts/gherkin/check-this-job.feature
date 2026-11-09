@@ -10,6 +10,9 @@
 #   pasteJobLinkRequestSchema max(2048) gives a plain 400 bad_request; usePasteJobLink shows the
 #   C-ERR-2 toast via toastActionFailed("check the link"), no field error, input kept. No API change
 #   (D3, prd.r1.md) and no browser-side length check. Scenarios changed in r2 carry @r2.
+# r4 (EPIC-0011, owner decision 2026-11-09): the section keeps its heading, one help line and one
+#   "Check this job" button; the form (URL field, submit, description panel) now opens in a dialog.
+#   Result lines render inside that dialog. Scenarios changed in r4 carry @r4.
 # r3 (owner decisions D10, D11; QA gate QA-P1-R-01 to R-03). Scenarios changed or added in r3 carry @r3.
 #   - Build: Phases 2 and 1 have shipped (the current build). Phase 2 alone is unreachable and no longer
 #     specified (R-03). Help text: C-HP-CHECK-HELP while the C-HP-HINT note is rendered, C-HP-CHECK-HELP-SOLO
@@ -46,11 +49,13 @@ Feature: Check this job from the Hiring view
 
   # ── Happy path (AC 5.1, 5.2, 5.3) ───────────────────────────
 
-  @happy @phase1 @phase2 @ac-5.1 @ac-1.4 @r1 @r3
-  Scenario Outline: The "Check this job" section has one URL field, one submit button and the help text the hint rule picks
+  @happy @phase1 @phase2 @ac-5.1 @ac-1.4 @r1 @r3 @r4
+  Scenario Outline: The "Check this job" section has one button that opens the form, and the help text the hint rule picks
     Given her target Role families are <families>
     When she opens the Hiring view
-    Then the "Check this job" section shows exactly one URL field named "Application link" and one submit button "Check link"
+    Then the "Check this job" section shows one button "Check this job" and no URL field
+    And choosing that button opens a dialog titled "Check this job"
+    And the dialog shows exactly one URL field named "Application link" and one submit button "Check link"
     And the C-HP-HINT note is <hint>
     And the "Check this job" section shows the help text <help text> (<help key>)
     And the text of <other key> is not shown

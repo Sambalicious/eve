@@ -146,14 +146,14 @@ describe("with her own record (DSS:25, :34, :41)", () => {
     for (const n of [1, 2, 3]) expect(text).toContain(`Post ${n}`)
     expect(text).toContain("Failing Alert feeds")
     expect(text).toContain("React posts (…654321): Timed out")
-    expect(summaryLine(text)).toBe("0 not a match, 0 failed, 0 uncertain, 3 new Stack posts.")
+    expect(summaryLine(text)).toBe("0 not a match, 0 failed, 0 unsure, 3 new Stack posts.")
   })
 
   it("DSS:34 with no new posts the part says 'No new Stack posts.' and the line shows 0", async () => {
     await recordStack(database.db, ADA())
     const { text } = await send(ADA())
     expect(text).toContain("No new Stack posts.")
-    expect(summaryLine(text)).toBe("0 not a match, 0 failed, 0 uncertain, 0 new Stack posts.")
+    expect(summaryLine(text)).toBe("0 not a match, 0 failed, 0 unsure, 0 new Stack posts.")
   })
 
   it("DSS:41 an invited Candidate's summary shows her 2 posts on her own record, with no legacy record", async () => {
@@ -258,10 +258,10 @@ describe("search links and two records (DSS:86, :102)", () => {
   })
 
   it.each([
-    [true, true, "0 not a match, 0 failed, 0 uncertain, 2 new Stack posts, 3 new Hiring posts."],
-    [true, false, "0 not a match, 0 failed, 0 uncertain, 2 new Stack posts."],
-    [false, true, "0 not a match, 0 failed, 0 uncertain, 3 new Hiring posts."],
-    [false, false, "0 not a match, 0 failed, 0 uncertain."],
+    [true, true, "0 not a match, 0 failed, 0 unsure, 2 new Stack posts, 3 new Hiring posts."],
+    [true, false, "0 not a match, 0 failed, 0 unsure, 2 new Stack posts."],
+    [false, true, "0 not a match, 0 failed, 0 unsure, 3 new Hiring posts."],
+    [false, false, "0 not a match, 0 failed, 0 unsure."],
   ])("DSS:102 Stack posts record %s, Hiring record %s: summary line %s", async (stack, hiring, line) => {
     if (stack) await recordStack(database.db, ADA())
     if (hiring) await recordHiring(database.db, ADA())

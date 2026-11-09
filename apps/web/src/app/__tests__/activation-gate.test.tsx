@@ -143,20 +143,29 @@ describe("Activation Gate: sample lists from the v1.7.0 endpoints", () => {
 
   it("C-GATE-6: while incomplete, the row label is the link to /existing-applications, with no C-GATE-7 line", async () => {
     const { user, currentPath } = openSubmission("/activation", [], { status: submissionStatus({ existingApplicationsCompletedAt: null }) })
-    const link = await screen.findByRole("link", { name: "List jobs you've already applied to" })
+    const link = await screen.findByRole("link", { name: "Jobs you've already applied to" })
     expect(link).toHaveAttribute("href", "/existing-applications")
+    expect(screen.getByText("Mark this either way. If you haven't applied anywhere yet, mark it complete.")).toBeVisible()
     expect(screen.queryByText(/coming in a later update/)).not.toBeInTheDocument()
     await user.click(link)
     expect(await screen.findByRole("heading", { level: 1, name: "Existing applications" })).toBeVisible()
     expect(currentPath()).toBe("/existing-applications")
   })
 
-  it("C-GATE-6: once complete, the row label is plain text with its check, no link", async () => {
+  it("C-GATE-6: once complete, the row label is plain text with its check, no link and no hint", async () => {
     openSubmission("/activation", [], { status: submissionStatus() })
-    const label = await screen.findByText("List jobs you've already applied to")
+    const label = await screen.findByText("Jobs you've already applied to")
     expect(label.closest("a")).toBeNull()
     expect(label.closest("li")?.querySelector('[aria-label="Done"]')).not.toBeNull()
+    expect(screen.queryByText("Mark this either way. If you haven't applied anywhere yet, mark it complete.")).not.toBeInTheDocument()
     expect(screen.queryByText(/coming in a later update/)).not.toBeInTheDocument()
+  })
+
+  it("C-GATE-helper: before the gate passes, three steps explain what a sample is and what approving does", async () => {
+    openSubmission("/activation", [], { status: submissionStatus({ gatePassedAt: null }) })
+    expect(await screen.findByRole("heading", { level: 2, name: "How this works" })).toBeVisible()
+    expect(screen.getByText("Eve picks a few of your strongest matches and writes their documents. She does not send them.")).toBeVisible()
+    expect(screen.getByText(/then choose Approve and submit\. That sends it to the employer/)).toBeVisible()
   })
 
   it("an empty Awaiting tab offers Prepare samples; the new samples appear with a toast", async () => {

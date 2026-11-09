@@ -128,7 +128,7 @@ describe("AC-3.10 @AC-3.10 hidden postings are left out of the daily summary's s
     await seedDay()
     const text = await sendSummary()
     const skipped = section(text, "Not a match")
-    expect(skipped.filter((line) => line.includes(" at "))).toEqual([expect.stringMatching(/^(?:- )?Frontend Engineer at Initech: weak core Match$/)])
+    expect(skipped.filter((line) => line.includes(" at "))).toEqual([expect.stringMatching(/^(?:- )?Frontend Engineer at Initech: your profile backs too few of the core responsibilities$/)])
     expect(text).not.toContain("Hotline Paralegal")
   })
 

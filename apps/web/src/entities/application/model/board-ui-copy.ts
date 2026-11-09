@@ -57,6 +57,22 @@ export const boardUiCopy = {
   dragInvalid: "Can't move there. Use Move to…",
   movedAnnounce: (column: string) => `Moved to ${column}`,
   listStage: "Stage",
+  /** List view "Stage" header help (tooltip). PROPOSAL, no deck slot. */
+  listStageHelp: {
+    trigger: "What Stage means",
+    text: "Draft means Eve prepared your documents and you haven't applied yet. Move a card to Applied once you have.",
+  },
   columnAria: (column: string, n: number) => `${column}, ${n} ${n === 1 ? "application" : "applications"}`,
+  /** Per-column help (tooltip on each column heading). PROPOSAL, no deck slot. */
+  columnHelp: {
+    draft: "Eve prepared the documents and you haven't applied yet. Move a card to Applied once you have.",
+    applied: "You applied. The move is recorded and can't be undone.",
+    interview: "The employer asked to interview you.",
+    offer: "The employer offered you the job.",
+    closed: "The application is closed. A closed card can't be reopened.",
+    sending: "Eve is sending this application now. You can't move it by hand.",
+    needsYou: "Eve stopped and needs you. Open the card to see what to do.",
+  },
+  columnHelpAria: (word: string) => `What ${word} means`,
   documents: { heading: "Documents", resume: "Resume", coverLetter: "Cover letter" },
 } as const

@@ -212,11 +212,24 @@ describe("Applications board (applications-board.feature)", () => {
   it("R4 List view: the column is Stage and each row shows its board word, never Prepared for you", async () => {
     const { user } = openEve("/applications", { me: inviteeMe(), entries: [draft(), applied()] })
     await user.click(await screen.findByRole("button", { name: "List" }))
-    expect(await screen.findByRole("columnheader", { name: "Stage" })).toBeVisible()
+    expect(await screen.findByRole("columnheader", { name: /Stage/ })).toBeVisible()
     expect(screen.queryByRole("columnheader", { name: "Status" })).not.toBeInTheDocument()
     const rows = screen.getAllByRole("row").slice(1)
     expect(rows.map((r) => ["Draft", "Applied"].find((w) => within(r).queryByText(w)))).toEqual(expect.arrayContaining(["Draft", "Applied"]))
     expect(document.body).not.toHaveTextContent("Prepared for you")
+  })
+
+  it("R4 List view: the Stage header explains the words, including Draft", async () => {
+    const { user } = openEve("/applications", { me: inviteeMe(), entries: [draft()] })
+    await user.click(await screen.findByRole("button", { name: "List" }))
+    expect(await screen.findByRole("button", { name: "What Stage means" })).toBeInTheDocument()
+  })
+
+  it("R6 every board column heading explains its word", async () => {
+    openEve("/applications", { me: inviteeMe(), entries: [draft(), applied()] })
+    for (const word of ["Draft", "Applied", "Interview", "Offer", "Closed"]) {
+      expect(await screen.findByRole("button", { name: `What ${word} means` })).toBeInTheDocument()
+    }
   })
 
   it("an empty board says what will appear and gives one action", async () => {
