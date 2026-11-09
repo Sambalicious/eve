@@ -198,13 +198,9 @@ describe("1. R24: fabricated quotations that still reach storage", () => {
     })
   })
 
-  // QA7-B2. R24 step 2 turns every mark-class character into a space before comparing tokens (quotationTokens,
-  // :436-446), and R24 step 1 makes whole scripts mark-class (Lisu, Cherokee, Armenian, CJK, Arabic). So text written
-  // in those characters is invisible to S0 and to S3: a fact-wording sentence plus a quoted run of them passes S0,
-  // and a run of them in the middle of a sourced envelope passes S3 (L2 and L3 only read the edges). Lisu capitals are
-  // drawn exactly as Latin capitals, so "“ꓓꓳꓴꓐꓡꓰ …”" reads "“DOUBLE REVENUE WITHIN THE DECADE”". New in R24: under
-  // R23 these letters were not quote-like and stayed in the tokens.
-  it.fails("BLOCKER QA7-B2 (function level): a quoted run of mark-class letters is never sourced by its absence", () => {
+  // QA7-B2. Closed by R25 step 2: only spaced marks split tokens, so mark-class letters stay in the token
+  // and are compared; text written in Lisu, CJK or Cherokee is no longer invisible to S0 and S3.
+  it("QA7-B2 fixed by R25 step 2: a quoted run of mark-class letters is never sourced by its absence", () => {
     const rows = [
       `Built wind farm financial models for offshore projects “${LISU_FAB}”.`,
       `Built wind farm financial models for offshore projects «收入十年翻番».`,
@@ -220,13 +216,13 @@ describe("1. R24: fabricated quotations that still reach storage", () => {
   })
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails("BLOCKER QA7-B2: a Lisu-lettered fabricated quotation after the fact wording is never stored in a letter", () => {
+    it("QA7-B2 fixed by R25 step 2: a Lisu-lettered fabricated quotation after the fact wording is never stored in a letter", () => {
       expect(allText(letterAlone(`Built wind farm financial models for offshore projects “${LISU_FAB}”.`, posting))).not.toContain(LISU_FAB)
     })
-    it.fails("BLOCKER QA7-B2: Lisu words inside a sourced quotation are never stored", () => {
+    it("QA7-B2 fixed by R25 step 2: Lisu words inside a sourced quotation are never stored", () => {
       expect(allText(letterWith(`I won the “analyst ${lisu("double revenue")} of the year” award.`, posting))).not.toContain(lisu("double revenue"))
     })
-    it.fails("BLOCKER QA7-B2: in a resume bullet and a summary line, too", () => {
+    it("QA7-B2 fixed by R25 step 2: in a resume bullet and a summary line, too", () => {
       const outcome = finish(
         resumeOf([line(`Won the “analyst ${lisu("double")} of the year” award`, "AWARD")], [line(`Built wind farm financial models for offshore projects “${LISU_FAB}”`, "WIND")]),
         emptyLetter,

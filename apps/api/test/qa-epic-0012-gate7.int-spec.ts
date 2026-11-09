@@ -326,7 +326,7 @@ describe("2. R24 end to end, both flags off, rubber stamp", () => {
     const text = await storedText("“Built wind farm financial models for offshore projects. Your plan to double revenue within the decade is clear. Forecasting revenue and cost.”", true)
     expect(text).not.toContain("revenue within the decade")
   })
-  it.fails("BLOCKER QA7-B2: a quotation in Lisu capitals (drawn as Latin) after the fact wording is not stored", async () => {
+  it("QA7-B2 fixed by R25 step 2: a quotation in Lisu capitals (drawn as Latin) after the fact wording is not stored", async () => {
     const text = await storedText(`Built wind farm financial models for offshore projects “${LISU_FAB}”.`, true)
     expect(text).not.toContain(LISU_FAB)
   })

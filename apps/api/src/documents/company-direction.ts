@@ -440,13 +440,25 @@ function activePositions(marks: readonly QuoteMark[]): number[] {
 const QUOTATION_TOKEN_EDGE = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu
 
 /**
- * A span's or source's comparable tokens (R24 step 2): NFC, every mark becomes a space, NFKC, every dash
- * becomes `-`, split on whitespace, strip edge punctuation and symbols, lower-case, drop empty tokens.
- * Normalisation decides the class of each character; it never rewrites the sentence.
+ * EPIC-0012 Revision 7, R25 step 2: the marks that separate tokens. Punctuation, symbols, separators and
+ * controls read as spacing; every other mark-class character is kept inside the token it sits in and is
+ * compared, so a letter outside the allowlisted scripts can never be dropped from the comparison.
+ */
+const SPACED_MARK = /^[\p{P}\p{S}\p{Z}\p{Cc}]$/u
+
+/** True when a mark-class character splits tokens (R25 step 2): punctuation, symbols, separators, controls, apostrophes. */
+function isSpacedMark(char: string): boolean {
+  return APOSTROPHE_MARKS.has(char) || SPACED_MARK.test(char)
+}
+
+/**
+ * A span's or source's comparable tokens (R24 step 2, keep rule from R25 step 2): NFC, a spaced mark becomes
+ * a space, NFKC, every dash becomes `-`, split on whitespace, strip edge punctuation and symbols, lower-case,
+ * drop empty tokens. Normalisation decides the class of each character; it never rewrites the sentence.
  */
 function quotationTokens(text: string): string[] {
   const folded = [...text.normalize("NFC")]
-    .map((char) => (charClassOf(char) === "mark" ? " " : char))
+    .map((char) => (charClassOf(char) === "mark" && isSpacedMark(char) ? " " : char))
     .join("")
     .normalize("NFKC")
   return folded
