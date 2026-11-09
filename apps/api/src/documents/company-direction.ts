@@ -209,26 +209,31 @@ export function isQuoteLike(char: string): boolean {
 }
 
 /**
- * EPIC-0012 Revision 6, R24: the first part of `text` that reads as a quotation and no source backs, or
- * null. A quotation in a document line may only repeat words the document can point at: a verified
- * direction quote of the posting, or the validation text of a fact the line cites. R24 does not pair marks.
- * It asks one question per sentence: could any of this be read as quoted, and if so, is all the text between
- * the first and last mark that could bound a quotation one contiguous run of one source's tokens? The
- * alphabet is closed by `charClassOf`; a lone mark, a wordless envelope, and a mark attached to text
- * outside the envelope (L1 to L4, read through spacing only) fail closed. Provenance is a string question,
- * so code answers it here and the judge's prompt never changes.
+ * EPIC-0012 Revision 6, R24; Revision 7, R25: the first part of `text` that reads as a quotation and no
+ * source backs, or null. A quotation in a document line may only repeat words the document can point at: a
+ * verified direction quote of the posting, or the validation text of a fact the line cites. R25 keeps R24's
+ * per-sentence provenance question and adds two things: the whole unit passes when it is verbatim source
+ * text, marks included (U0), and every active mark must take part in a balanced reading (B), which closes a
+ * quotation that opens in one sentence and never closes. The alphabet is closed by `charClassOf`; a lone
+ * mark, a wordless envelope, and a mark attached to text outside the envelope (L1 to L4, read through
+ * spacing only) fail closed. Provenance is a string question, so code answers it here and the judge's prompt
+ * never changes.
  */
 export function unsourcedQuotationIn(text: string, sources: readonly string[]): string | null {
   const sourceTokens = sources.map(quotationTokens)
+  // U0 (R25 step 3): the whole unit is verbatim source text, marks and all, so it passes. This is what keeps
+  // a fact's own wording and the fallback safe, including a fact carrying a mark the alphabet calls a quote.
+  const unitTokens = exactTokens(text)
+  if (unitTokens.length > 0 && sources.some((source) => containsTokenRun(exactTokens(source), unitTokens))) return null
   for (const sentence of sentencesOf(text)) {
     // R24 step 2: every rule reads classes on the NFC form of the sentence; a returned sentence stays raw.
     const chars = [...sentence.normalize("NFC")]
-    // S0: the sentence is a source's own words. Every quotable part of it is then a sub-run of a source, so a
-    // cited fact's wording passes whatever marks it holds.
-    const sentenceTokens = quotationTokens(sentence)
-    if (sentenceTokens.length > 0 && sourceTokens.some((source) => containsTokenRun(source, sentenceTokens))) continue
     const marks = quoteMarksOf(chars)
     const positions = activePositions(marks)
+    // S0, narrowed by R25: the sentence is a source's own words AND its spaced marks balance. A sentence that
+    // only carries an opener or a closer of a quotation spanning sentences no longer skips the rest of the check.
+    const sentenceTokens = quotationTokens(sentence)
+    if (sentenceTokens.length > 0 && sourceTokens.some((source) => containsTokenRun(source, sentenceTokens)) && balanced(chars, marks, positions, true)) continue
     // S1: no active mark, so nothing can be read as quoted. S2: a lone mark fails closed.
     if (positions.length === 0) continue
     if (positions.length === 1) return sentence
@@ -248,6 +253,9 @@ export function unsourcedQuotationIn(text: string, sources: readonly string[]): 
     if (!opensEnvelope(chars[first + 1])) return sentence
     if (!endsWord(chars, last - 1)) return sentence
     if (wordInRun(chars, last + 1, 1)) return sentence
+    // B (R25 step 3): every active mark must attach and the sentence must balance. It runs last so the strings
+    // L1 to L4 return for existing rows do not change.
+    if (!balanced(chars, marks, positions, false)) return sentence
   }
   return null
 }
@@ -466,6 +474,73 @@ function quotationTokens(text: string): string[] {
     .split(/\s+/)
     .map((token) => token.replace(QUOTATION_TOKEN_EDGE, "").toLowerCase())
     .filter((token) => token !== "")
+}
+
+/** Punctuation stripped from each end of an exact token (R25 step 3, U0). */
+const EXACT_TOKEN_EDGE = /^[.,;:!?]+|[.,;:!?]+$/g
+
+/**
+ * The tokens of a whole unit for U0 (R25 step 3): NFKC, dashes to `-`, split on whitespace, strip edge
+ * sentence punctuation, lower-case, drop empty tokens. Marks are kept, so a unit matches a source only when
+ * it carries the same marks in the same words; a unit that only adds marks does not match.
+ */
+function exactTokens(text: string): string[] {
+  return text
+    .normalize("NFKC")
+    .replace(/[\p{Pd}\u2212]/gu, "-")
+    .split(/\s+/)
+    .map((token) => token.replace(EXACT_TOKEN_EDGE, "").toLowerCase())
+    .filter((token) => token !== "")
+}
+
+/**
+ * How one active position reads (R25 step 3): +1 when it opens (L1 and L2), -1 when it closes (L3 and L4), 0
+ * when neither reading attaches it. A name mark reads the run before its single letter, as L1 does.
+ */
+function orientationAt(chars: readonly string[], at: number, name: boolean): 1 | -1 | 0 {
+  if (!wordInRun(chars, name ? at - 2 : at - 1, -1) && opensEnvelope(chars[at + 1])) return 1
+  if (endsWord(chars, at - 1) && !wordInRun(chars, at + 1, 1)) return -1
+  return 0
+}
+
+/**
+ * True when every active mark takes part in a balanced reading (R25 step 3). The marks are walked in order,
+ * keeping the set of reachable nesting depths from {0}. A trusted mark (a name mark, or a non-plain
+ * single-position mark with exactly one role) can be glued inside a word, so it is optional; every other
+ * active mark must attach, and a depth below 0 is dropped. With `spacedOnly`, only spaced marks are read,
+ * which is what narrows S0.
+ */
+function balanced(chars: readonly string[], marks: readonly QuoteMark[], positions: readonly number[], spacedOnly: boolean): boolean {
+  let depths: Set<number> = new Set([0])
+  for (const mark of marks) {
+    for (const at of mark.second === null ? [mark.at] : [mark.at, mark.second]) {
+      if (!positions.includes(at)) continue
+      const char = chars[at]
+      if (char === undefined || (spacedOnly && !isSpacedMark(char))) continue
+      const side = orientationAt(chars, at, mark.name)
+      const trusted = mark.name || (!mark.plain && mark.second === null && mark.opens !== mark.closes)
+      const next = new Set<number>()
+      if (trusted) {
+        for (const depth of depths) {
+          next.add(depth)
+          if ((side === 1 && mark.opens) || (side === -1 && mark.closes)) {
+            const moved = depth + side
+            if (moved >= 0) next.add(moved)
+          }
+        }
+      } else if (side === 0) {
+        return false
+      } else {
+        for (const depth of depths) {
+          const moved = depth + side
+          if (moved >= 0) next.add(moved)
+        }
+      }
+      depths = next
+      if (depths.size === 0) return false
+    }
+  }
+  return depths.has(0)
 }
 
 /** True when `run` is a contiguous slice of `available`, in the same order (R19: one token is enough). */

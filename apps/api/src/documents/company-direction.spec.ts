@@ -466,13 +466,17 @@ describe("EPIC-0012 Revision 6, R24: default-deny quotation provenance", () => {
     })
   })
 
-  // Residual (iii): spacing decides, glyph orientation never does. These read as quoted only by their spacing.
+  // Residual (iii), narrowed by R25 B: spacing decides, glyph orientation never does, for the two shapes below.
+  // An opener left unclosed is no longer one of them.
   it.each([
-    ["an outer mark attached to the envelope", `I won the “analyst of the year” award“ ${FAB}.`],
     ["a spaced closer before the envelope", `Your plan to ${FAB} ”analyst of the year” too.`],
     ["an s-possessive before the envelope", `Your plan to ${FAB}s' “analyst of the year” too.`],
   ])("OBSERVATION (R24 residual iii): %s passes", (_name, text) => {
     expect(unsourcedQuotationIn(text, AWARD_SRC)).toBeNull()
+  })
+
+  it("R25 B: an outer mark attached to the envelope is refused", () => {
+    expect(unsourcedQuotationIn(`I won the “analyst of the year” award“ ${FAB}.`, AWARD_SRC)).not.toBeNull()
   })
 
   it.each([

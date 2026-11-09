@@ -322,7 +322,7 @@ describe("2. R24 end to end, both flags off, rubber stamp", () => {
     const frame = "I’m proud the “wind farm financial models” were the team’s, ma'am, and I'd build them again."
     expect(await storedText(frame)).toContain(frame)
   })
-  it.fails("BLOCKER QA7-B1: a quotation spanning sentences, opened and closed in fact-wording sentences, is not stored", async () => {
+  it("QA7-B1 fixed by R25 B and narrowed S0: a quotation spanning sentences, opened and closed in fact-wording sentences, is not stored", async () => {
     const text = await storedText("“Built wind farm financial models for offshore projects. Your plan to double revenue within the decade is clear. Forecasting revenue and cost.”", true)
     expect(text).not.toContain("revenue within the decade")
   })

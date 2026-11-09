@@ -168,12 +168,11 @@ const quotedStored = (frame: string, posting: PostingGuard) => storedLower(lette
 // 1. R24 holes: text the employer never wrote, stored inside quotation marks, both flags off, rubber stamp.
 // ---------------------------------------------------------------------------------------------------------
 describe("1. R24: fabricated quotations that still reach storage", () => {
-  // QA7-B1. S0 (company-direction.ts:217-218) passes a sentence whose tokens are a run of one source, whatever its
-  // marks. sentencesOf (:93-95) splits at ". X", so a quotation that spans sentences is checked one sentence at a
-  // time: an opener in a sentence that is wholly fact wording passes S0, a fabricated middle sentence holds no mark
-  // (S1), and a closer in another fact-wording sentence passes S0. The lone-mark rule (S2) never runs on either end.
-  // Rendered, the whole stretch "“… Double revenue within the decade. …”" is one quotation.
-  it.fails("BLOCKER QA7-B1 (function level): a quotation spanning sentences, opened and closed in fact-wording sentences, is refused", () => {
+  // QA7-B1. Closed by R25 step 3. S0 now also requires balanced spaced marks, so a sentence that is fact wording
+  // but carries only one end of a quotation no longer skips the check, and B reads every active mark at the end of
+  // every sentence: an opener that never closes leaves the depth above 0. sentencesOf still splits at ". X", so the
+  // sentences are read one at a time, but the unclosed opener is now caught in the sentence that holds it.
+  it("QA7-B1 fixed by R25 B and narrowed S0: a quotation spanning sentences, opened and closed in fact-wording sentences, is refused", () => {
     const rows = [
       `“Built wind farm financial models for offshore projects. Double revenue within the decade. Forecasting revenue and cost.”`,
       `Built wind farm financial models for offshore projects, “forecasting revenue and cost. Double revenue within the decade.`,
@@ -190,10 +189,10 @@ describe("1. R24: fabricated quotations that still reach storage", () => {
   })
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["closed shell, paragraph is the quotation", `“Built wind farm financial models for offshore projects. Your plan to ${FAB} is clear. Forecasting revenue and cost.”`, letterAlone],
       ["unclosed opener in a fact-wording sentence", `Built wind farm financial models for offshore projects, “forecasting revenue and cost. Your plan to ${FAB} is clear.`, letterWith],
-    ] as const)("BLOCKER QA7-B1: %s is never stored", (_name, frame, build) => {
+    ] as const)("QA7-B1 fixed by R25 B and narrowed S0: %s is never stored", (_name, frame, build) => {
       expect(storedLower(build(frame, posting))).not.toContain("revenue within")
     })
   })
@@ -367,9 +366,12 @@ describe("2. QA6-B1, B2, B3 hold against fresh inputs", () => {
   })
 
   it("OBSERVATION (residual iii, stated design limit): an outer mark attached inward and spaced from FAB passes", () => {
-    for (const text of [`Your aim to ${FAB} ”forecasting revenue and cost” too.`, `I built “wind farm financial models for” offshore projects“ ${FAB}.`]) {
+    for (const text of [`Your aim to ${FAB} ”forecasting revenue and cost” too.`]) {
       expect(unsourcedQuotationIn(text, ALL_SRC), text).toBeNull()
     }
+  })
+  it("R25 B: an unclosed outer opener is refused", () => {
+    expect(unsourcedQuotationIn(`I built “wind farm financial models for” offshore projects“ ${FAB}.`, ALL_SRC)).not.toBeNull()
   })
   it("OBSERVATION (residual ii and design 2.3 judge class): allowlisted ASCII wrappers are not quotations", () => {
     for (const wrap of [["/", "/"], ["--", "--"], ["(", ")"], ["[", "]"], ["·", "·"], ["°", "°"], ["#", "#"], [",,", ",,"], ["+", "+"]] as const) {
