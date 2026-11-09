@@ -469,8 +469,8 @@ describe("4. QA3-B4 / R19: quotation provenance", () => {
       expect(quotedStored("Your plan to “cut water use by 40% across the group” is clear.", guard([], false))).toBe(false)
       expect(unsourcedQuotationIn("Your plan to “halve operational emissions by 2030” is clear.", [])).not.toBeNull()
     })
-    it("an empty pair of marks is ignored, not a failure", () => {
-      expect(unsourcedQuotationIn("I built models “” for offshore projects.", [])).toBeNull()
+    it("R24 C10: a wordless envelope (an empty pair of marks) fails closed", () => {
+      expect(unsourcedQuotationIn("I built models “” for offshore projects.", [])).not.toBeNull()
     })
   })
 

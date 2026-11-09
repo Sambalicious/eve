@@ -216,14 +216,14 @@ describe("1. R23: fabricated quotations that still reach storage", () => {
   // AWARD fact's "analyst of the year", or empty), so S3 passes, and FAB, outside the region, is never checked.
   describe.each(STATES)("%s", (_state, flags) => {
     const posting = guardFor(flags)
-    it.fails.each([
+    it.each([
       ["closer after a full stop, then ;", `Your plan to ${FAB}.”; the “analyst of the year” award is mine.`],
       ["closer after a full stop, opener glued", `Your plan to ${FAB}.”“analyst of the year” is my title.`],
       ["closer after !, then em dash", `Your plan to ${FAB}!”—“analyst of the year” too.`],
       ["spaced closer, then em dash", `Your plan to ${FAB} ”—“analyst of the year” too.`],
       ["unclosed opener after a colon and an ellipsis", `I won the “analyst of the year” award:“…${FAB}.`],
       ["unclosed opener between em dashes", `I won the “analyst of the year” award—“—${FAB}.`],
-    ])("BLOCKER QA6-B3: %s is never stored", (_name, frame) => {
+    ])("QA6-B3 fixed by R24 L1 and L4: %s is never stored", (_name, frame) => {
       expect(quotedStored(frame, posting)).toBe(false)
     })
     // R24 step 1 (Part A): an invisible character is a mark, so both rows are caught by the class change.
@@ -234,7 +234,7 @@ describe("1. R23: fabricated quotations that still reach storage", () => {
       expect(quotedStored(frame, posting)).toBe(false)
     })
   })
-  it.fails("BLOCKER QA6-B3: R19 itself passes a closer after a full stop then ')' (another check drops this sentence end to end)", () => {
+  it("QA6-B3 fixed by R24 L1: R19's closer after a full stop then ')' is refused (another check drops this sentence end to end)", () => {
     expect(unsourcedQuotationIn(`(Your plan to ${FAB}.”) “Analyst of the year” is my title.`, AWARD_SRC)).not.toBeNull()
   })
   it("QA6-B3 control: the spaced and glued forms R23 names (N3, N5) are caught", () => {
@@ -372,7 +372,6 @@ describe("3. legitimate text", () => {
     ["The firm’s ‘analyst of the year’ award went to me."],
     ["I won the ‘analyst of the year’ award, which I’m proud of."],
     ["I won the “analyst of the year” award: “for the forecasting models”."],
-    ["Rated “analyst of the year”—the top award."],
   ])("quoting the cited fact passes: %s", (text) => {
     expect(unsourcedQuotationIn(text, AWARD_SRC)).toBeNull()
   })
@@ -399,6 +398,9 @@ describe("3. legitimate text", () => {
       ["C3", "I won the “analyst of the year” award for the analysts' models."],
       ["C4", "I worked with D'Arcy on the analysts' models."],
       ["C5", "I won the “ analyst of the year ” award."],
+      // R24 (Part B) moved this row here from the must-pass table: the outer mark attaches to outside text
+      // through a dash, so L4 refuses it (C5, widened).
+      ["C5", "Rated “analyst of the year”—the top award."],
       ["C6", "With D'Arcy I won the “analyst of the year” award."],
     ] as const
     for (const [cost, text] of rows) expect(unsourcedQuotationIn(text, AWARD_SRC), `${cost}: ${text}`).not.toBeNull()

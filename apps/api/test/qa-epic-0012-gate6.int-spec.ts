@@ -318,7 +318,7 @@ describe("2. R23 end to end, both flags off, rubber stamp", () => {
   it("QA6-B2 fixed by R24 step 1: plan'…'is with a zero-width space after each mark is not stored", async () => {
     expect(await storedText("Your plan'\u200bdouble revenue within the decade'\u200bis clear.")).not.toContain("revenue within the decade")
   })
-  it.fails("BLOCKER QA6-B3: an unopened closer after a full stop, then a sourced quotation (FAB.”“…”), is not stored", async () => {
+  it("QA6-B3 fixed by R24 L1: an unopened closer after a full stop, then a sourced quotation (FAB.”“…”), is not stored", async () => {
     expect(await storedText("Your plan to double revenue within the decade.”“wind farm financial models” is my work.")).not.toContain("revenue within the decade")
   })
   it("QA6-B3 fixed by R24 step 1: N3 with zero-width spaces (renders FAB”“is) is not stored", async () => {

@@ -203,8 +203,9 @@ export function isQuoteLike(char: string): boolean {
  * direction quote of the posting, or the validation text of a fact the line cites. R24 does not pair marks.
  * It asks one question per sentence: could any of this be read as quoted, and if so, is all the text between
  * the first and last mark that could bound a quotation one contiguous run of one source's tokens? The
- * alphabet is closed by `charClassOf`; a lone mark and a mark glued to a word outside the region fail
- * closed. Provenance is a string question, so code answers it here and the judge's prompt never changes.
+ * alphabet is closed by `charClassOf`; a lone mark, a wordless envelope, and a mark attached to text
+ * outside the envelope (L1 to L4, read through spacing only) fail closed. Provenance is a string question,
+ * so code answers it here and the judge's prompt never changes.
  */
 export function unsourcedQuotationIn(text: string, sources: readonly string[]): string | null {
   const sourceTokens = sources.map(quotationTokens)
@@ -225,18 +226,17 @@ export function unsourcedQuotationIn(text: string, sources: readonly string[]): 
     // S3: everything between the outermost marks that could be quoted is one run of one source, marks removed.
     const envelope = chars.slice(first + 1, last).join("")
     const envelopeTokens = quotationTokens(envelope)
-    if (envelopeTokens.length > 0 && !sourceTokens.some((source) => containsTokenRun(source, envelopeTokens))) return envelope
-    // S4: nothing outside the region may be presented as quoted. A name mark glued to its owner is the one
-    // allowed exception; only spacing is read, never glyph orientation.
+    // S3′: a wordless envelope (“”, ” “, ”—“) fails closed. Orientation-blind, it cannot be told from a padded
+    // French-style opener, so R24 refuses every one.
+    if (envelopeTokens.length === 0) return sentence
+    if (!sourceTokens.some((source) => containsTokenRun(source, envelopeTokens))) return envelope
+    // L1 to L4: the outer marks attach only inward. Each reads the unbroken run of non-space characters on its
+    // side, up to the nearest space, so punctuation or an invisible character cannot bridge to outside text.
     const nameMark = marks.find((mark) => mark.at === first)?.name === true
-    if (
-      (!nameMark && isWordChar(chars[first - 1])) ||
-      isWhitespace(chars[first + 1]) ||
-      isWordChar(chars[last + 1]) ||
-      isWhitespace(chars[last - 1])
-    ) {
-      return sentence
-    }
+    if (wordInRun(chars, nameMark ? first - 2 : first - 1, -1)) return sentence
+    if (!opensEnvelope(chars[first + 1])) return sentence
+    if (!endsWord(chars, last - 1)) return sentence
+    if (wordInRun(chars, last + 1, 1)) return sentence
   }
   return null
 }
@@ -268,9 +268,32 @@ function isWordChar(char: string | undefined): boolean {
   return char !== undefined && charClassOf(char) === "word"
 }
 
-/** True for a code point of class space (R24: NBSP, the en quads and the ideographic space are all space). */
-function isWhitespace(char: string | undefined): boolean {
-  return char !== undefined && charClassOf(char) === "space"
+/** Punctuation that may close a word at an envelope's right edge (R24 L3). */
+const ENDS_WORD_PUNCTUATION: ReadonlySet<string> = new Set([".", ",", "!", "?"])
+
+/** True for the unbroken run from `at` in `step` when it holds a word character (R24 L1 and L4). */
+function wordInRun(chars: readonly string[], at: number, step: 1 | -1): boolean {
+  for (let index = at; index >= 0 && index < chars.length; index += step) {
+    const char = chars[index]
+    if (char === undefined || charClassOf(char) === "space") return false
+    if (charClassOf(char) === "word") return true
+  }
+  return false
+}
+
+/** True when a code point can sit inside the envelope's left edge (R24 L2): a word or a currency sign. */
+function opensEnvelope(char: string | undefined): boolean {
+  return char !== undefined && (isWordChar(char) || CURRENCY_CODE_POINT.test(char))
+}
+
+/** True when the code point right before the last mark ends a word (R24 L3): word, `%`, or `. , ! ?` after one. */
+function endsWord(chars: readonly string[], at: number): boolean {
+  const char = chars[at]
+  if (char === undefined) return false
+  if (isWordChar(char) || char === "%") return true
+  if (!ENDS_WORD_PUNCTUATION.has(char)) return false
+  const before = chars[at - 1]
+  return isWordChar(before) || before === "%"
 }
 
 /** The lower-cased letters immediately after `at`, up to the next non-letter (R23 step 2b, class word). */
