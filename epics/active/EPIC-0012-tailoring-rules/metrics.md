@@ -2,11 +2,11 @@
 
 | metric | value |
 |---|---|
-| worker_tasks | 11 reviewed (incl. 3 repair parts) |
+| worker_tasks | 14 reviewed (incl. 3 repair parts and wave 2 Part C) |
 | rewrites | 1 (R1 verbatim-excerpt exemption too wide; fixed in repair part 2) |
 | spec_changes_by_lead | 1 (skills lines exempt from density repair; my spec was wrong, Flash had flagged it) |
 | self_fixes | 0 |
-| advisor_calls | 1 (Opus consult on truth-guard semantics, design-decisions.md) |
+| advisor_calls | 4 (truth-guard semantics; Revision 2 after gate 2; prompt fix and Part C addendum; pre-gate-3 check) |
 | scoping | 1 Sonnet session (scope.md) |
 
 ## Log
@@ -27,3 +27,9 @@ Side finding: main had 20 failing integration tests (stale daily-summary wording
 15. QA gate 2 (Opus, independent, test-plan.r2.md, 25751816 on epic-0012/qa-gate2) on c902b3b6: NOT VERIFIED; all tiers green with main + PR #84 merged; 8 new blockers (B1a, B1b, B2, B4, B5, B6, B7, B8) found by fresh variants of the first-round blockers. Opus design round 2: pattern is lexical rules leaking, so the principle changes to fail-closed (a line passes without the judge only as the fact's own wording; everything else goes to the judge). Attribution: design gaps B1b, B2, B4, B5, B6, B8; implementation misses B1a, B7, M1. Not counted as Flash rewrites. This is repair wave 2 of 3 for EPIC-0012.
 16. Shipping split recommended by Opus: headline, keyword caps and the stricter guard ship on; bridges (rule 2) and quoted company goals (rule 4) behind flags DOCUMENT_BRIDGES_ENABLED and DOCUMENT_DIRECTION_ENABLED, default off. Live check (a real-model run on synthetic fixtures, owner-authorised, bounded to 12 runs / 40 calls) is running; its result gates turning flags on.
 17. Wave 2 part A (R8, R9, R13, R15, R16) dispatched to Flash V4.1.
+18. Wave 2 Part A (R8, R9, R13, R15, R16): accepted earlier (0e1fd88c).
+19. Wave 2 Part B: R10, R11 were left uncommitted when the earlier session ended; lead reviewed the diff, ran unit tests, flipped two QA2-B2 it.fails to it, committed (5141ec96). R12 headline (Flash, fc03d5b6) and R14 letter cap (Flash work, committed by lead b7c555b4 after diff review) accepted, no rewrite. First Flash R12/R14 task was cancelled mid-run at owner request; its R12 commit and R14 working-tree diff were kept and reviewed, nothing double-applied.
+20. Opus addendum on the live-check findings (prompt A1-A6, flags, log fields): 5991155e.
+21. Wave 2 Part C (Flash V4.1; 2fbafbc2, b9e8ec1f, 7f4b843b, e28b0c78): flags DOCUMENT_BRIDGES_ENABLED and DOCUMENT_DIRECTION_ENABLED (off by default), prompt builders, count-only logs, A5/A6. Lead had pre-edited the working tree (config, prompt builders, meaning-check, claim-code tags); Flash finished wiring, existing specs and new specs. Unit 6131, integration 4888 pass. Lead fixed the QA gate-2 B1a/B4 int-spec repro (direction on; hard-failed lines never reach the judge): 36dd9a40. Deviations Flash reported and lead accepted: hardFailCounts counts letter paragraphs (completion words only show after span strip); capitalised-word fails fold into claim_word. Rewrites: 0.
+22. Pre-gate-3 advisor check found ONE blocker (implementation miss of the lead's wiring, not Flash): the R14 cap trimmed a judged paragraph, the trimmed text had no verdict, and the letter could block (breaks "the cap never blocks"). Fixed by the lead: capLetterKeywords reports trimmed paragraphs and the service carries the verdict (66c33c15), with a unit test and an integration test that fails without the fix. Counts as a design/implementation gap, not a Flash rewrite. Rewrite count for the epic stays 1.
+23. Candidate for QA gate 3: 66c33c15 (repair wave 2 of 3 complete; gate 3 and any follow-up are wave 3, the last).
