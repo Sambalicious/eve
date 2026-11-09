@@ -14,6 +14,7 @@ able zero scratch hold achieve achieved achieving add added adding advance allow
 along alongside earlier ultimately notably previously additionally finally initially subsequently similarly likewise besides currently later now meanwhile overall recently today yesterday still yet furthermore moreover
 apis app application applications building built code coding company companies customer customers dashboard data design designed designs engineering feature features product products project projects platform platforms service services software system systems tool tools user users web website
 infrastructure reliability performance scalability quality speed latency cost costs time-to-market maintainability usability accessibility efficiency stability
+aim aims target targets ambition ambitions commitment pledge stated public
 `
 
 export const EVERYDAY_WORDS: ReadonlySet<string> = new Set(WORDS.split(/\s+/).filter((word) => word !== ""))

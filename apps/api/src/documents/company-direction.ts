@@ -34,6 +34,16 @@ const MIN_SPAN_WORDS = 3
 /** Punctuation stripped from each end of a token before the copy test (Revision 1, R3). */
 const TOKEN_EDGE = /^[.,;:!?"“”]+|[.,;:!?"“”]+$/g
 
+/**
+ * The closed list of words a direction sentence may keep once its quoted span is gone (Revision 1, R4).
+ * No verb of completion and no fact word is here, so the sentence can only say the employer has the goal.
+ */
+const DIRECTION_FRAME_WORDS: ReadonlySet<string> = new Set([
+  "your", "you", "plan", "plans", "aim", "aims", "goal", "goals", "target", "targets", "ambition",
+  "ambitions", "commitment", "pledge", "mission", "stated", "public", "to", "of", "is", "are", "a",
+  "the", "this", "clear",
+])
+
 /** Abbreviations a sentence does not end at ("e.g.", "U.S.", "Dr."), as the letter repair splits lines. */
 const SENTENCE_BREAK =
   /(?<![A-Za-z]\.[A-Za-z]\.)(?<!\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|Inc|Ltd|Co|No|[A-Z]))(?<=[.!?])\s+(?=[A-Z])/
@@ -55,14 +65,21 @@ export function withoutDirectionQuote(text: string, quotes: readonly string[], a
   for (const sentence of sentencesOf(text)) {
     for (const span of sentence.matchAll(QUOTED_SPAN)) {
       if (!isCopied(span[1] ?? "", stored)) continue
-      // With the span gone, the sentence must address the employer and say nothing about the Candidate.
+      // With the span gone, the sentence must address the employer, say nothing about the Candidate, and
+      // keep only frame words: any other word means the quote is not stripped (Revision 1, R4).
       const rest = sentence.replace(span[0], " ")
-      if (!/\b(?:you|your)\b/i.test(rest) || hasFirstPerson(rest)) continue
+      if (!/\b(?:you|your)\b/i.test(rest) || hasFirstPerson(rest) || !isDirectionFrame(rest)) continue
       allowance.used = true
       return text.replace(sentence, rest)
     }
   }
   return null
+}
+
+/** True when every word left in the sentence is on the closed frame-word list (Revision 1, R4). */
+function isDirectionFrame(text: string): boolean {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) ?? []
+  return words.every((word) => DIRECTION_FRAME_WORDS.has(word))
 }
 
 /**

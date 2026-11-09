@@ -15,8 +15,8 @@ const collapsed = (text: string | null) => text?.replace(/\s+/g, " ").trim() ?? 
 describe("EPIC-0012 rule 4: the quoted direction span", () => {
   it("removes an exactly copied span of three or more words and spends the allowance", () => {
     const allowance = directionAllowance()
-    const text = "Your aim to “halve operational emissions by 2030” sets a clear test."
-    expect(collapsed(withoutDirectionQuote(text, QUOTES, allowance))).toBe("Your aim to sets a clear test.")
+    const text = "Your aim to “halve operational emissions by 2030” is clear."
+    expect(collapsed(withoutDirectionQuote(text, QUOTES, allowance))).toBe("Your aim to is clear.")
     expect(allowance.used).toBe(true)
   })
 
@@ -27,17 +27,15 @@ describe("EPIC-0012 rule 4: the quoted direction span", () => {
   })
 
   it("takes a span from the middle of a stored quote, copied word for word", () => {
-    expect(collapsed(withoutDirectionQuote("You have set “cut water use by 40%” as a target.", QUOTES, directionAllowance()))).toBe(
-      "You have set as a target."
+    expect(collapsed(withoutDirectionQuote("Your target of “cut water use by 40%” is clear.", QUOTES, directionAllowance()))).toBe(
+      "Your target of is clear."
     )
   })
 
   it("leaves an altered quote in place, so its number still fails", () => {
-    expect(withoutDirectionQuote("Your aim to “halve operational emissions by 2035” sets a test.", QUOTES, directionAllowance())).toBeNull()
-    // A span copied word for word still goes; the altered number outside it stays and fails.
-    expect(collapsed(withoutDirectionQuote("Your aim to “halve operational emissions” sets a 2035 test.", QUOTES, directionAllowance()))).toBe(
-      "Your aim to sets a 2035 test."
-    )
+    expect(withoutDirectionQuote("Your aim to “halve operational emissions by 2035” is clear.", QUOTES, directionAllowance())).toBeNull()
+    // R4: a word outside the span that is not a frame word blocks the strip, so the altered number stays.
+    expect(withoutDirectionQuote("Your aim to “halve operational emissions” is 2035.", QUOTES, directionAllowance())).toBeNull()
   })
 
   it("leaves an unquoted span in place", () => {
@@ -64,8 +62,8 @@ describe("EPIC-0012 rule 4: the quoted direction span", () => {
 
   it("allows one span per letter: a spent allowance strips nothing", () => {
     const allowance = directionAllowance()
-    expect(withoutDirectionQuote("Your aim to “halve operational emissions by 2030” sets a test.", QUOTES, allowance)).not.toBeNull()
-    expect(withoutDirectionQuote("Your aim to “cut water use by 40%” sets a second test.", QUOTES, allowance)).toBeNull()
+    expect(withoutDirectionQuote("Your aim to “halve operational emissions by 2030” is clear.", QUOTES, allowance)).not.toBeNull()
+    expect(withoutDirectionQuote("Your plan to “cut water use by 40%” is clear.", QUOTES, allowance)).toBeNull()
   })
 
   it("strips nothing when the posting has no direction quotes", () => {
@@ -73,9 +71,9 @@ describe("EPIC-0012 rule 4: the quoted direction span", () => {
   })
 
   it("strips only the first sentence that meets the form", () => {
-    const text = "Your aim to “halve operational emissions by 2030” sets a test. Your plan to “cut water use by 40%” is clear."
+    const text = "Your aim to “halve operational emissions by 2030” is clear. Your plan to “cut water use by 40%” is clear."
     const stripped = withoutDirectionQuote(text, QUOTES, directionAllowance())
-    expect(collapsed(stripped)).toBe("Your aim to sets a test. Your plan to “cut water use by 40%” is clear.")
+    expect(collapsed(stripped)).toBe("Your aim to is clear. Your plan to “cut water use by 40%” is clear.")
   })
 })
 

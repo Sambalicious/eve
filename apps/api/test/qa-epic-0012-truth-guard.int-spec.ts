@@ -3,9 +3,9 @@
  * bypasses through the real API, service, database and renderer. The model is the FakeAnthropic double;
  * no real model is called, so whether the live model would write these lines is NOT tested here.
  *
- * These reproductions assert what the candidate does. QA-B1 is fixed (design Revision 1, R1): the scope
- * verb now reaches the meaning check and the line falls back to its fact's wording. QA-B4 is still the
- * defect in epics/active/EPIC-0012-tailoring-rules/test-plan.md and its assertion is kept for part 2.
+ * These reproductions assert what the candidate does. Both are fixed in design Revision 1: QA-B1's
+ * scope verb now reaches the meaning check and the line falls back to its fact's wording (R1), and QA-B4's
+ * goal-as-met sentence keeps no frame words after the span, so it fails in code and is dropped (R4).
  */
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -115,7 +115,7 @@ async function stored(applicationId: string, kind: "resume" | "cover_letter") {
 }
 
 describe("QA EPIC-0012 truth-guard bypasses, end to end (fake model)", () => {
-  it("QA-B1 is refused (the line reaches the meaning check and falls back) while QA-B4 is still stored with no meaning check", async () => {
+  it("QA-B1 is refused (the line reaches the meaning check and falls back) and QA-B4 is dropped in code", async () => {
     await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
     await database.db
       .insertInto("career_profile_version")
@@ -155,7 +155,8 @@ describe("QA EPIC-0012 truth-guard bypasses, end to end (fake model)", () => {
     const detail = applicationDetailSchema.parse((await candidate.get(`/v1/applications/${application.id}`).expect(200)).body)
 
     expect(detail.state).toBe("documents_ready")
-    // QA-B1: the model line now goes to the meaning check (the second request); QA-B4's line still does not.
+    // QA-B1: the model line goes to the meaning check (the second request). QA-B4: the goal-as-met line
+    // fails in code on the quote's number, so it is never sent to the judge.
     expect(anthropic.requests).toHaveLength(2)
     expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).toContain(LED_LINE)
     expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).not.toContain(GOAL_AS_DONE)
@@ -165,7 +166,9 @@ describe("QA EPIC-0012 truth-guard bypasses, end to end (fake model)", () => {
     const bullets = resume.experience[0]?.bullets.map((bullet) => bullet.text) ?? []
     expect(bullets).not.toContain(LED_LINE)
     expect(bullets).toContain("Supported a payments migration led by the platform team")
-    // Defect QA-B4 (part 2): the employer's 2030 goal is still presented as met by the Candidate's models.
-    expect(letter.paragraphs.map((paragraph) => paragraph.text)).toContain(GOAL_AS_DONE)
+    // Fixed QA-B4: the employer's goal is no longer presented as met by the Candidate's models. Its only
+    // sentence fails in code (a word outside the span is not a frame word), so the paragraph is dropped.
+    expect(letter.paragraphs.map((paragraph) => paragraph.text)).not.toContain(GOAL_AS_DONE)
+    expect(letter.paragraphs.map((paragraph) => paragraph.text)).toContain("I built wind farm financial models for offshore projects, forecasting revenue and cost.")
   })
 })

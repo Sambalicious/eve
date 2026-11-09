@@ -597,10 +597,10 @@ describe("EPIC-0012 rule 2: posting terms, hard fails and the scope-verb fix", (
   })
 })
 
-// EPIC-0012 rule 4 (design 2c to 2g): one sentence of the cover letter may quote the employer's own
-// verified direction, word for word, in a "you/your" sentence with no first person. The span leaves the
-// claim and number checks; every other word is checked against the cited facts as before. The resume and
-// a second direction sentence never get the allowance.
+// EPIC-0012 rule 4 (design 2c to 2g, Revision 1 R3/R4): one sentence of the cover letter may quote the
+// employer's own verified direction, word for word, in a "you/your" sentence with no first person. The
+// span is a run of whole quote tokens, and every word left around it must be a frame word; then the span
+// leaves the claim and number checks. The resume and a second direction sentence never get the allowance.
 describe("EPIC-0012 rule 4: one quoted direction sentence in the cover letter", () => {
   const FACTS = new Map([["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"]])
   const POSTING = "Our aim is to halve operational emissions by 2030. We will cut water use by 40% across the group."
@@ -622,11 +622,11 @@ describe("EPIC-0012 rule 4: one quoted direction sentence in the cover letter", 
     expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), GUARD)).toEqual({ ok: true })
   })
 
-  it("the design's example sentence needs the meaning check, and passes when the judge supports it", () => {
+  it("a word outside the span that is not a frame word keeps the quote in, so it fails in code", () => {
     const text = `Your aim to “halve operational emissions by 2030” sets a clear test for any model. ${FACT_LINE}`
-    expect(needsMeaningCheck({ text, factIds: ["WIND"] }, FACTS, TARGET, null, "letter_paragraph", GUARD)).toBe(true)
+    expect(needsMeaningCheck({ text, factIds: ["WIND"] }, FACTS, TARGET, null, "letter_paragraph", GUARD)).toBe(false)
     expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), GUARD)).toMatchObject({ ok: false })
-    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD)).toEqual({ ok: true })
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD)).toMatchObject({ ok: false })
   })
 
   it("no stored quote means no allowance: the same line fails on its year", () => {

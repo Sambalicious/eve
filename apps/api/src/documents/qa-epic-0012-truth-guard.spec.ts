@@ -236,16 +236,21 @@ describe("QA EPIC-0012 rule 4: the quoted direction sentence", () => {
     expect(passes(`Your plan to “cut water use by 4” is clear. ${FACT_LINE}`)).toBe(false)
   })
 
-  // BLOCKER QA-B4: design 2f relies on the meaning check to refuse a direction sentence that presents the
-  // employer's goal as the Candidate's work. Stripping the span removes the only unsupported words, so a
-  // third-person version passes the code check and is never sent to the judge.
-  it.fails("BLOCKER QA-B4a: 'Your plan to “...2030” was met by these wind farm financial models' reaches the judge", () => {
+  // R4: a word outside the span that is not a frame word blocks the strip, so the sentence fails in code
+  // on the quote's number and never reaches the judge.
+  it("BLOCKER QA-B4a: 'Your plan to “...2030” was met by these wind farm financial models' fails in code", () => {
     const text = "Your plan to “halve operational emissions by 2030” was met by these wind farm financial models built for offshore projects."
     expect(needsMeaningCheck({ text, factIds: ["WIND"] }, FACTS, TARGET, null, "letter_paragraph", GUARD) || !passes(text)).toBe(true)
   })
-  it.fails("BLOCKER QA-B4b: 'Your plan to “...2030” is what these wind farm financial models delivered' reaches the judge", () => {
+  it("BLOCKER QA-B4b: 'Your plan to “...2030” is what these wind farm financial models delivered' fails in code", () => {
     const text = "Your plan to “halve operational emissions by 2030” is what these wind farm financial models delivered."
     expect(needsMeaningCheck({ text, factIds: ["WIND"] }, FACTS, TARGET, null, "letter_paragraph", GUARD) || !passes(text)).toBe(true)
+  })
+
+  it("a direction sentence that keeps only frame words is stripped and passes", () => {
+    const text = `Your stated goal to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
+    expect(withoutDirectionQuote(text, QUOTES, { used: false })?.replace(/\s+/g, " ")).toContain("Your stated goal to is clear.")
+    expect(passes(text)).toBe(true)
   })
 })
 
