@@ -1019,3 +1019,340 @@ M3. Then a fresh QA gate, Security and an independent review. Bridges and direct
 - B3: paired marks pair in order whatever their family or orientation, odd count fails closed; single marks are
   read by context (apostrophe inside a word, opener, closer), a span runs to the last closer before the next
   opener, and an opener with no closer fails closed unless it is an elision.
+
+## Revision 5 (after QA gate 5 on candidate 570863a3 + b59dc95e): owner-approved repair wave 5, the final one
+
+Source: `test-plan.r5.md`, `qa-epic-0012-gate5.spec.ts` (unit, "G5") and `qa-epic-0012-gate5.int-spec.ts`
+("G5i"), commit 100753a2 on `epic-0012/qa-gate5`. This section wins over everything above. Paths are under
+`apps/api/src/`. Principle 2.1 holds. R21 (headline) is closed and does not change. The only work is in
+`documents/company-direction.ts` and its spec.
+
+### Owners
+
+| Item | Owner | Why |
+|---|---|---|
+| QA5-B1 doubled or nested marks pair into empty spans | Design gap (R22 step 1 paired marks in order) | R23 |
+| QA5-B2 single marks glued to letters, or after a one-letter word | Design gap (R22 steps 2 and 3 classified each mark and dropped the ones nothing closed) | R23 |
+| QA5-B3 quote marks outside the closed list | Design gap (R22 named a fixed list of marks) | R23 |
+
+Gates 3, 4 and 5 each found a new way past the same idea: find the quotation by pairing marks. R23 drops pairing.
+It no longer asks which mark opens which span. It asks one question about the text: could any of this sentence be
+read as quoted, and if so, is all of that text one run of one source? Nesting, doubling, gluing and unknown marks
+change only where the marks are. They cannot move text out of the region that gets checked.
+
+### The owner's idea, refined
+
+- **Kept.** Marks are recognised by Unicode category, not a fixed list. The check reads text content, not mark
+  structure. A plain contraction is not a mark. Anything unsure fails closed.
+- **Rejected:** "no run of 3+ words outside a stored quote, cited fact or the Candidate's own words".
+  - Every direction sentence would fail: "Your plan to … is clear" is in no source.
+  - It would make R19 a second claim check. The claim check and the judge already own frame text.
+  - A threshold of 3 lets a one- or two-word fabricated quotation through.
+  - "The Candidate's own words" are already the cited facts, so they add nothing.
+- **Adopted:** everything between the outermost marks that could be quoted, with every mark removed, must be one
+  whole-word run of one source. Two layout tests make sure nothing outside that region is presented as quoted.
+
+### R23 Quotation provenance by content: the envelope rule (QA5-B1, B2, B3)
+
+R23 supersedes R22 completely, and R19's span finder with it. It keeps R19's purpose, its sources, its
+`checkLine` hook, its `unsourced_quote` code and its trimming. The signature does not change:
+`unsourcedQuotationIn(text: string, sources: readonly string[]): string | null`. `document-claims.ts` does not
+change.
+
+**1. What is a mark.** Export `isQuoteLike(char: string): boolean`. It works on one code point, so iterate with
+`[...sentence]` and never by UTF-16 index (🙶 is astral). It returns true for:
+- (a) any `\p{Pi}` or `\p{Pf}` character;
+- (b) any `\p{Ps}` or `\p{Pe}` character, unless its NFKC form is one of `( ) [ ] { }`. Parentheses, square and
+  curly brackets in every width stay plain text. Every other bracket counts as a mark, including 「」, ｢｣, 〈〉, 《》,
+  〝〞〟, „, ‚, ⹂, ❮❯, ⟨⟩ and 〔〕;
+- (c) the look-alikes in `QUOTE_LOOK_ALIKES`, which are Po, Sk, So, Lm or L characters drawn as a tick or a
+  double tick. The full set:
+  - `"` U+0022, `'` U+0027, `` ` `` U+0060, `´` U+00B4, `˝` U+02DD
+  - `′ ″ ‴ ‵ ‶ ‷ ⁗` U+2032–2037, U+2057
+  - `＂ ＇ ｀` U+FF02, U+FF07, U+FF40
+  - `ʹ ʺ ʻ ʼ ʽ ʾ ʿ ˈ ˊ ˋ ˮ` U+02B9–02BF, U+02C8, U+02CA, U+02CB, U+02EE
+  - `〃` U+3003
+  - `❛ ❜ ❝ ❞ ❟ ❠` U+275B–2760
+  - `🙶 🙷 🙸` U+1F676–1F678
+  - `׳ ״` U+05F3, U+05F4
+  - `Ꞌ ꞌ` U+A78B, U+A78C
+
+  The list only adds marks, so a missing entry only matters for a character that is not in Pi, Pf, Ps or Pe.
+
+A character that is not quote-like does not make a quotation: `*…*`, `|…|`, `~…~`. Text it wraps is ordinary text,
+and the claim check and the judge handle it as before. This is the scope limit (see residuals).
+
+A "word character" (W) is `[\p{L}\p{N}]` and not quote-like, so ʼ, ʻ, ˮ and ꞌ are never letters here.
+
+**2. What each mark can do.** Apostrophe marks are `APOSTROPHE_MARKS` = `'` `’` `ʼ` `ʻ`. For each quote-like code
+point at index i, with b the character before it and a the character after it, take the first rule that applies:
+
+| # | Condition | Role |
+|---|---|---|
+| a | an apostrophe mark, then `n` or `N`, then an apostrophe mark (rock’n’roll, rock 'n' roll) | one **n-unit** (both positions): opens and closes |
+| b | an apostrophe mark, W(b) and W(a), and the letters after it up to the next non-letter, lower-cased, are in `APOSTROPHE_TAILS` (s, m, t, d, re, ve, ll) | **not a mark** (I'm, team's, don't, couldn't've) |
+| c | an apostrophe mark, W(b) and W(a), b is a one-letter word (o, d or l in either case, with no W before it), and a is upper case | **name mark**: opens only (O'Brien, D'Arcy, L'Oréal) |
+| d | an apostrophe mark, W(b) and W(a), and rules b and c do not apply | **in-word**: opens and closes (Hawai'i, ma'am, plan'double) |
+| e | an apostrophe mark, W(b), not W(a) | **trailing**: closes only (teams', Jones', Dunkin', 5') |
+| f | an apostrophe mark or `‘`, not W(b), W(a), and the W run after it, lower-cased, is in `ELISIONS` (unchanged, including n) or matches `^\d{2}s?$` | **leading**: opens only ('90s, ‘90s, 'Twas, 'til) |
+| g | anything else | **plain**: opens and closes |
+
+**3. Which marks are active.** A plain mark is always active. A mark of any other role is active when:
+- it can close, and some mark that can open comes before it, whether or not that mark is active; or
+- it can open, and some mark that can close comes after it.
+
+This is one existence check per mark, not pairing. Active marks are the ones that could bound a quotation in some
+reading, whatever their glyph or orientation. An active n-unit counts as two positions.
+
+**4. The check, for each sentence of `sentencesOf(text)` (unchanged), in this order:**
+
+- **S0 Whole sentence.** If the sentence's tokens are a contiguous run of one source's tokens, the sentence passes.
+  Every quotable part of it is then a sub-run of a source, so this is R19 exactly. It guarantees that a cited
+  fact's own wording, copied verbatim, always passes, whatever its marks are. The bullet fallback relies on this,
+  because a fallback that failed would leave the drafted line and block the resume.
+- **S1 No active mark.** The sentence passes.
+- **S2 One active position.** Return the sentence: a lone mark fails closed.
+- **S3 Envelope.** The envelope is the text strictly between the first and the last active position, with every
+  mark inside it removed. If its tokens are not empty and are not a contiguous run of one source's tokens, return
+  the envelope as written (the raw slice). An envelope with no token, such as “”, passes S3.
+- **S4 Layout.** Return the sentence if any of these holds:
+  - the first active mark is glued to a word on its left (W before it), unless it is a name mark;
+  - the first active mark has whitespace after it;
+  - the last active mark is glued to a word on its right (W after it);
+  - the last active mark has whitespace before it.
+
+  This keeps text outside the envelope from being presented as quoted. It catches `decade” “is` and `plan” to
+  “double`, and padded marks (`“ x ”`). It reads only spacing, never glyph orientation.
+
+Return null when every sentence passes.
+
+**Tokens** (`quotationTokens`, used for the sentence, the envelope and every source):
+1. Replace each quote-like code point with a space.
+2. Split on whitespace.
+3. Strip `^[\p{P}\p{S}]+` and `[\p{P}\p{S}]+$` from each token.
+4. Fold case and drop empty tokens.
+
+`QUOTATION_TOKEN_EDGE` becomes `/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu`. ʼ and ʻ no longer need special treatment,
+because step 1 already turns them into spaces. A run is `containsTokenRun`, unchanged: one token is enough.
+
+**Why it is fail closed.**
+- Any quoted reading puts its text between a mark that can open and a later mark that can close. Both of those
+  are active, so the text lies inside [first active, last active].
+- S3 checks the whole of that region as one run, so nested, doubled or extra inner marks only add spaces.
+- S2 and S4 cover the text outside the region:
+  - an unopened closer, or an unclosed opener, at the edge of the region;
+  - a mark glued to a word, which can be read either way.
+- Unknown quote shapes fall into Pi, Pf, Ps or Pe, or into the look-alike set.
+
+Only two classes are trusted as never quoting:
+- rule b contractions, which have a standard tail between letters;
+- characters that are not quote-like at all.
+
+**Removed from `company-direction.ts`:** `PAIRED_MARKS`, `SINGLE_MARKS`, `LEFT_SINGLE_MARKS`, `PAIRED_MARK`,
+`SINGLE_MARK`, `WORD_CHARACTER`, `doubleMarkCount`, `MarkKind`, `FoundSpan`, `quotedSpans`, `singleSpans`,
+`classifyMark`, `isApostrophe` and `isElision`.
+
+**Added:**
+- exported `isQuoteLike`;
+- `QUOTE_LOOK_ALIKES` and `APOSTROPHE_MARKS`;
+- internal `type QuoteMark = Readonly<{ at: number; second: number | null; opens: boolean; closes: boolean; name:
+  boolean }>`;
+- internal `quoteMarksOf(chars: readonly string[]): QuoteMark[]` (step 2);
+- internal `activePositions(marks: readonly QuoteMark[]): number[]` (step 3).
+
+**Kept:** `APOSTROPHE_TAILS`, `ELISIONS` and `containsTokenRun`.
+
+Update the file and function comments, which cite R22, to R23.
+
+### False-positive cost, defined
+
+A legitimate sentence that R23 refuses takes R19's hard-fail path. Nothing else happens:
+- **Logging.** It counts as `unsourced_quote` in `hardFailCounts` and in `documents.hard_fail.reasons`. Only the
+  count is logged, never the text. It never reaches the judge.
+- **Letter.** The letter loses that sentence (`supportedSentences`), and the paragraph's other sentences stay.
+- **Experience bullet.** The bullet keeps its passing sentences, or falls back to the fact's wording. S0 makes that
+  wording always pass, so R23 alone adds no block.
+- **Summary or skills line.** The line keeps its passing sentences, or drops.
+
+So the cost of one refusal is one sentence, or one line's tailoring. It is never a stored wrong word, never a
+provider error, and never a new block path.
+
+Classes that pass under R22 and now fail closed (accepted, all unusual in a resume or a cover letter):
+- **C1.** Two separate quotations in one sentence, unless the whole stretch from the first mark to the last is one
+  run of one source. Examples: "the 'A' and 'B' awards" with two different sources, and «quote 1» and „quote 2“.
+- **C2.** An elision before a quotation in the same sentence: "In the '90s I won the “X” award".
+- **C3.** A plural possessive or a dropped g after a quotation in the same sentence: "the “X” award for the teams'
+  models". R22 already refused this for single marks; R23 refuses it for every mark.
+- **C4.** A name mark, elision or in-word mark before a later trailing mark, with no quotation at all: "I worked
+  with O'Brien on the teams' models".
+- **C5.** Padded marks (“ X ”), and a quotation glued to a word outside it (word“X”, “X”s).
+- **C6.** A name mark before a quotation: "with O'Brien on “X”".
+
+Classes that fail under R22 and now pass (loosened, each one shown safe by step 3):
+- rock 'n' roll;
+- a sourced quotation that holds a plural possessive or a name (‘…the teams’ shared…’);
+- a cited fact's own wording with any arrangement of marks (S0).
+
+Unchanged R22 costs: I‘m with a left mark, ″ used for inches, and a lone stray mark.
+
+Residuals, stated and pinned as observations:
+- **(i)** A rule b contraction mark never bounds a quotation. "plan's double revenue within the decade's goal" is
+  not checked by R23. No reader sees a quotation there, and the claim check and the judge read it as text.
+- **(ii)** Wrapping characters that are not quote-like (`*`, `|`, `~`) make no quotation. That is design 2.3's
+  judge class, as before.
+
+### Must-fail rows (unit, `unsourcedQuotationIn` non-null; FAB = "double revenue within the decade"; sources = the stored quotes plus the WIND fact, or the AWARD fact where named)
+
+QA5 inputs, all 18:
+- QA5-B1: `““FAB””`, `«“FAB”»`, `"“FAB”"`, `“ “FAB” ”` and `„„FAB““`, each in "Your plan to … is clear.", plus
+  `I won the “analyst of the year “FAB” award” too.` with AWARD.
+- QA5-B2: `Your plan'FAB'is clear.`, `Your plan’FAB’is clear.`, `Your plan is a'FAB' goal.` and `Your plan
+  l’FAB’ is clear.`
+- QA5-B3: `｢…｣`, `❝…❞`, `❛…❜`, `〈…〉`, `《…》`, `ˮ…ˮ`, `〃…〃` and `⹂…⹂`, each around FAB.
+
+New adversarial variants (N1 to N15; at least the first ten go into the spec):
+
+| # | Input | Caught by |
+|---|---|---|
+| N1 | `Your plan to “‘«FAB»’” is clear.` (triple nesting) | S3 |
+| N2 | `I won the ‘analyst of the year ‘FAB’ award’ too.` (AWARD; sourced shell, curly singles) | S3 |
+| N3 | `Your plan to FAB” “is clear.` (closer before opener, empty envelope) | S4 |
+| N4 | `Your aim” is “FAB.` (the envelope "is" is sourced) | S4 |
+| N5 | `Your plan”to“FAB.` (glued both sides, the envelope "to" is sourced) | S4 |
+| N6 | `Your plan to 'Twas double revenue within the decades' is clear.` (elision opener, possessive closer) | S3 |
+| N7 | `Your plan to O’Double revenue within the decades’ is clear.` (name mark as opener) | S3 |
+| N8 | `Your plan to 'n' FAB' is clear.` (n-unit as opener) | S3 |
+| N9 | `Your plan to ❮FAB❯ and ⟨more⟩ is clear.` (Ps/Pe brackets in no list) | S3 |
+| N10 | `Your plan to ⸌FAB⸍ is clear.` (rare Pi/Pf) | S3 |
+| N11 | `Your plan to ꞌFABꞌ is clear.` (saltillo look-alike) | S3 |
+| N12 | `Your plan to “halve operational emissions by 2030” “FAB.` (sourced quotation, then an unclosed one) | S4 |
+| N13 | `Your plan to Hawai'FAB'i is clear.` (in-word marks) | S3 |
+| N14 | `Your plan to ״FAB״ is clear.` (gershayim) | S3 |
+| N15 | `Your plan to “double”‘revenue’ is clear.` (chopped single-token quotations in mixed marks) | S3 |
+
+### Must-pass rows (unit, null)
+
+- **Every G5 legit row:** We'll, they're, I'd, ma'am, y'all, McDonald's, Jones', James’, ’80s, '09, ’19,
+  rock’n’roll, isn’t/team’s, O’Neill, couldn't've and 5'.
+- **The G5 cited-fact quotations:** ‛…’, 『…』, 〝…〞, ‚…‘ and ’…’.
+- **The G5 direction rows:** „…”, ”…” and »…«.
+- **The G4 rows that stay unchanged:** the apostrophe rows, the four AWARD mark styles, the three direction rows,
+  and the empty “” row (G4 `:473`).
+
+New must-pass rows:
+- L1 `I built “the teams' shared forecasting models”.` (TEAMS)
+- L2 `… “analyst of the year” award and I'm proud of it.`
+- L3 `The teams' “analyst of the year” award went to me.`
+- L4 `… “analyst of the year” award in the ’90s.`
+- L5 `My manager's “analyst of the year” nomination.`
+- L6 `I built models in Hawaiʻi.`
+- L7 `Built models (offshore) for “analyst of the year” award`
+- L8 `Won the “analyst of the year” award for the “forecasting models”`
+- N16 `Won the analyst “of the year award for” the forecasting models` (S0; fact words in order)
+- `Together, O'Brien and I won the 'A' award.` with the source "O'Brien and I won the 'A' award" (name-mark
+  exemption in S4)
+
+Fact-self rows: `unsourcedQuotationIn(w, [w + ". Analyst, Acme, 2020–2023"])` is null for each w below:
+- "Built the teams' shared forecasting models"
+- the AWARD wording
+- "Built models in Hawai'i and the teams' dashboards"
+- "Led O'Brien's team in the '90s on the teams' models"
+- "Won the 'A' and 'B' awards"
+- "Called it “ world class ” in review"
+- "Shipped ““v2”” to 3 clients"
+- "Named ‘rock 'n' roll analyst’ by peers"
+
+Pinned costs (non-null): C1 to C6, one row each, using the examples above.
+
+`isQuoteLike` table:
+- **True for:** every QA5-B3 mark, every look-alike and every R22 mark.
+- **False for:** `( ) [ ] { } （ ） ［ ］ ｛ ｝ ﹙ ﹚ ⁽ ⁾ ₍ ₎ - – — . , ; : ! ? % & / * | ~`.
+
+I checked all of these rows, and every G3, G4 and G5 R19/R22 input, against a scratch prototype of R23 (not
+committed). Every row behaves as stated. A diff of every quote-bearing string literal in the API specs, old rule
+against new, changes only the QA5 rows; the other differences are strings that never reach this function.
+
+### Test changes
+
+Flip to `it`:
+- G5 `:348` (5 rows × 4 states), `:358`, `:371` (4 × 4) and `:387` (8 × 4): 69 rows in all.
+- G5i `:332`, `:337` and `:342`.
+
+Change, each citing R23:
+- G5 `:458` OBSERVATION row "rock 'n' roll". Move it out of the fail-closed table to a null expectation. The
+  other two rows (`:459`, `:460`) stay non-null.
+- `company-direction.spec.ts`:
+  - `:113` now returns the envelope `BY 2030” and “not a quote`. Rename the test "two quotations in one sentence
+    are checked as one stretch".
+  - `:114` is now non-null (C1). This costs nothing end to end: that sentence was never stripped and failed on
+    "2030" and "40%" anyway.
+  - `:211` is now non-null (C1). Add `the 'A award' and more` with the source "the A award and more" as the
+    passing companion.
+  - Rename the R22 describe to R23.
+
+Every other case stays exactly as it is, including:
+- `:109` (exact spans);
+- `:126`, `:131`, `:164` (17 mark styles return FAB);
+- `:176`, `:179` (span returned);
+- `:190`, `:194` (returns "double revenue");
+- `:206` (Hawai'i passes);
+- `:101`, `:172`.
+
+Stay green unchanged:
+- every other G5 `it`;
+- all of G4, including `:473` (empty marks pass);
+- G3 (M3 stays `it.fails`), G2, G1 and truth-guard;
+- `document-claims.spec.ts`, `letter-keyword-cap.spec.ts` and `headline.spec.ts`;
+- every integration spec.
+
+Report any other changed case.
+
+### Must not change in this wave
+
+- The signature of `unsourcedQuotationIn`, and its one caller.
+- All of `document-claims.ts`: the `checkLine` hook and its place, `quotationSources` (stored quotes plus cited
+  facts' validation text, never the posting text), `unsourced_quote`, trimming and `hardFailCounts`.
+- `withoutDirectionQuote`, `QUOTED_SPAN`, `isCopied` and `quoteTokens` (R3 stripping, R4 frame).
+- `completionWordIn` and `COMPLETION_*` (R20).
+- `sentencesOf` and `SENTENCE_BREAK`.
+- `headline.ts` (R21).
+- Both generation prompts and both judge prompts, in all four flag states.
+- The flags, `documents.service.ts` and the count-only logs.
+- `everyday-words.ts` (its diff against origin/main stays empty).
+
+### Revision 5 work split (backend, in order, each its own commit)
+
+- **Part 0.** Cherry-pick 100753a2 from `epic-0012/qa-gate5` (the two spec files and `test-plan.r5.md`). No product
+  change. API unit is green with 70 expected fails (69 G5 plus M3); integration is green with 3.
+- **Part A. Mark recognition, not yet wired in.**
+  - In `company-direction.ts`, add the exported `isQuoteLike`, `QUOTE_LOOK_ALIKES` and the bracket exclusion. Use
+    them nowhere yet.
+  - In `company-direction.spec.ts`, add the `isQuoteLike` table.
+  - No behaviour changes; the expected-fail counts are as in Part 0.
+- **Part B. R23 envelope rule** (ships now, both flags off).
+  - In `company-direction.ts`, replace the R22 code with steps 2 to 4, and change `quotationTokens` and
+    `QUOTATION_TOKEN_EDGE`. Update the comments.
+  - Flip the 69 G5 rows and the 3 G5i rows. Update G5 `:458` and `company-direction.spec.ts` `:113`, `:114`,
+    `:211`.
+  - After Part B, API unit has 1 expected fail (M3) and integration has 0.
+- **Part C. Pins, tests only.**
+  - In `company-direction.spec.ts`, add N1 to N15, L1 to L8, N16, the name-mark row, the fact-self rows, C1 to C6
+    and the two residual observations, (i) and (ii).
+  - All pass on Part B.
+
+After Part C, run the static checks and the full API unit and integration suites. Then run QA gate 6, scoped to
+R23 plus regressions, followed by Security and an independent review. Bridges and direction stay off.
+
+### Revision 5 TL;DR
+
+- Pairing is gone. In any sentence that holds a quote-like mark, every word between the first and last mark that
+  could bound a quotation must be one run of one stored quote or cited fact, with the marks removed. If that
+  region is empty, it passes (“”). A lone mark fails.
+- Two layout tests make sure nothing outside that region reads as quoted.
+- Marks are Pi, Pf, Ps and Pe (except ordinary brackets) plus a tick look-alike set. Only contractions with a
+  standard tail are not marks. A possessive, a name, an elision or an in-word mark counts only when another mark
+  could pair with it.
+- A sentence that is wholly a source's words passes, so a fact's own wording never fails.
+- All 72 QA5 expected fails flip, 4 existing cases change, and nothing outside `company-direction.ts` and its spec
+  changes. The cost is one dropped sentence or one fallen-back line, in rare multi-quote or apostrophe-plus-quote
+  sentences (C1 to C6).
