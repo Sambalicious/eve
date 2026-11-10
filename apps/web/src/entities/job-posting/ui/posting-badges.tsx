@@ -68,8 +68,8 @@ export function UnverifiedLabels({ labels }: { labels: readonly RuleName[] }) {
  * The posting's one status word as an icon plus text (R4, status map): Checking, Good match,
  * Not a match, Couldn't check, Hidden. The icon is decorative; the word carries the meaning.
  */
-export function PostingStatusBadge({ posting }: { posting: Pick<JobPosting, "status"> & { hiddenReason?: JobPosting["hiddenReason"] } }) {
-  const word = postingWord({ status: posting.status, hiddenReason: posting.hiddenReason ?? null })
+export function PostingStatusBadge({ posting }: { posting: Pick<JobPosting, "status"> & { hiddenReason?: JobPosting["hiddenReason"]; skipReason?: JobPosting["skipReason"] } }) {
+  const word = postingWord({ status: posting.status, hiddenReason: posting.hiddenReason ?? null, skipReason: posting.skipReason })
   const label = postingWordCopy[word]
   switch (word) {
     case "checking":
@@ -87,6 +87,13 @@ export function PostingStatusBadge({ posting }: { posting: Pick<JobPosting, "sta
       return (
         <Badge variant="success">
           <CircleCheck aria-hidden="true" />
+          {label}
+        </Badge>
+      )
+    case "manualApply":
+      return (
+        <Badge variant="secondary">
+          <UserRound aria-hidden="true" />
           {label}
         </Badge>
       )

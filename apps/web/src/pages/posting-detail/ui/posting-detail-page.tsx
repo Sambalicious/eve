@@ -162,6 +162,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
             // Kept mounted while its dialog is open, so a background refetch can't close it (snapshot rule).
             <div className="w-full sm:w-auto">
               <PrepareAnyway
+                manual={posting.skipReason === "unsupported_application_system"}
                 role={posting.title}
                 company={posting.company}
                 cap={anyway.cap}

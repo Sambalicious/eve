@@ -24,8 +24,16 @@ describe("postingWord (ST posting words, AC-4.1)", () => {
     }
   })
 
-  it("only the five posting words exist", () => {
-    expect(Object.values(postingWordCopy).sort()).toEqual(["Checking", "Couldn't check", "Good match", "Hidden", "Not a match"])
+  it("only the six posting words exist", () => {
+    expect(Object.values(postingWordCopy).sort()).toEqual(["Checking", "Couldn't check", "Good match", "Hidden", "Manual apply", "Not a match"])
+  })
+
+  it("v1.28.0: a job Eve cannot submit for is a manual lead, not a rejection", () => {
+    expect(postingWord({ status: "skipped", hiddenReason: null, skipReason: "unsupported_application_system" })).toBe("manualApply")
+    // Every other skip still reads as a rejection.
+    for (const skipReason of ["weak_core_match", "uncovered_mandatory_prerequisite", "no_core_responsibilities", "not_software_role", "excluded_role_family", "keyword_mismatch", "violated_rule"] as const) {
+      expect(postingWord({ status: "skipped", hiddenReason: null, skipReason }), skipReason).toBe("notMatch")
+    }
   })
 
   it("a waiting posting shows why it waits", () => {

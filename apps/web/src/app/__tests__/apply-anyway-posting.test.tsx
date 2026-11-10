@@ -126,14 +126,20 @@ describe("AA-1.2: no 'anyway' action when the server does not offer it", () => {
     expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
   })
 
-  it.each([
-    ["technology_mismatch", null],
-    ["unsupported_application_system", "Workday"],
-  ] as const)("skipped for %s", async (reason, detail) => {
-    const posting = skipped(reason, detail)
+  it("skipped for technology_mismatch offers no prepare action", async () => {
+    const posting = skipped("technology_mismatch", null)
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     await screen.findByRole("heading", { level: 1 })
     expect(screen.queryByRole("button", { name: /^Prepare documents/ })).not.toBeInTheDocument()
+  })
+
+  it("v1.28.0 skipped for unsupported_application_system offers the manual prepare action", async () => {
+    // The manual lane is not an override: Eve prepares the documents and the Candidate applies on the
+    // employer's site, so the button says "Prepare documents" and the dialog explains the manual step.
+    const posting = skipped("unsupported_application_system", "Workday")
+    openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    await screen.findByRole("heading", { level: 1 })
+    expect(screen.getByRole("button", { name: /^Prepare documents/ })).toBeVisible()
   })
 
   it.each(["checking", "waiting_to_be_checked", "not_checked", "evaluation_failed"] as const)("status %s", async (status) => {

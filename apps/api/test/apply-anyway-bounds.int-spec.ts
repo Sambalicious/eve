@@ -81,7 +81,7 @@ afterAll(async () => {
   await rm(storage, { recursive: true, force: true })
 })
 
-type State = Readonly<{ status: "ranked" | "skipped" | "excluded" | "checking" | "waiting_to_be_checked" | "not_checked" | "evaluation_failed"; skipReason?: string | null; skipDetail?: string | null; violated?: readonly string[]; evaluationFailure?: string | null }>
+type State = Readonly<{ status: "ranked" | "skipped" | "excluded" | "checking" | "waiting_to_be_checked" | "not_checked" | "evaluation_failed"; skipReason?: string | null; skipDetail?: string | null; violated?: readonly string[]; evaluationFailure?: string | null; applyMode?: "automatic" | "manual" }>
 
 const WEAK: State = { status: "skipped", skipReason: "weak_core_match" }
 const INDUSTRY: State = { status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violated: ["industry"] }
@@ -113,7 +113,7 @@ async function posting(state: State, company = `Co ${randomUUID().slice(0, 6)}`,
     requisition_id: requisition,
     apply_url: url,
     application_system: "greenhouse",
-    apply_mode: "automatic",
+    apply_mode: state.applyMode ?? "automatic",
     origin: "employer_board",
     employer_board_id: null,
     remote_board_key: null,
@@ -253,9 +253,19 @@ describe("POST /v1/applications: order of checks (AA-1, AA-2.1, AA-7.3)", () => 
     expect(await appsFor(p.id)).toEqual([])
   })
 
-  it.each(["technology_mismatch", "unsupported_application_system"])(":120 a %s skip is 409 override_not_allowed", async (skipReason) => {
-    const p = await posting({ status: "skipped", skipReason })
+  it(":120 a technology_mismatch skip is 409 override_not_allowed", async () => {
+    const p = await posting({ status: "skipped", skipReason: "technology_mismatch" })
     expect(error((await create(p.id, ack(decisionOf(WEAK)))).body).code).toBe("override_not_allowed")
+  })
+
+  it(":120 v1.28.0 (owner decision 2026-11-10) an unsupported_application_system skip prepares a manual application", async () => {
+    // The manual lane: nothing about the Match is overridden; Eve cannot submit here, so the documents
+    // are prepared and the posting stays manual (the submission layer refuses to queue or send it).
+    const state: State = { status: "skipped", skipReason: "unsupported_application_system", skipDetail: "We Work Remotely", applyMode: "manual" }
+    const p = await posting(state)
+    const response = await create(p.id, ack(decisionOf(state)))
+    expect(response.status).toBe(201)
+    expect((await appsFor(p.id)).length).toBe(1)
   })
 
   it(":135 a not_software_role posting is hidden: 409 posting_hidden", async () => {

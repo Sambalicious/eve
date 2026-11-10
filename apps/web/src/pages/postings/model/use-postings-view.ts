@@ -183,7 +183,7 @@ export function usePostingsView({
 
 /** What the tab section shows once a view has settled: the list or one of the B2 empty states. */
 /** v1.23.0 (B1): Not a match's keyword and excluded-family sections have their own empty states (F18a steps 6, 8). */
-export type PostingsContent = "list" | "filterEmpty" | "allHidden" | "criteriaEmpty" | "firstRun" | "rankedEmpty" | "skippedEmpty" | "excludedEmpty"
+export type PostingsContent = "list" | "filterEmpty" | "allHidden" | "criteriaEmpty" | "firstRun" | "rankedEmpty" | "skippedEmpty" | "manualEmpty" | "excludedEmpty"
 
 /**
  * EPIC-0006 design-spec.r1 B4 precedence for a settled page (the load error is handled
@@ -215,5 +215,5 @@ export function settledContent(view: {
   if (view.anyPending) return undefined
   // First run (nothing on any tab) shows the first-run state on every tab, as built (F18a step 8).
   if (view.anyExists === false) return "firstRun"
-  return tab === "ranked" ? "rankedEmpty" : tab === "skipped" ? "skippedEmpty" : "excludedEmpty"
+  return tab === "ranked" ? "rankedEmpty" : tab === "skipped" ? "skippedEmpty" : tab === "manual" ? "manualEmpty" : "excludedEmpty"
 }

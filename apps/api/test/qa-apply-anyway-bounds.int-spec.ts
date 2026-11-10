@@ -351,16 +351,16 @@ describe("AA-1.2 to AA-1.4 non-overridable decisions are refused and nothing is 
     expectRefused(await create(p, decision), "override_not_allowed", AA_COPY.overrideNotAllowed)
   })
 
-  it.each([
-    ["technology_mismatch", null],
-    ["unsupported_application_system", "Workday"],
-  ] as const)("apply-anyway:120 @AA-1.2 @AA-1.3 @AA-1.4 skipped for %s: applyAnyway null, create 409 override_not_allowed", async (reason, detail) => {
+  it.each([["technology_mismatch", null]] as const)(
+    "apply-anyway:120 @AA-1.2 @AA-1.3 @AA-1.4 skipped for %s: applyAnyway null, create 409 override_not_allowed",
+    async (reason, detail) => {
     const decision = skipped(reason, detail)
     const p = await posting({ decision, company: "Contoso", requisition: "CO-31" })
-    expect((await postingDetail(p)).applyAnyway).toBeNull()
-    expectRefused(await create(p, decision), "override_not_allowed", AA_COPY.overrideNotAllowed)
-    expect(await applicationsFor(database.db, p.id)).toEqual([])
-  })
+      expect((await postingDetail(p)).applyAnyway).toBeNull()
+      expectRefused(await create(p, decision), "override_not_allowed", AA_COPY.overrideNotAllowed)
+      expect(await applicationsFor(database.db, p.id)).toEqual([])
+    }
+  )
 
   it("apply-anyway:135 @AA-1.2 @AA-1.4 a not_software_role posting is hidden: create 409 posting_hidden", async () => {
     const decision = skipped("not_software_role")
@@ -1737,7 +1737,7 @@ describe("migration 0026-apply-anyway-bounds (AA-2.7, AA-7.6)", () => {
     const name = Object.keys(all).find((key) => NAME_PATTERN.test(key))
     expect(name, "a migration named NNNN-apply-anyway-bounds (api-contract.md v1.24.0, 0026 unless renumbered at merge, D19)").toBeDefined()
     // Merge with main 0422b14 (D19): EPIC-0002 B1's 0027-preferences-version merged after it and is the only later one.
-    expect(Object.keys(all).sort().filter((key) => key > name!), "only B1's 0027 and ATS 0028 to 0030 and EPIC-0010 0031 and stuck checking 0032 and EPIC-0011 0033 and EPIC-0012 0034 follow the bounds migration").toEqual(["0027-preferences-version", "0028-ats-skills", "0029-ats-fit", "0030-ats-minimum", "0031-pasted-description", "0032-stuck-checking", "0033-simplify-eve", "0034-forward-statements"])
+    expect(Object.keys(all).sort().filter((key) => key > name!), "only B1's 0027 and ATS 0028 to 0030 and EPIC-0010 0031 and stuck checking 0032 and EPIC-0011 0033 and EPIC-0012 0034 follow the bounds migration").toEqual(["0027-preferences-version", "0028-ats-skills", "0029-ats-fit", "0030-ats-minimum", "0031-pasted-description", "0032-stuck-checking", "0033-simplify-eve", "0034-forward-statements", "0035-manual-apply-lane"])
     return { name: name!, module: all[name!]! }
   }
 

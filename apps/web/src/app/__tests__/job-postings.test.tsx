@@ -67,16 +67,43 @@ describe("Job Postings list (F4)", () => {
       "Your profile doesn't show a required prerequisite for this job: \"Professional Kotlin Android experience\".",
       "Your profile doesn't back enough of the core responsibilities.",
       "Eve found no core responsibilities in this job, so it can't check the match.",
-      "You'll apply on the employer's site",
     ]) {
       expect(await within(region).findByText(text)).toBeVisible()
     }
     // R4: no Manual Application badge and no Skipped or Excluded words; every row reads Not a match.
     expect(within(region).queryByText("Manual Application")).not.toBeInTheDocument()
-    expect(within(region).getAllByText("Not a match")).toHaveLength(5)
+    expect(within(region).getAllByText("Not a match")).toHaveLength(4)
     // An excluded row explains itself with the violated rule, never "All rules met" (break-ui finding 3).
     const excludedRow = within(region).getByText("This job needs a location that doesn't fit your criteria.").closest("tr")!
     expect(excludedRow).not.toHaveTextContent("All rules met")
+  })
+
+  it("v1.28.0: jobs Eve cannot submit for are on their own Manual apply tab, with the employer-site line", async () => {
+    const { user, currentPath } = openDiscovery("/postings", {
+      postings: [
+        rankedPosting({ status: "skipped", rank: null, skipReason: "weak_core_match" }),
+        rankedPosting({
+          status: "skipped",
+          rank: null,
+          skipReason: "unsupported_application_system",
+          skipDetail: "We Work Remotely",
+          applicationSystem: "We Work Remotely",
+          applyMode: "manual",
+          applicationUrl: "https://weworkremotely.com/jobs/1",
+          applyUrl: "https://weworkremotely.com/jobs/1",
+        }),
+      ],
+    })
+
+    await user.click(await screen.findByRole("tab", { name: "Manual apply" }))
+    expect(currentPath()).toBe("/postings?tab=manual")
+    const region = await table()
+    expect(await within(region).findByText("You'll apply on the employer's site")).toBeVisible()
+    expect(within(region).getAllByText("Manual apply")).toHaveLength(1)
+    // The weak match stays on Not a match.
+    await user.click(screen.getByRole("tab", { name: "Not a match" }))
+    const notMatch = await table()
+    expect(within(notMatch).queryByText("You'll apply on the employer's site")).toBeNull()
   })
 
   it("formats large Match counts with separators (break-ui finding 2)", async () => {

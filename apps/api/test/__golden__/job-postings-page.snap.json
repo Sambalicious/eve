@@ -63,10 +63,28 @@
       ]
     },
     {
+      "tab": "manual",
+      "families": "",
+      "keyword": "",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-95",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
       "tab": "skipped",
       "families": "",
       "keyword": "",
-      "totalCount": 17,
+      "totalCount": 16,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -105,15 +123,15 @@
               "rank": null
             },
             {
-              "id": "golden-95",
-              "rank": null
-            },
-            {
               "id": "golden-22",
               "rank": null
             },
             {
               "id": "golden-21",
+              "rank": null
+            },
+            {
+              "id": "golden-18",
               "rank": null
             }
           ],
@@ -236,6 +254,19 @@
             }
           ],
           "nextCursorIsNull": false
+        }
+      ]
+    },
+    {
+      "tab": "manual",
+      "families": "senior_frontend",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
         }
       ]
     },
@@ -380,6 +411,19 @@
       ]
     },
     {
+      "tab": "manual",
+      "families": "technical_lead",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
       "tab": "skipped",
       "families": "technical_lead",
       "keyword": "",
@@ -437,6 +481,19 @@
       ]
     },
     {
+      "tab": "manual",
+      "families": "fullstack",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
       "tab": "skipped",
       "families": "fullstack",
       "keyword": "",
@@ -494,6 +551,19 @@
       ]
     },
     {
+      "tab": "manual",
+      "families": "product_engineering",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
       "tab": "skipped",
       "families": "product_engineering",
       "keyword": "",
@@ -546,6 +616,19 @@
               "rank": 34
             }
           ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "manual",
+      "families": "backend",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
           "nextCursorIsNull": true
         }
       ]
@@ -612,7 +695,7 @@
       ]
     },
     {
-      "tab": "skipped",
+      "tab": "manual",
       "families": "mobile",
       "keyword": "",
       "totalCount": 1,
@@ -625,6 +708,19 @@
               "rank": null
             }
           ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "mobile",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
           "nextCursorIsNull": true
         }
       ]
@@ -669,6 +765,19 @@
               "rank": 35
             }
           ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "manual",
+      "families": "devops_platform",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
           "nextCursorIsNull": true
         }
       ]
@@ -722,6 +831,19 @@
               "rank": 37
             }
           ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "manual",
+      "families": "people_management",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
           "nextCursorIsNull": true
         }
       ]
@@ -775,6 +897,19 @@
               "rank": 33
             }
           ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "manual",
+      "families": "other",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
           "nextCursorIsNull": true
         }
       ]
@@ -841,7 +976,7 @@
       ]
     },
     {
-      "tab": "skipped",
+      "tab": "manual",
       "families": "backend,mobile",
       "keyword": "",
       "totalCount": 1,
@@ -854,6 +989,19 @@
               "rank": null
             }
           ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "skipped",
+      "families": "backend,mobile",
+      "keyword": "",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
           "nextCursorIsNull": true
         }
       ]
@@ -920,6 +1068,19 @@
       ]
     },
     {
+      "tab": "manual",
+      "families": "",
+      "keyword": "react",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
       "tab": "skipped",
       "families": "",
       "keyword": "react",
@@ -977,6 +1138,19 @@
               "rank": 21
             }
           ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "manual",
+      "families": "",
+      "keyword": "Réact",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
           "nextCursorIsNull": true
         }
       ]
@@ -1085,10 +1259,28 @@
       ]
     },
     {
+      "tab": "manual",
+      "families": "",
+      "keyword": "engineer",
+      "totalCount": 1,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [
+            {
+              "id": "golden-95",
+              "rank": null
+            }
+          ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
       "tab": "skipped",
       "families": "",
       "keyword": "engineer",
-      "totalCount": 17,
+      "totalCount": 16,
       "waitingToBeCheckedCount": 1,
       "pages": [
         {
@@ -1127,15 +1319,15 @@
               "rank": null
             },
             {
-              "id": "golden-95",
-              "rank": null
-            },
-            {
               "id": "golden-22",
               "rank": null
             },
             {
               "id": "golden-21",
+              "rank": null
+            },
+            {
+              "id": "golden-18",
               "rank": null
             }
           ],
@@ -1216,6 +1408,19 @@
               "rank": 34
             }
           ],
+          "nextCursorIsNull": true
+        }
+      ]
+    },
+    {
+      "tab": "manual",
+      "families": "backend",
+      "keyword": "engineer",
+      "totalCount": 0,
+      "waitingToBeCheckedCount": 1,
+      "pages": [
+        {
+          "postings": [],
           "nextCursorIsNull": true
         }
       ]

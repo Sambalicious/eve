@@ -3,8 +3,8 @@ import { keywordFoldsToEmpty, postingKeywordSchema } from "@eve/contracts"
 import { ROLE_FAMILIES, type PostingFilter, type PostingsTab, type RoleFamily } from "@/entities/job-posting"
 
 /** The tabs the page shows (AC-4.5). The API tabs behind them are unchanged: Good matches is `ranked`, Not a match is `skipped` plus `excluded_family`. */
-export type PostingsWebTab = "good" | "not_a_match" | "all"
-export const POSTINGS_TABS: readonly PostingsWebTab[] = ["good", "not_a_match", "all"]
+export type PostingsWebTab = "good" | "manual" | "not_a_match" | "all"
+export const POSTINGS_TABS: readonly PostingsWebTab[] = ["good", "manual", "not_a_match", "all"]
 
 /** Old URL values map onto the new ones; `excluded_family` also scrolls to its section. */
 const LEGACY_TABS: Readonly<Record<string, PostingsWebTab>> = { ranked: "good", skipped: "not_a_match", excluded_family: "not_a_match" }
@@ -12,6 +12,7 @@ const LEGACY_TABS: Readonly<Record<string, PostingsWebTab>> = { ranked: "good", 
 /** Where each web tab reads from. Not a match reads `skipped` first, then `excluded_family`. */
 export const API_TABS: Readonly<Record<PostingsWebTab, readonly PostingsTab[]>> = {
   good: ["ranked"],
+  manual: ["manual"],
   not_a_match: ["skipped", "excluded_family"],
   all: ["all"],
 }

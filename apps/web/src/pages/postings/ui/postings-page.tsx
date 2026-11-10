@@ -1,6 +1,6 @@
 import { useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { BriefcaseBusiness, CircleAlert, Clock, EyeOff, ListChecks, SearchX } from "lucide-react"
+import { BriefcaseBusiness, CircleAlert, Clock, EyeOff, ListChecks, SearchX, UserRound } from "lucide-react"
 import { Link } from "react-router-dom"
 import { useScrollToHash } from "@/shared/lib/use-scroll-to-hash"
 import { cn } from "cn"
@@ -154,6 +154,8 @@ export function PostingsPage() {
                     <CriteriaEmptyState />
                   ) : content === "skippedEmpty" ? (
                     <QuietEmpty icon={<ListChecks />} title={jobPostingCopy.emptySkipped.title} description={jobPostingCopy.emptySkipped.text} />
+                  ) : content === "manualEmpty" ? (
+                    <QuietEmpty icon={<UserRound />} title={jobPostingCopy.emptyManual.title} description={jobPostingCopy.emptyManual.text} />
                   ) : content === "excludedEmpty" ? (
                     <ExcludedFamiliesEmpty anyExcluded={anyExcluded} />
                   ) : (

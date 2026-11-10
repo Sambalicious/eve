@@ -80,6 +80,8 @@ export type PageRow = Readonly<
 const SKIPPED_STATUSES = ["excluded", "skipped"] as const
 /** EPIC-0002 B1 (D17): the reason that moves a skip from Skipped by rules and All to Excluded families. */
 const EXCLUDED_FAMILY = sql.lit("excluded_role_family")
+/** v1.28.0 manual lane: skipped only because Eve cannot submit through the employer's system. */
+const MANUAL_APPLY = sql.lit("unsupported_application_system")
 
 /** A Candidate's tier sort keys (`rankTiersOf(preferences.roleFamilyTiers)`), one per catalog family. */
 export type TierMap = Readonly<Record<RoleFamily, number>>
@@ -151,7 +153,13 @@ function tabParts(alias: string, tab: PostingsTabValue): RawBuilder<unknown>[] {
   const status = sql.ref(`${alias}.status`)
   const reason = sql.ref(`${alias}.skip_reason`)
   if (tab === "ranked") return [sql`${status} = 'ranked'`]
-  if (tab === "skipped") return [sql`${status} in (${sql.join(SKIPPED_STATUSES.map((value) => sql.lit(value)))})`, sql`${reason} is distinct from ${EXCLUDED_FAMILY}`]
+  if (tab === "manual") return [sql`${status} = 'skipped'`, sql`${reason} is not distinct from ${MANUAL_APPLY}`]
+  if (tab === "skipped")
+    return [
+      sql`${status} in (${sql.join(SKIPPED_STATUSES.map((value) => sql.lit(value)))})`,
+      sql`${reason} is distinct from ${EXCLUDED_FAMILY}`,
+      sql`${reason} is distinct from ${MANUAL_APPLY}`,
+    ]
   if (tab === "excluded_family") return [sql`${status} = 'skipped'`, sql`${reason} = ${EXCLUDED_FAMILY}`]
   return [sql`not (${status} = 'skipped' and ${reason} is not distinct from ${EXCLUDED_FAMILY})`]
 }
