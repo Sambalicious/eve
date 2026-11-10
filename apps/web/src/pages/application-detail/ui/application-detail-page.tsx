@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query"
-import { useEffect, useRef, type ReactNode } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useEffect, useRef, type ReactNode } from "react"
 import { FileQuestion, Hand, Info, LoaderCircle, TriangleAlert, UserRound } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 
@@ -15,6 +15,7 @@ import { EligibilityPanel, MatchPanel } from "@/components/posting-evidence"
 import {
   applicationCopy,
   applicationName,
+  applicationsQueryKey,
   boardUiCopy,
   applicationQueryOptions,
   ApplicationStatusBadge,
@@ -53,6 +54,7 @@ import { GenerateDocumentsButton } from "@/features/generate-documents"
 import { OutcomesList } from "@/features/record-outcome"
 import { RemoveFromQueue, useRemoveFromQueue } from "@/features/remove-from-queue"
 import { FormAnswersPanel } from "@/features/review-sample"
+import { OutreachSection } from "@/features/outreach-messages"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate, formatWatDateTime, watToday } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
@@ -136,6 +138,12 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const sent = submission ? howSent(submission) : null
   const line = submission ? statusLine(app, submission) : null
   const initialTab = useHashTab()
+  const queryClient = useQueryClient()
+  // A 404 from any outreach route means the details are gone: the record read decides what shows.
+  const outreachUnavailable = useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: applicationsQueryKey }),
+    [queryClient]
+  )
   useFocusHash(app.state === "documents_ready", submission !== undefined)
   const titleRef = useFocusTitleOnArrival()
   // "Generate again" also redoes ready documents (after a new Career Profile version, say) until the
@@ -311,6 +319,13 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-7 border-t pt-7 xl:col-span-5 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
+          <OutreachSection
+            applicationId={app.id}
+            applicationName={applicationName(app)}
+            roleTitle={app.roleTitle}
+            company={app.company}
+            onUnavailable={outreachUnavailable}
+          />
           {posting.data?.eligibility && (
             <EligibilityPanel eligibility={posting.data.eligibility} employmentType={posting.data.employmentType} />
           )}
