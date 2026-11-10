@@ -24,6 +24,7 @@ const BODY_SIZE = 10.5
 const HEADING_SIZE = 11.5
 const NAME_SIZE = 19
 const CONTACT_SIZE = 9.5
+const HEADLINE_SIZE = 11
 const ROLE_SIZE = 11
 /** Between contact lines on the one centred contact line. */
 const CONTACT_SEPARATOR = " \u2022 "
@@ -74,6 +75,9 @@ export async function renderPdf(content: DocumentContent, contact: ContactHeader
     else rows.push(line)
   }
   for (const row of rows) text(row, "Helvetica", CONTACT_SIZE, 0, "center")
+  // Rule 1 (EPIC-0012): the backend's headline line, in the order `plainTextOf` gives it.
+  const headline = content.kind === "resume" ? content.headline?.trim() : undefined
+  if (headline) text(headline, "Helvetica", HEADLINE_SIZE, 0, "center")
   pdf.moveDown(0.6)
 
   if (content.kind === "cover_letter") {
@@ -200,6 +204,9 @@ export async function renderDocx(content: DocumentContent, contact: ContactHeade
   if (contact.lines.length > 0) {
     children.push(new Paragraph({ children: [run(contact.lines.join(CONTACT_SEPARATOR), false, CONTACT_SIZE * 2)], alignment: AlignmentType.CENTER, spacing: { after: 160 } }))
   }
+  // Rule 1 (EPIC-0012): the backend's headline line, under the contact lines.
+  const headline = content.kind === "resume" ? content.headline?.trim() : undefined
+  if (headline) children.push(new Paragraph({ children: [run(headline, false, HEADLINE_SIZE * 2)], alignment: AlignmentType.CENTER, spacing: { after: 160 } }))
   if (content.kind === "cover_letter") {
     children.push(
       body(content.greeting),

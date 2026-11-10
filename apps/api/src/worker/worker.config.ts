@@ -20,6 +20,9 @@ const workerEnvSchema = z.object({
   SUBMISSION_EGRESS_ALLOWLIST_FILE: z.string().trim().min(1).default("/data/egress/allowlist.txt"),
   /** Repair wave 3 (SEC-515): the form agent is off unless this is exactly "1" (default "0"). */
   SUBMISSION_FORM_AGENT_ENABLED: z.string().optional(),
+  /** EPIC-0012: the worker runs document generation too, so it reads the same two flags (on only for "1"). */
+  DOCUMENT_BRIDGES_ENABLED: z.string().optional(),
+  DOCUMENT_DIRECTION_ENABLED: z.string().optional(),
   /** JSON object: application host -> reviewed extra hosts its form needs. */
   SUBMISSION_REVIEWED_HOSTS_FILE: z.string().trim().min(1).optional(),
   /** Slice 6: the daily summary job is off unless this is exactly "1". */
@@ -47,6 +50,10 @@ export type WorkerConfig = Readonly<{
   candidateStorageDir: string
   /** Off unless SUBMISSION_FORM_AGENT_ENABLED=1. */
   formAgentEnabled?: boolean
+  /** Off unless DOCUMENT_BRIDGES_ENABLED=1 (EPIC-0012 rule 2). */
+  documentBridgesEnabled?: boolean
+  /** Off unless DOCUMENT_DIRECTION_ENABLED=1 (EPIC-0012 rule 4). */
+  documentDirectionEnabled?: boolean
   /** Null: no browser, so the worker cannot submit (the default). */
   browser?: BrowserConfig | null
   /** Slice 6. Null: no Gmail SMTP settings, so nothing is sent and outbox rows stay pending. */
@@ -79,6 +86,8 @@ export function parseWorkerConfig(env: Readonly<Record<string, string | undefine
     anthropic: anthropicConfig(result.data.ANTHROPIC_API_KEY, result.data.ANTHROPIC_MODEL, result.data.ANTHROPIC_DOCUMENTS_MODEL),
     candidateStorageDir: result.data.CANDIDATE_STORAGE_DIR,
     formAgentEnabled: result.data.SUBMISSION_FORM_AGENT_ENABLED === "1",
+    documentBridgesEnabled: result.data.DOCUMENT_BRIDGES_ENABLED === "1",
+    documentDirectionEnabled: result.data.DOCUMENT_DIRECTION_ENABLED === "1",
     browser:
       result.data.SUBMISSION_BROWSER_ENABLED === "1"
         ? {

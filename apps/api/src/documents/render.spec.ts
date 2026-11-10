@@ -53,6 +53,24 @@ describe("PDF rendering (AC 5.2)", () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)
   })
 
+  it("prints the backend headline under the contact lines, before the sections", async () => {
+    const headlined: ResumeContent = { ...RESUME, headline: "Senior Frontend Engineer" }
+    const pdf = await renderPdf(headlined, CONTACT)
+    expect(await verifyPdfText(pdf, headlined, CONTACT)).toEqual({ ok: true })
+    expect(wordIntegrity(await renderPdf(headlined, CONTACT, { compress: false }), headlined, CONTACT)).toEqual({ ok: true })
+    const text = await extractPdfText(pdf)
+    const at = text.indexOf("Senior Frontend Engineer")
+    expect(at).toBeGreaterThan(text.indexOf("ada@example.com"))
+    expect(at).toBeLessThan(text.indexOf("SUMMARY"))
+  })
+
+  it("a resume without a headline renders exactly as before", async () => {
+    const without: ResumeContent = { ...RESUME, headline: null }
+    expect(await extractPdfText(await renderPdf(without, CONTACT))).toBe(await extractPdfText(await renderPdf(RESUME, CONTACT)))
+    expect(plainTextOf(without, CONTACT)).toEqual(plainTextOf(RESUME, CONTACT))
+    expect(await verifyPdfText(await renderPdf(without, CONTACT), without, CONTACT)).toEqual({ ok: true })
+  })
+
   it("verification fails when the PDF does not contain the source text", async () => {
     const pdf = await renderPdf(RESUME, CONTACT)
     const other: ResumeContent = { ...RESUME, skills: [{ text: "Kubernetes, Rust", factIds: ["F1"] }] }
@@ -160,6 +178,17 @@ describe("DOCX rendering (AC 5.2)", () => {
     const mammoth = await import("mammoth")
     const { value } = await mammoth.extractRawText({ buffer: docx })
     for (const line of plainTextOf(laidOut, CONTACT)) expect(value).toContain(line)
+  })
+
+  it("prints the backend headline under the contact lines, and adds nothing without one", async () => {
+    const mammoth = await import("mammoth")
+    const headlined: ResumeContent = { ...RESUME, headline: "Senior Frontend Engineer" }
+    const { value } = await mammoth.extractRawText({ buffer: await renderDocx(headlined, CONTACT) })
+    const at = value.indexOf("Senior Frontend Engineer")
+    expect(at).toBeGreaterThan(value.indexOf("ada@example.com"))
+    expect(at).toBeLessThan(value.indexOf("SUMMARY"))
+    const without: ResumeContent = { ...RESUME, headline: null }
+    expect((await mammoth.extractRawText({ buffer: await renderDocx(without, CONTACT) })).value).toBe((await mammoth.extractRawText({ buffer: await renderDocx(RESUME, CONTACT) })).value)
   })
 
   it("the resume headings are Word headings, in one column", async () => {

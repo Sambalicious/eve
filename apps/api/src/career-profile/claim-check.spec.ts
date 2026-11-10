@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { headingClaimsMissing, factClaimsMissing } from "./claim-check.js"
+import { headingClaimsMissing, factClaimsMissing, unsupportedScopeVerbs } from "./claim-check.js"
 
 const BRIGHTWAVE = "Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024"
 const HEADING_QUOTE = "Brightwave Ltd, Senior Frontend Engineer, 2021-2024"
@@ -53,6 +53,26 @@ describe("factClaimsMissing normalisation (false-drop guards)", () => {
     ["a decimal", "Raised NPS by 4.5 points", "raised NPS by 4 points", ["4.5"]],
   ])("drops %s", (_label, fact, quote, missing) => {
     expect(factClaimsMissing(fact, quote)).toEqual(missing)
+  })
+})
+
+describe("unsupportedScopeVerbs: only the whole fact is the fact's own wording (Revision 1, R1)", () => {
+  it("a 3+ word excerpt with the verb in a non-doer position is still unsupported", () => {
+    expect(unsupportedScopeVerbs("managed by the finance team", ["Tested a billing project managed by the finance team"])).toEqual(["managed"])
+  })
+
+  it("'manage the budget' from 'Did not manage the budget' is unsupported, so it goes to the judge", () => {
+    expect(unsupportedScopeVerbs("manage the budget", ["Did not manage the budget"])).toEqual(["manage"])
+  })
+
+  it("the whole fact text passes, compared without case, extra spaces or one trailing full stop", () => {
+    expect(unsupportedScopeVerbs("Did not manage the budget", ["Did not manage the budget"])).toEqual([])
+    expect(unsupportedScopeVerbs("  did   not manage the budget. ", ["Did not manage the budget"])).toEqual([])
+  })
+
+  it("the whole fact text passes although the validator holds it with its section heading", () => {
+    const support = "Supported a payments migration led by the platform team. Platform Analyst, Northwind Energy"
+    expect(unsupportedScopeVerbs("Supported a payments migration led by the platform team", [support])).toEqual([])
   })
 })
 

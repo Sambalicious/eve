@@ -106,7 +106,7 @@ export class DocumentsRepository {
       tx
         .selectFrom("job_posting as p")
         .innerJoin("candidate_posting as cp", (join) => join.onRef("cp.job_posting_id", "=", "p.id").on("cp.candidate_id", "=", candidateId))
-        .select(["p.id", "cp.status", "p.application_url", "p.requisition_id", "p.company", "p.title", "p.posting_text", "p.apply_mode", "p.technologies", "p.ats_skills"])
+        .select(["p.id", "cp.status", "p.application_url", "p.requisition_id", "p.company", "p.title", "p.posting_text", "p.apply_mode", "p.technologies", "p.ats_skills", "p.forward_statements"])
         .where("p.id", "=", id)
         .executeTakeFirst()
     )

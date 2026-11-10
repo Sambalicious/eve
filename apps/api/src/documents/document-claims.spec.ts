@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import type { CoverLetterContent, ResumeContent } from "./document-model.js"
-import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
+import type { AtsKeyword } from "../ats/ats-score.js"
+import type { CoverLetterContent, DocumentContent, DocumentLine, ResumeContent } from "./document-model.js"
+import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, postingTerms, settleCappedLetter, validateDocument } from "./document-claims.js"
+import { capLetterKeywords } from "./letter-keyword-cap.js"
+import { meaningKey } from "./line-text.js"
 
 /** Gherkin r5 tailored-documents.feature background. */
 const FACTS = new Map([
@@ -10,6 +13,27 @@ const FACTS = new Map([
   ["F3", "Mentored 6 junior developers"],
   ["F4", "Cut release cycle from 2 weeks to 3 days"],
 ])
+
+/** Every line in the document, as if the meaning check supported it (Revision 2, R15: text plus its facts). */
+function allLineTexts(content: DocumentContent): Set<string> {
+  const lines = content.kind === "cover_letter" ? content.paragraphs : [
+    ...content.summary,
+    ...content.experience.flatMap((entry) => [entry.heading, ...entry.bullets]),
+    ...content.skills,
+    ...content.education,
+  ]
+  return new Set(lines.map((line) => meaningKey(line.text, line.factIds)))
+}
+
+/** Validate a document whose reworded lines the judge supported. */
+function validateJudged(
+  content: DocumentContent,
+  facts: ReadonlyMap<string, string> = FACTS,
+  target: { employer: string; roleTitle: string } | null = null,
+  posting: ReturnType<typeof postingGuard> | null = null
+) {
+  return validateDocument(content, facts, target, null, allLineTexts(content), posting)
+}
 
 function resume(line: string, factIds: readonly string[]): ResumeContent {
   return {
@@ -39,11 +63,11 @@ describe("every claim maps to a Career Profile fact (AC 5.3)", () => {
       skills: [{ text: "React, TypeScript", factIds: ["F1"] }],
       education: [],
     }
-    expect(validateDocument(content, FACTS)).toEqual({ ok: true })
+    expect(validateJudged(content)).toEqual({ ok: true })
   })
 
   it("rephrasing and reordering is allowed (gherkin: maps to F1)", () => {
-    expect(validateDocument(resume("Shipped a merchant dashboard from zero to production in React and TypeScript", ["F1"]), FACTS)).toEqual({ ok: true })
+    expect(validateJudged(resume("Shipped a merchant dashboard from zero to production in React and TypeScript", ["F1"]))).toEqual({ ok: true })
   })
 
   it.each([
@@ -99,7 +123,7 @@ describe("every claim maps to a Career Profile fact (AC 5.3)", () => {
       closingLine: "I would welcome the chance to discuss how I can contribute to Acme Payments.",
       closing: "Kind regards,",
     }
-    expect(validateDocument(letter, FACTS, { employer: "Acme Payments", roleTitle: "Senior Frontend Engineer" })).toEqual({ ok: true })
+    expect(validateJudged(letter, FACTS, { employer: "Acme Payments", roleTitle: "Senior Frontend Engineer" })).toEqual({ ok: true })
   })
 
   it("a model line naming the target employer is blocked", () => {
@@ -191,7 +215,7 @@ describe("repair wave 3: no model-written line may name the target employer or r
   })
 
   it("a past employer that shares a word with the target is checked as a claim, not as the target", () => {
-    expect(validateDocument(letter("I built a React and TypeScript merchant dashboard used by 40 merchants at Brightwave Ltd", ["F1"]), PROBE_FACTS, TB)).toEqual({ ok: true })
+    expect(validateJudged(letter("I built a React and TypeScript merchant dashboard used by 40 merchants at Brightwave Ltd", ["F1"]), PROBE_FACTS, TB)).toEqual({ ok: true })
   })
 
   it.each(["Brightwave Health", "brightwave health", "BRIGHTWAVE HEALTH"])("the employer is matched as a whole phrase: %s", (name) => {
@@ -210,7 +234,7 @@ describe("repair wave 3: no model-written line may name the target employer or r
       closingLine: "I would welcome the chance to discuss how I can contribute to Acme Payments.",
       closing: "Kind regards,",
     }
-    expect(validateDocument(full, PROBE_FACTS, T)).toEqual({ ok: true })
+    expect(validateJudged(full, PROBE_FACTS, T)).toEqual({ ok: true })
   })
 })
 
@@ -232,7 +256,7 @@ describe("repair wave 2: contact details never appear in a document line (SEC-40
 
   it("a city or country alone is not a contact detail", () => {
     const facts = new Map([...FACTS, ["F1", "Built a React dashboard in Lagos, Nigeria"]])
-    expect(validateDocument(resume("Built a React dashboard in Lagos, Nigeria.", ["F1"]), facts, null, CONTACT)).toEqual({ ok: true })
+    expect(validateJudged(resume("Built a React dashboard in Lagos, Nigeria.", ["F1"]), facts)).toEqual({ ok: true })
   })
 
   it.each(["linkedin.com/in/ada-okafor", "github.com/ada", "ada.dev", "https://ada.dev/cv"])("a contact line with a dotted host or path is identifying: %s (SEC-401 residual)", (link) => {
@@ -242,7 +266,7 @@ describe("repair wave 2: contact details never appear in a document line (SEC-40
   })
 
   it("dates and ranges are not phone numbers", () => {
-    expect(validateDocument(resume("Senior Frontend Engineer at Brightwave Ltd, 2021–2024", ["F2"]), FACTS, null, CONTACT)).toEqual({ ok: true })
+    expect(validateJudged(resume("Senior Frontend Engineer at Brightwave Ltd, 2021–2024", ["F2"]))).toEqual({ ok: true })
   })
 })
 
@@ -258,7 +282,7 @@ describe("repair wave 2: more number forms and small capitals (SEC-405, SEC-406)
   })
 
   it("Arabic-Indic digits matching the fact pass", () => {
-    expect(validateDocument(resume("Mentored ٦ junior developers", ["F3"]), FACTS)).toEqual({ ok: true })
+    expect(validateJudged(resume("Mentored ٦ junior developers", ["F3"]))).toEqual({ ok: true })
   })
 
   it.each(["Built the dashboard at ɢᴏᴏɢʟᴇ", "Built the dashboard at sᴛʀɪᴘᴇ"])("small capitals are a proper noun: %s", (text) => {
@@ -313,7 +337,7 @@ describe("repair: natural sentence openers in cover-letter body lines (F-QA4-07)
     ["This pipeline handled about 2.5 million events per day.", "WH"],
     ["During that time I mentored 6 engineers.", "MEN"],
   ])("passes: %s", (text, factId) => {
-    expect(validateDocument(letter(text, [factId]), QA_FACTS, TB)).toEqual({ ok: true })
+    expect(validateJudged(letter(text, [factId]), QA_FACTS, TB)).toEqual({ ok: true })
   })
 
   it.each([
@@ -358,7 +382,7 @@ describe("SEC-404: lower-case nouns must come from the cited facts", () => {
     ["Mentoring junior developers is part of how I work.", ["F3"]],
     ["I really enjoy building products from scratch with my team.", ["F1"]],
   ])("passes: %s", (line, ids) => {
-    expect(validateDocument(resume(line, ids), FACTS)).toEqual({ ok: true })
+    expect(validateJudged(resume(line, ids))).toEqual({ ok: true })
   })
 })
 
@@ -381,7 +405,7 @@ describe("CR4-01: numbers come in order from one cited fact", () => {
     ["I cut our release cycle from 2 weeks to 3 days and mentored 6 junior developers.", ["F3", "F4"]],
     ["As a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024, I cut our release cycle from 2 weeks to 3 days.", ["F2", "F4"]],
   ])("passes: %s", (line, ids) => {
-    expect(validateDocument(resume(line, ids), FACTS)).toEqual({ ok: true })
+    expect(validateJudged(resume(line, ids))).toEqual({ ok: true })
   })
 })
 
@@ -438,10 +462,11 @@ describe("a tailored line that goes too far falls back instead of blocking", () 
       ],
     }
     const target = { employer: "Acme", roleTitle: "Engineer" }
-    const { letter: fixed, dropped } = dropUnsupportedSentences(letter, FACTS, target, null)
+    const supported = new Set([meaningKey("I cut our release cycle from 2 weeks to 3 days.", ["F4"])])
+    const { letter: fixed, dropped } = dropUnsupportedSentences(letter, FACTS, target, null, supported)
     expect(dropped).toBe(2)
     expect(fixed.paragraphs.map((p) => p.text)).toEqual(["I mentored 6 junior developers.", "I cut our release cycle from 2 weeks to 3 days."])
-    expect(validateDocument(fixed, FACTS, target)).toEqual({ ok: true })
+    expect(validateJudged(fixed, FACTS, target)).toEqual({ ok: true })
   })
 
   it("never trims a letter line that names the target employer", () => {
@@ -462,8 +487,8 @@ describe("smarter word matching and the meaning check", () => {
     ["F8", "Identified and resolved stability issues"],
   ])
   it("accepts derived forms and plain verbs of the facts' own words", () => {
-    expect(validateDocument(resume("Applied functional patterns to make code predictable and reusable.", ["F7"]), WORDS)).toEqual({ ok: true })
-    expect(validateDocument(resume("Fixed stability issues.", ["F8"]), WORDS)).toEqual({ ok: true })
+    expect(validateJudged(resume("Applied functional patterns to make code predictable and reusable.", ["F7"]), WORDS)).toEqual({ ok: true })
+    expect(validateJudged(resume("Fixed stability issues.", ["F8"]), WORDS)).toEqual({ ok: true })
   })
 
   it("sends only lines whose numbers and names already come from their facts", () => {
@@ -476,7 +501,450 @@ describe("smarter word matching and the meaning check", () => {
   })
 
   it("a meaning-checked line still needs its numbers from one fact", () => {
-    const checked = new Set(["Mentored 6 junior developers weekly for 3 days."])
+    const checked = new Set([meaningKey("Mentored 6 junior developers weekly for 3 days.", ["F3"])])
     expect(validateDocument(resume("Mentored 6 junior developers weekly for 3 days.", ["F3"]), FACTS, null, null, checked).ok).toBe(false)
+  })
+
+  // Review fix (post-R26): a verdict is keyed by the line's text and the facts it cites (R15). A set holding
+  // the bare text released any line with that text, whatever it cited, so the fallback is gone.
+  it("a verdict for the text alone releases nothing", () => {
+    const text = "Applied functional patterns to make code predictable and reusable."
+    expect(validateDocument(resume(text, ["F7"]), WORDS, null, null, new Set([text])).ok).toBe(false)
+    expect(validateDocument(resume(text, ["F7"]), WORDS, null, null, new Set([meaningKey(text, ["F7"])])).ok).toBe(true)
+  })
+})
+
+// EPIC-0012 rule 2 (design 1a to 1f): the posting lends lower-case wording only, and only when the
+// meaning check says the same work is described. Every other borrowed word fails in code first. The
+// service passes an empty `meaningChecked` set both when the judge answers false and when the call fails.
+describe("EPIC-0012 rule 2: posting terms, hard fails and the scope-verb fix", () => {
+  const FACTS = new Map([
+    ["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"],
+    ["PAY", "Supported the payments migration"],
+  ])
+  const POSTING =
+    "Renewable energy developer. Build wind farm models and report on renewable energy projects. Carbon accounting and sustainability reporting matter. We seek a sustainability consultant."
+  const GUARD = postingGuard(POSTING, "Sustainability Consultant", ["carbon accounting"])
+  const BRIDGE = "Built wind farm financial models for renewable energy projects, forecasting revenue and cost."
+
+  const summary = (text: string, factId = "WIND"): ResumeContent => ({ kind: "resume", summary: [{ text, factIds: [factId] }], experience: [], skills: [], education: [] })
+  const bullet = (text: string, factId = "WIND"): ResumeContent => ({
+    kind: "resume",
+    summary: [],
+    experience: [{ heading: { text: "Built wind farm financial models", factIds: [factId] }, bullets: [{ text, factIds: [factId] }] }],
+    skills: [],
+    education: [],
+  })
+  const line = (text: string, factId = "WIND"): DocumentLine => ({ text, factIds: [factId] })
+  const checked = (text: string): Set<string> => new Set([meaningKey(text, ["WIND"])])
+
+  it("derives at most two posting terms from the line and the posting", () => {
+    expect(postingTerms(line(BRIDGE), FACTS, GUARD)).toEqual(["renewable", "energy"])
+    expect(postingTerms(line(BRIDGE), FACTS, postingGuard(POSTING, "Sustainability Consultant", [], false))).toEqual([])
+  })
+
+  it("reads the posting title for its role noun, skipping brackets, stop words and a level", () => {
+    expect(postingGuard(POSTING, "Sustainability Consultant (m/f/d)").roleNouns).toContain("consultant")
+    expect(postingGuard(POSTING, "Head of Finance").roleNouns).toContain("finance")
+    expect(postingGuard(POSTING, "Software Engineer II").roleNouns).toContain("engineer")
+    expect(postingGuard(POSTING, "Software Engineer II").roleNouns).not.toContain("ii")
+  })
+
+  it("a supported bridge passes only after supported: true, and falls back when refused or the call fails", () => {
+    expect(validateDocument(summary(BRIDGE), FACTS, null, null, new Set(), GUARD)).toMatchObject({
+      ok: false,
+      reason: "unsupported_claim",
+      unsupported: ["renewable", "energy"],
+    })
+    expect(needsMeaningCheck(line(BRIDGE), FACTS, null, null, "summary", GUARD)).toBe(true)
+    // supported: true, so the meaning check reported the line supported.
+    expect(validateDocument(summary(BRIDGE), FACTS, null, null, checked(BRIDGE), GUARD)).toEqual({ ok: true })
+    expect(fallBackToFactWording(bullet(BRIDGE), FACTS, FACTS, null, checked(BRIDGE), GUARD)).toMatchObject({ replaced: 0 })
+    // false and a failed call both arrive as an empty set, and the bullet takes its fact's wording.
+    const refused = fallBackToFactWording(bullet(BRIDGE), FACTS, FACTS, null, new Set(), GUARD)
+    expect(refused.replaced).toBe(1)
+    expect(refused.resume.experience[0]?.bullets[0]).toEqual({ text: FACTS.get("WIND"), factIds: ["WIND"] })
+  })
+
+  it.each([
+    ["a number", "Built wind farm financial models for 40 renewable energy projects.", "40"],
+    ["a capitalised title", "Built wind farm financial models for Renewable Energy programmes.", "renewable"],
+    ["an employer", "Built wind farm financial models for Orsted renewable energy projects.", "orsted"],
+    ["a tool", "Built wind farm financial models in Rust for renewable energy projects.", "rust"],
+    ["a qualification", "Certified in wind farm financial models for renewable energy projects.", "certified"],
+  ])("fails in code before any meaning check: %s", (_name, text, unsupported) => {
+    const result = validateDocument(summary(text), FACTS, null, null, checked(text), GUARD)
+    expect(result).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    if (!result.ok) expect(result.unsupported).toContain(unsupported)
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", GUARD)).toBe(false)
+  })
+
+  it("Led for Supported is support-role inflation: a hard fail that falls back", () => {
+    const text = "Led the payments migration"
+    expect(validateDocument(summary(text, "PAY"), FACTS, null, null, new Set(), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported: ["led"] })
+    expect(needsMeaningCheck(line(text, "PAY"), FACTS, null, null, "summary", GUARD)).toBe(false)
+    expect(validateDocument(summary(text, "PAY"), FACTS, null, null, checked(text), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    expect(fallBackToFactWording(bullet(text, "PAY"), FACTS, FACTS, null, new Set(), GUARD).resume.experience[0]?.bullets[0]?.text).toBe(FACTS.get("PAY"))
+  })
+
+  it("an ATS gap keyword is a hard fail, even when the meaning check would accept the line", () => {
+    const text = "Built wind farm models with carbon accounting, forecasting revenue and cost."
+    expect(validateDocument(summary(text), FACTS, null, null, checked(text), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported: ["carbon accounting"] })
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", GUARD)).toBe(false)
+  })
+
+  it("a role noun the facts do not state is a hard fail: sustainability consultant for an energy analyst", () => {
+    const text = "Built wind farm financial models as a sustainability consultant, forecasting revenue and cost."
+    expect(validateDocument(summary(text), FACTS, null, null, checked(text), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported: ["consultant"] })
+  })
+
+  it("a posting term in a skills line is never lent", () => {
+    const content: ResumeContent = { kind: "resume", summary: [], experience: [], skills: [{ text: "wind farm models, renewable energy", factIds: ["WIND"] }], education: [] }
+    expect(validateDocument(content, FACTS, null, null, checked("wind farm models, renewable energy"), GUARD)).toMatchObject({
+      ok: false,
+      reason: "unsupported_claim",
+      unsupported: ["renewable", "energy"],
+    })
+  })
+
+  it("a posting term in an experience heading or an education line is never lent", () => {
+    const heading: ResumeContent = {
+      kind: "resume",
+      summary: [],
+      experience: [{ heading: { text: "Renewable energy models", factIds: ["WIND"] }, bullets: [] }],
+      skills: [],
+      education: [],
+    }
+    expect(validateDocument(heading, FACTS, null, null, checked("Renewable energy models"), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    const education: ResumeContent = { kind: "resume", summary: [], experience: [], skills: [], education: [{ text: "wind farm models, renewable energy", factIds: ["WIND"] }] }
+    expect(validateDocument(education, FACTS, null, null, checked("wind farm models, renewable energy"), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("three posting terms in one line exceed the cap and fall back even when supported is true", () => {
+    const text = "Built wind farm models for renewable energy projects with carbon accounting and sustainability reporting."
+    const guard = postingGuard("renewable energy carbon accounting sustainability reporting", "Sustainability Consultant", [])
+    const result = validateDocument(summary(text), FACTS, null, null, checked(text), guard)
+    expect(result).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    if (!result.ok) expect(result.unsupported.length).toBeGreaterThan(2)
+    expect(needsMeaningCheck(line(text), FACTS, null, null, "summary", guard)).toBe(false)
+  })
+})
+
+// EPIC-0012 rule 4 (design 2c to 2g, Revision 1 R3/R4): one sentence of the cover letter may quote the
+// employer's own verified direction, word for word, in a "you/your" sentence with no first person. The
+// span is a run of whole quote tokens, and every word left around it must be a frame word; then the span
+// leaves the claim and number checks. The resume and a second direction sentence never get the allowance.
+describe("EPIC-0012 rule 4: one quoted direction sentence in the cover letter", () => {
+  const FACTS = new Map([["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"]])
+  const POSTING = "Our aim is to halve operational emissions by 2030. We will cut water use by 40% across the group."
+  const QUOTES = ["Our aim is to halve operational emissions by 2030", "We will cut water use by 40% across the group"]
+  const GUARD = postingGuard(POSTING, "Sustainability Consultant", [], true, QUOTES)
+  const TARGET = { employer: "Acme Payments", roleTitle: "Sustainability Consultant" }
+  const FACT_LINE = "I built wind farm financial models for offshore projects, forecasting revenue and cost."
+  const letter = (paragraphs: readonly string[]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team,",
+    opening: null,
+    paragraphs: paragraphs.map((text) => ({ text, factIds: ["WIND"] })),
+    closingLine: null,
+    closing: "Kind regards,",
+  })
+  /** A meaning-check verdict belongs to a line's text and its cited facts (R15); every paragraph cites WIND. */
+  const judged = (text: string): Set<string> => new Set([meaningKey(text, ["WIND"])])
+
+  it("a copied span passes when judged, with the next sentence tied to a fact", () => {
+    const text = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text), GUARD)).toEqual({ ok: true })
+  })
+
+  it("a word outside the span that is not a frame word keeps the quote in, so it fails in code", () => {
+    const text = `Your aim to “halve operational emissions by 2030” sets a clear test for any model. ${FACT_LINE}`
+    expect(needsMeaningCheck({ text, factIds: ["WIND"] }, FACTS, TARGET, null, "letter_paragraph", GUARD)).toBe(false)
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), GUARD)).toMatchObject({ ok: false })
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text), GUARD)).toMatchObject({ ok: false })
+  })
+
+  it("no stored quote means no allowance: the same line fails on its year", () => {
+    const text = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
+    const bare = postingGuard(POSTING, "Sustainability Consultant", [], true, [])
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), bare)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it.each([
+    // An invented year or programme is in no stored quote and in no fact.
+    ["an invented year", `Your plan to “35 by 35” is clear. ${FACT_LINE}`],
+    ["an unquoted year", `Your plan for 2030 is clear. ${FACT_LINE}`],
+    ["an altered quote", `Your plan to “halve operational emissions by 2035” is clear. ${FACT_LINE}`],
+  ])("%s stays in the line and fails", (_name, text) => {
+    const result = validateDocument(letter([text]), FACTS, TARGET, null, new Set(), GUARD)
+    expect(result).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("an unquoted year the facts do not state is reported as a number", () => {
+    const result = validateDocument(letter([`Your plan for 2030 is clear. ${FACT_LINE}`]), FACTS, TARGET, null, new Set(), GUARD)
+    expect(result).toMatchObject({ ok: false, reason: "unsupported_claim", unsupported: ["2030"] })
+  })
+
+  it("a direction sentence that claims first person delivery is not stripped", () => {
+    const text = `Your aim to “halve operational emissions by 2030” is one I helped deliver. ${FACT_LINE}`
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("a second direction sentence is not stripped and drops, leaving the first in place", () => {
+    const first = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
+    const second = "Your next target to “cut water use by 40%” is clear."
+    const result = dropUnsupportedSentences(letter([first, second]), FACTS, TARGET, null, judged(first), GUARD)
+    expect(result.dropped).toBe(1)
+    expect(result.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([first])
+    expect(validateDocument(letter([first, second]), FACTS, TARGET, null, new Set(), GUARD)).toMatchObject({ ok: false })
+    expect(validateDocument(result.letter, FACTS, TARGET, null, judged(first), GUARD)).toEqual({ ok: true })
+  })
+
+  it("two direction sentences in one paragraph leave one: the second drops", () => {
+    const first = "Your plan to “halve operational emissions by 2030” is clear."
+    const second = "Your next target to “cut water use by 40%” is clear."
+    const result = dropUnsupportedSentences(letter([`${first} ${second} ${FACT_LINE}`]), FACTS, TARGET, null, new Set(), GUARD)
+    expect(result.dropped).toBe(1)
+    // Revision 2, 2.1: without a judge the direction sentences drop, leaving the fact sentence.
+    expect(result.letter.paragraphs[0]?.text.replace(/\s+/g, " ")).toBe(FACT_LINE)
+  })
+
+  it("a quoted direction never passes in the resume", () => {
+    const content: ResumeContent = {
+      kind: "resume",
+      summary: [{ text: "Your plan to “halve operational emissions by 2030” is clear.", factIds: ["WIND"] }],
+      experience: [],
+      skills: [],
+      education: [],
+    }
+    expect(validateDocument(content, FACTS, null, null, new Set(), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("a quote that names the employer blocks the letter before any span is removed", () => {
+    const naming = ["Acme Payments aims to reach net zero by 2030"]
+    const guard = postingGuard(POSTING, "Sustainability Consultant", [], true, naming)
+    const text = `Your aim to “Acme Payments aims to reach net zero by 2030” is clear. ${FACT_LINE}`
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), guard)).toMatchObject({ ok: false, reason: "names_target" })
+  })
+})
+
+// EPIC-0012 Revision 2, 2.1 and R8: only a mechanical line passes without the judge; support-role
+// inflation is a hard fail; the judge memo is keyed by text plus fact ids.
+describe("EPIC-0012 Revision 2: mechanical lines, support inflation and the judge memo", () => {
+  const FACTS = new Map([
+    ["PAY", "Supported the payments migration"],
+    ["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"],
+    ["LIST", "TypeScript, Go, Node.js, React"],
+    ["A", "Mentored 6 junior developers"],
+    ["B", "Cut release cycle from 2 weeks to 3 days"],
+  ])
+  const line = (text: string, factIds: readonly string[]): DocumentLine => ({ text, factIds })
+  const summaryDoc = (text: string, factIds: readonly string[]): ResumeContent => ({ kind: "resume", summary: [{ text, factIds }], experience: [], skills: [], education: [] })
+  const judged = (text: string, factIds: readonly string[]) => new Set([meaningKey(text, factIds)])
+
+  it("(a) one cited fact's own wording passes unjudged", () => {
+    expect(needsMeaningCheck(line(FACTS.get("PAY")!, ["PAY"]), FACTS, null, null, "summary")).toBe(false)
+    expect(validateDocument(summaryDoc(FACTS.get("PAY")!, ["PAY"]), FACTS)).toEqual({ ok: true })
+  })
+
+  it("(b) two whole fact wordings joined pass unjudged", () => {
+    const text = "Mentored 6 junior developers and cut release cycle from 2 weeks to 3 days"
+    expect(needsMeaningCheck(line(text, ["A", "B"]), FACTS, null, null, "summary")).toBe(false)
+    expect(validateDocument(summaryDoc(text, ["A", "B"]), FACTS)).toEqual({ ok: true })
+  })
+
+  it("(c) a reordered list from one fact's list passes unjudged", () => {
+    const text = "React, TypeScript"
+    const content: ResumeContent = { kind: "resume", summary: [], experience: [], skills: [{ text, factIds: ["LIST"] }], education: [] }
+    expect(needsMeaningCheck(line(text, ["LIST"]), FACTS, null, null, "skills")).toBe(false)
+    expect(validateDocument(content, FACTS)).toEqual({ ok: true })
+  })
+
+  it("(c) a 'Label: a, b, c' bullet from one fact's list passes unjudged", () => {
+    const text = "Languages: TypeScript, React"
+    expect(needsMeaningCheck(line(text, ["LIST"]), FACTS, null, null, "experience_bullet")).toBe(false)
+  })
+
+  it("a reword goes to the judge and passes only on supported: true", () => {
+    const reword = "Built wind farm financial models for offshore projects, forecasting revenue and costs."
+    expect(needsMeaningCheck(line(reword, ["WIND"]), FACTS, null, null, "summary")).toBe(true)
+    expect(validateDocument(summaryDoc(reword, ["WIND"]), FACTS)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    expect(validateDocument(summaryDoc(reword, ["WIND"]), FACTS, null, null, judged(reword, ["WIND"]))).toEqual({ ok: true })
+  })
+
+  it.each(["Migrated", "Launched", "Coordinated", "Delivered", "Shipped", "Built", "Created"])(
+    "'%s the payments migration' for 'Supported the payments migration' is a hard fail",
+    (verb) => {
+      const text = `${verb} the payments migration`
+      expect(validateDocument(summaryDoc(text, ["PAY"]), FACTS, null, null, judged(text, ["PAY"]))).toMatchObject({
+        ok: false,
+        reason: "unsupported_claim",
+      })
+      expect(needsMeaningCheck(line(text, ["PAY"]), FACTS, null, null, "summary")).toBe(false)
+    }
+  )
+
+  it("'Helped migrate payments' for 'Supported…' is not inflation, so it reaches the judge", () => {
+    const text = "Helped migrate payments"
+    expect(needsMeaningCheck(line(text, ["PAY"]), FACTS, null, null, "summary")).toBe(true)
+    expect(validateDocument(summaryDoc(text, ["PAY"]), FACTS, null, null, judged(text, ["PAY"]))).toEqual({ ok: true })
+  })
+
+  it("the fact's section heading or employer is never read by the support test", () => {
+    const facts = new Map([["PAY", "Supported the payments migration. Analyst, Lead Bank, 2020–2023"]])
+    const text = "Led the payments migration"
+    expect(validateDocument(summaryDoc(text, ["PAY"]), facts, null, null, judged(text, ["PAY"]))).toMatchObject({
+      ok: false,
+      reason: "unsupported_claim",
+      unsupported: ["led"],
+    })
+  })
+
+  it("two identical lines citing different facts do not share one verdict (R15)", () => {
+    const text = "Mentored 6 junior developers through weekly pairing."
+    const facts = new Map([
+      ["F1", "Mentored 6 junior developers"],
+      ["F2", "Mentored 6 junior developers"],
+    ])
+    const verdicts = new Set([meaningKey(text, ["F1"])])
+    expect(validateDocument(summaryDoc(text, ["F1"]), facts, null, null, verdicts)).toEqual({ ok: true })
+    expect(validateDocument(summaryDoc(text, ["F2"]), facts, null, null, verdicts)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+})
+
+// Revision 3, R19: a quotation in a line the judge can see must repeat a stored direction quote or a cited
+// fact's own words. Provenance is a string question, so code answers it as a hard fail either flag state.
+describe("EPIC-0012 Revision 3, R19: a quotation must come from somewhere", () => {
+  const QUOTE = "We will cut water use by 40% across the group"
+  const POSTING = `Sustainability consulting firm. ${QUOTE}.`
+  // The file's facts plus the wind fact the direction-quote cases cite.
+  const FACTS19 = new Map([
+    ...FACTS,
+    ["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"],
+  ])
+  const line = (text: string, factIds: readonly string[]): DocumentLine => ({ text, factIds })
+  const summaryDoc = (text: string, factIds: readonly string[]): ResumeContent => ({ kind: "resume", summary: [{ text, factIds }], experience: [], skills: [], education: [] })
+  const letterDoc = (text: string, factIds: readonly string[]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team,",
+    opening: null,
+    paragraphs: [{ text, factIds }, { text: "Mentored 6 junior developers.", factIds: ["F3"] }],
+    closingLine: null,
+    closing: "Kind regards,",
+  })
+  const judged = (text: string, factIds: readonly string[]) => new Set([meaningKey(text, factIds)])
+
+  it("a quoted phrase from a cited fact is not a provenance failure", () => {
+    const text = 'I "mentored 6 junior developers" through weekly pairing.'
+    expect(validateDocument(summaryDoc(text, ["F3"]), FACTS19, null, null, judged(text, ["F3"]))).toEqual({ ok: true })
+    expect(needsMeaningCheck(line(text, ["F3"]), FACTS19, null, null, "summary")).toBe(true)
+  })
+
+  it("a quoted posting phrase the posting never verified fails with both flags off", () => {
+    const off = postingGuard(POSTING, "Sustainability Consultant", [], true, [])
+    const text = 'I will "cut water use by 40" for the group.'
+    expect(validateDocument(summaryDoc(text, ["F3"]), FACTS19, null, null, judged(text, ["F3"]), off)).toMatchObject({
+      ok: false,
+      reason: "unsupported_claim",
+      hardFail: "unsourced_quote",
+    })
+    // A hard fail no judge answer can release, so the line never reaches the meaning check.
+    expect(needsMeaningCheck(line(text, ["F3"]), FACTS19, null, null, "summary", off)).toBe(false)
+  })
+
+  it("a verified direction quote is a source, so the same phrase passes when judged", () => {
+    const on = postingGuard(POSTING, "Sustainability Consultant", [], true, [QUOTE])
+    const text = 'Your plan to "cut water use by 40%" is clear. I built wind farm financial models for offshore projects, forecasting revenue and cost.'
+    expect(validateDocument(letterDoc(text, ["WIND"]), FACTS19, { employer: "Verdant", roleTitle: "Sustainability Consultant" }, null, judged(text, ["WIND"]), on)).toEqual({ ok: true })
+  })
+
+  it("a cut inside a word has no source, so it never reaches the judge", () => {
+    const on = postingGuard(POSTING, "Sustainability Consultant", [], true, [QUOTE])
+    const text = "Your plan to “ut water use by 40%” is clear."
+    expect(needsMeaningCheck(line(text, ["WIND"]), FACTS19, null, null, "letter_paragraph", on)).toBe(false)
+  })
+
+  it("an apostrophe is not a quotation", () => {
+    expect(needsMeaningCheck(line("I'm glad the teams' goals are clear.", ["F3"]), FACTS19, null, null, "summary")).toBe(true)
+  })
+
+  it("an unbalanced double mark fails closed on the whole sentence", () => {
+    const on = postingGuard(POSTING, "Sustainability Consultant", [], true, [QUOTE])
+    const text = "Your plan to “cut water use by 40% across the group is clear."
+    expect(needsMeaningCheck(line(text, ["WIND"]), FACTS19, null, null, "letter_paragraph", on)).toBe(false)
+    expect(validateDocument(letterDoc(text, ["WIND"]), FACTS19, null, null, judged(text, ["WIND"]), on)).toMatchObject({
+      ok: false,
+      hardFail: "unsourced_quote",
+    })
+  })
+})
+
+// Revision 3, R17: a paragraph the keyword cap trimmed is re-checked as it would be stored. A trimmed
+// paragraph that fails is dropped, and the letter is never emptied: the last body paragraph goes back to its
+// untrimmed form instead, over the cap.
+describe("EPIC-0012 Revision 3, R17: the cap settles a trimmed paragraph instead of blocking", () => {
+  const kw = (keyword: string): AtsKeyword => ({ keyword, kind: "technology", group: `one:${keyword.toLowerCase()}` })
+  const JEST = [kw("Jest")]
+  const TARGET = { employer: "Acme Payments", roleTitle: "Sustainability Consultant" }
+  const cover = (paragraphs: readonly string[]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team,",
+    opening: null,
+    paragraphs: paragraphs.map((text) => ({ text, factIds: ["F3"] })),
+    closingLine: null,
+    closing: "Kind regards,",
+  })
+
+  it("drops a trimmed paragraph that fails, while another body paragraph is kept", () => {
+    const letter = cover(["I tested the pages with Jest.", "I tested the forms with Jest.", "I tested the charts with Jest.", "I tested the report with Jest. I led the team."])
+    const capped = capLetterKeywords(letter, JEST)
+    expect(capped.trimmed).toHaveLength(1)
+    const settled = settleCappedLetter(capped, FACTS, TARGET, null, new Set(), null, null)
+    expect(settled.paragraphsDropped).toBe(1)
+    expect(settled.restored).toBe(0)
+    expect(settled.letter.paragraphs.map((paragraph) => paragraph.text)).not.toContain("I led the team.")
+    expect(settled.letter.paragraphs).toHaveLength(3)
+  })
+
+  it("drops a failing trimmed paragraph when another trimmed paragraph is kept", () => {
+    const facts = new Map([...FACTS, ["CAP", "Tested the pages, forms and charts with Jest"]])
+    const coverWith = (factId: string) => (texts: readonly string[]): CoverLetterContent => ({
+      kind: "cover_letter",
+      greeting: "Dear Hiring Team,",
+      opening: null,
+      paragraphs: texts.map((text) => ({ text, factIds: [factId] })),
+      closingLine: null,
+      closing: "Kind regards,",
+    })
+    const first = "I tested the pages with Jest. I tested the forms with Jest. I tested the charts with Jest. I tested the report with Jest."
+    const second = "I tested the email with Jest. I led the team."
+    const capped = capLetterKeywords(coverWith("CAP")([first, second]), JEST)
+    expect(capped.trimmed).toHaveLength(2)
+    const verdicts = new Set([meaningKey(first, ["CAP"])])
+    const settled = settleCappedLetter(capped, facts, TARGET, null, verdicts, null, null)
+    expect(settled.paragraphsDropped).toBe(1)
+    expect(settled.restored).toBe(0)
+    expect(settled.letter.paragraphs).toHaveLength(1)
+  })
+
+  it("restores the untrimmed form when the failing trimmed paragraph is all that is left (over the cap)", () => {
+    const text = "I used Jest one. I used Jest two. I used Jest three. I used Jest four."
+    const capped = capLetterKeywords(cover([text]), JEST)
+    expect(capped.trimmed).toHaveLength(1)
+    expect(capped.overCap).toBe(false)
+    const settled = settleCappedLetter(capped, FACTS, TARGET, null, new Set(), null, null)
+    expect(settled.paragraphsDropped).toBe(0)
+    expect(settled.restored).toBe(1)
+    expect(settled.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([text])
+  })
+
+  it("carries a judged paragraph's verdict to the text the cap left, but never a mechanical one", () => {
+    const judgedText = "I tested the checkout with Jest. I checked the cart totals."
+    const capped = capLetterKeywords(cover(["I tested the pages with Jest.", "I tested the forms with Jest.", "I tested the charts with Jest.", judgedText]), JEST)
+    const verdicts = new Set([meaningKey(judgedText, ["F3"])])
+    const settled = settleCappedLetter(capped, FACTS, TARGET, null, verdicts, null, null)
+    expect(settled.checked.has(meaningKey("I checked the cart totals.", ["F3"]))).toBe(true)
+    expect(settled.paragraphsDropped).toBe(0)
+    expect(settled.letter.paragraphs.at(-1)?.text).toBe("I checked the cart totals.")
   })
 })

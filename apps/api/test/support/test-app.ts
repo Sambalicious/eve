@@ -46,7 +46,7 @@ export function testAccessRequestConfig(overrides: Partial<Omit<AccessRequestCon
   }
 }
 
-type ConfigOverrides = Partial<Pick<AppConfig, "anthropic" | "candidateStorageDir" | "formAgentEnabled" | "statementTimeoutMs" | "accessRequest">>
+type ConfigOverrides = Partial<Pick<AppConfig, "anthropic" | "candidateStorageDir" | "formAgentEnabled" | "documentBridgesEnabled" | "documentDirectionEnabled" | "statementTimeoutMs" | "accessRequest">>
 
 /**
  * EPIC-0002 A2: a fresh per-Candidate file root under the OS temp directory,
@@ -81,6 +81,9 @@ export function testConfig(
     candidateStorageDir: overrides.candidateStorageDir ?? migratedStorageRoot(),
     // Off by default, as in compose; agent tests turn it on explicitly.
     formAgentEnabled: false,
+    // EPIC-0012 (Revision 2, 2.4): both tailoring flags are off unless a test passes them on.
+    documentBridgesEnabled: false,
+    documentDirectionEnabled: false,
     accessRequest: testAccessRequestConfig(),
     ...overrides,
     nodeEnv: "test",

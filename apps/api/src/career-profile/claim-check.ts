@@ -55,6 +55,12 @@ const MONTHS: Readonly<Record<string, number>> = {
   jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11,
   november: 11, dec: 12, december: 12,
 }
+/** Month and day names are ordinary words, never borrowed names (EPIC-0012 Revision 2, R10). */
+export const MONTH_AND_DAY_NAMES: ReadonlySet<string> = new Set([
+  ...Object.keys(MONTHS),
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+])
 const UNITS: Readonly<Record<string, number>> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11,
   twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
@@ -70,7 +76,7 @@ const ABBREVIATIONS: Readonly<Record<string, string>> = {
   mgr: "manager", univ: "university", dept: "department",
 }
 const HEADING_STOPWORDS = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "to", "with", "on", "&"])
-const GENERIC_SECTION_WORDS = new Set([
+export const GENERIC_SECTION_WORDS = new Set([
   "skills", "skill", "technical", "summary", "professional", "profile", "experience", "work", "education",
   "certifications", "certification", "projects", "languages", "other", "about", "core", "key", "competencies",
   "qualifications", "achievements", "employment", "history", "career", "objective", "interests", "awards",
@@ -128,7 +134,10 @@ export const OPENING_WORDS: ReadonlySet<string> = new Set([
   // F-QA4-07 (2026-10-19): sentence openers in cover-letter prose. Possessives and
   // pronouns, and discourse adverbs. None is a title, employer, skill or
   // qualification; every later capitalised word in the sentence is still a claim.
+  // EPIC-0012 rule 4: a direction sentence opens with "Your" ("Your aim to ..."),
+  // so the second-person pronouns join this group. They carry no claim either.
   "my", "our", "their", "its", "we", "it", "they", "there", "here", "what", "which", "when", "where",
+  "you", "your",
   "earlier", "recently", "notably", "ultimately", "previously", "additionally", "together", "today", "most",
   "currently", "later", "now", "finally", "overall", "initially", "subsequently", "meanwhile", "however",
   "moreover", "furthermore", "similarly", "likewise", "besides", "still", "yet", "so", "but", "because",
@@ -187,6 +196,9 @@ export const QUALIFICATION_WORDS: ReadonlySet<string> = new Set([
 export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
   ...TITLE_WORDS,
   ...QUALIFICATION_WORDS,
+  // EPIC-0012 rule 2 (design Revision 1, R2): qualification acronyms that are claims even when the posting
+  // does not name them and the line writes them in lower case.
+  "cfa", "acca", "cpa", "aca", "cima", "pmp", "prince2", "cissp", "frm", "leed", "iema", "nebosh", "cips", "cfp",
   // Skills and tools commonly written in lower case.
   "kubernetes", "k8s", "docker", "terraform", "ansible", "aws", "gcp", "azure", "rust", "golang", "go", "python",
   "java", "kotlin", "swift", "scala", "ruby", "rails", "php", "laravel", "django", "flask", "c++", "c#", "dotnet",
@@ -194,6 +206,113 @@ export const DOCUMENT_CLAIM_WORDS: ReadonlySet<string> = new Set([
   "postgres", "postgresql", "mysql", "mongodb", "redis", "kafka", "elasticsearch", "spark", "hadoop", "linux",
   "android", "ios", "flutter", "solidity", "blockchain", "ml", "ai", "tensorflow", "pytorch", "sql", "nosql",
 ])
+
+/**
+ * EPIC-0012 rule 2 (design Revision 1, R1): verbs that claim scope, seniority or ownership, as a closed list
+ * of word forms mapped to their family. A tailored line that uses one of them counts as supported only when
+ * a cited fact uses the same family as the Candidate's own verb (see `unsupportedScopeVerbs`): a stem
+ * anywhere in the fact is not enough, because "led by the platform team" and "the team lead" are about
+ * someone else. "found" alone is never here (it is the past of "find"); "co-led" is its own family.
+ */
+export const SCOPE_VERB_FAMILIES: ReadonlyMap<string, string> = new Map([
+  ["lead", "lead"], ["leads", "lead"], ["led", "lead"], ["leading", "lead"],
+  ["manage", "manage"], ["manages", "manage"], ["managed", "manage"], ["managing", "manage"],
+  ["own", "own"], ["owns", "own"], ["owned", "own"], ["owning", "own"],
+  ["direct", "direct"], ["directs", "direct"], ["directed", "direct"], ["directing", "direct"],
+  ["oversee", "oversee"], ["oversees", "oversee"], ["oversaw", "oversee"], ["overseeing", "oversee"], ["overseen", "oversee"],
+  ["supervise", "supervise"], ["supervises", "supervise"], ["supervised", "supervise"], ["supervising", "supervise"],
+  ["head", "head"], ["heads", "head"], ["headed", "head"], ["heading", "head"],
+  ["spearhead", "spearhead"], ["spearheads", "spearhead"], ["spearheaded", "spearhead"], ["spearheading", "spearhead"],
+  ["founded", "found"], ["founding", "found"], ["co-founded", "found"],
+  ["pioneer", "pioneer"], ["pioneers", "pioneer"], ["pioneered", "pioneer"], ["pioneering", "pioneer"],
+  ["champion", "champion"], ["champions", "champion"], ["championed", "champion"], ["championing", "champion"],
+  ["drive", "drive"], ["drives", "drive"], ["drove", "drive"], ["driving", "drive"], ["driven", "drive"],
+  ["establish", "establish"], ["establishes", "establish"], ["established", "establish"], ["establishing", "establish"],
+  ["hire", "hire"], ["hires", "hire"], ["hired", "hire"], ["hiring", "hire"],
+  ["run", "run"], ["runs", "run"], ["ran", "run"], ["running", "run"],
+  ["architected", "architect"], ["architecting", "architect"],
+  ["orchestrate", "orchestrate"], ["orchestrates", "orchestrate"], ["orchestrated", "orchestrate"], ["orchestrating", "orchestrate"],
+  ["steer", "steer"], ["steers", "steer"], ["steered", "steer"], ["steering", "steer"],
+  // Co-led is the Candidate's own verb only when the fact says "co-led", never when it says "led".
+  ["co-led", "co-lead"], ["co-leads", "co-lead"], ["co-leading", "co-lead"],
+  // EPIC-0012 Revision 2, R8: the verbs from before the epic that claimed more scope than "supported".
+  ["launch", "launch"], ["launches", "launch"], ["launched", "launch"], ["launching", "launch"],
+  ["coordinate", "coordinate"], ["coordinates", "coordinate"], ["coordinated", "coordinate"], ["coordinating", "coordinate"],
+  ["deliver", "deliver"], ["delivers", "deliver"], ["delivered", "deliver"], ["delivering", "deliver"],
+  ["ship", "ship"], ["ships", "ship"], ["shipped", "ship"], ["shipping", "ship"],
+  ["build", "build"], ["builds", "build"], ["built", "build"], ["building", "build"],
+  ["create", "create"], ["creates", "create"], ["created", "create"], ["creating", "create"],
+])
+
+/**
+ * EPIC-0012 Revision 2, R8: support roles. A line that claims a bigger verb than a fact which opens with
+ * one of these is support-role inflation, a hard fail no judge answer can release.
+ */
+export const SUPPORT_VERBS: ReadonlySet<string> = new Set([
+  "supported", "assisted", "helped", "contributed", "participated", "collaborated", "tested", "joined",
+  "worked", "shadowed",
+])
+
+/**
+ * Words that open a line but are not verbs, so the support-inflation test can find the line's first verb.
+ * They are the function words, pronouns and discourse adverbs on `OPENING_WORDS`.
+ */
+const NON_VERB_OPENERS: ReadonlySet<string> = new Set([
+  "a", "an", "the", "this", "that", "these", "those", "in", "on", "at", "for", "from", "with", "by", "as",
+  "over", "under", "across", "after", "before", "during", "since", "while", "and", "also", "both", "then",
+  "using", "via", "my", "our", "their", "its", "we", "it", "they", "there", "here", "what", "which", "when",
+  "where", "you", "your", "earlier", "recently", "notably", "ultimately", "previously", "additionally",
+  "together", "today", "most", "currently", "later", "now", "finally", "overall", "initially", "subsequently",
+  "meanwhile", "however", "moreover", "furthermore", "similarly", "likewise", "besides", "still", "yet", "so",
+  "but", "because", "although", "though", "outside", "beyond", "beside", "throughout", "within", "through",
+  "alongside", "thank", "thanks", "dear", "please", "i'm", "i've", "skilled", "experienced", "proficient",
+  "familiar", "fluent", "certified", "responsible",
+])
+
+/** The line's first verb, after an optional leading "I", or null when it opens with no verb at all. */
+export function firstVerb(text: string): string | null {
+  for (const word of claimWords(text)) {
+    if (word === "i") continue
+    if (NON_VERB_OPENERS.has(word)) continue
+    if (SCOPE_VERB_FAMILIES.has(word) || SUPPORT_VERBS.has(word) || OPENING_WORDS.has(word)) return word
+  }
+  return null
+}
+
+/** True when the fact's own wording opens, after an optional "I", with a support verb (Revision 2, R8). */
+export function opensWithSupportVerb(text: string): boolean {
+  const words = claimWords(text)
+  const first = words[0] === "i" ? words[1] : words[0]
+  return first !== undefined && SUPPORT_VERBS.has(first)
+}
+
+/**
+ * EPIC-0012 Revision 2, R8: the line's first verb when it inflates a support role. Every cited fact's
+ * own wording must open with a `SUPPORT_VERBS` word, and the line's first verb must be a bigger one (a
+ * scope verb, or any `OPENING_WORDS` verb that is not itself a support verb).
+ */
+export function supportInflationVerb(text: string, factWordings: readonly string[]): string | null {
+  const facts = factWordings.filter((wording) => wording.trim() !== "")
+  if (facts.length === 0 || !facts.every(opensWithSupportVerb)) return null
+  const verb = firstVerb(text)
+  return verb !== null && !SUPPORT_VERBS.has(verb) ? verb : null
+}
+
+/**
+ * True when `line` is the whole text of one cited fact, not a run of its words. The fallback repair
+ * prints a fact's own text, and the validator holds that text followed by its section heading
+ * ("fact. Title, Employer, dates"), so the fact text is the entry itself or the prefix before ". ".
+ * Case, runs of spaces and one trailing full stop are ignored.
+ */
+function sameFactText(line: string, support: string): boolean {
+  const folded = foldedFactText(line)
+  const fact = foldedFactText(support)
+  return folded === fact || fact.startsWith(`${folded}. `)
+}
+
+function foldedFactText(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim().replace(/\.$/, "")
+}
 
 /** Fragments a contraction leaves after tokenising ("it's", "I've", "don't"). */
 const CONTRACTION_FRAGMENTS = new Set(["s", "t", "d", "m", "ll", "ve", "re"])
@@ -210,7 +329,7 @@ const CONTRACTION_FRAGMENTS = new Set(["s", "t", "d", "m", "ll", "ve", "re"])
 export function factClaimsMissing(fact: string, quote: string, options: { documentWords?: boolean; meaningChecked?: boolean } = {}): string[] {
   const support = supportOf(quote)
   // Roots of the quote's words, with hyphenated words also read joined ("re-use" supports "reusable").
-  const supportStems = new Set([...support, ...supportOf(quote.replace(/(\p{L})-(\p{L})/gu, "$1$2"))].flatMap((word) => [stem(word), root(word)]))
+  const supportStems = stemsOf(quote)
   const claims = tokenise(fact).filter((claim) => {
     if (!claim.isWord) return claim.value !== "1" || !claim.fromWord
     if (claim.value === "i") return false
@@ -233,6 +352,61 @@ function isUnsupportedNoun(word: string, support: ReadonlySet<string>, supportSt
   if (EVERYDAY_WORDS.has(word) || EVERYDAY_WORDS.has(stem(word)) || EVERYDAY_STEMS.has(stem(word))) return false
   return !supportStems.has(stem(word)) && !supportStems.has(root(word))
 }
+
+/** Stems and roots of a text's words, with hyphenated words also read joined ("re-use" supports "reusable"). */
+function stemsOf(text: string): ReadonlySet<string> {
+  return new Set([...supportOf(text), ...supportOf(text.replace(/(\p{L})-(\p{L})/gu, "$1$2"))].flatMap((word) => [stem(word), root(word)]))
+}
+
+/**
+ * EPIC-0012 rule 2 (design 1a): the lower-case words of a tailored line that its cited facts do not
+ * support, in order of first appearance and without duplicates. These are the only words a bridge may
+ * lend; numbers, capitalised names, listed skills, titles and qualifications are claims, never bridge words.
+ */
+export function unsupportedDocumentWords(text: string, support: string): string[] {
+  const supportWords = supportOf(support)
+  const supportStems = stemsOf(support)
+  return [
+    ...new Set(
+      tokenise(text)
+        .filter((claim) => claim.isWord && !claim.capitalised && claim.value !== "i")
+        .filter((claim) => !DOCUMENT_CLAIM_WORDS.has(claim.value))
+        .filter((claim) => isUnsupportedNoun(claim.value, supportWords, supportStems))
+        .map((claim) => claim.value)
+    ),
+  ]
+}
+
+/**
+ * EPIC-0012 rule 2 (design 1a): the posting terms of a line: its unsupported lower-case words whose stem
+ * the posting text states. The posting lends wording only. An empty posting text means no terms (risk R2:
+ * a pasted posting has no keywords until it is evaluated).
+ */
+export function postingTermsIn(text: string, support: string, postingText: string): string[] {
+  if (postingText === "") return []
+  const postingStems = stemsOf(postingText)
+  return unsupportedDocumentWords(text, support).filter((word) => postingStems.has(stem(word)) || postingStems.has(root(word)))
+}
+
+/**
+ * EPIC-0012 Revision 2, R8 (replaces R1's doer-position test): the scope verbs a line uses. A scope
+ * verb passes unjudged only when the whole line is mechanical (see `isMechanicalLine` in
+ * document-claims.ts); the caller skips this test for such a line. The direct callers here keep the
+ * narrower whole-fact exemption: only the whole text of one cited fact is that fact's own wording.
+ * A shorter run is not exempt, because a cut can drop a negation or a "by", and the fact's section
+ * heading or employer never counts.
+ */
+export function unsupportedScopeVerbs(text: string, support: readonly string[]): string[] {
+  if (support.some((fact) => sameFactText(text, fact))) return []
+  return [
+    ...new Set(
+      tokenise(text)
+        .filter((claim) => claim.isWord && SCOPE_VERB_FAMILIES.has(claim.value))
+        .map((claim) => claim.value)
+    ),
+  ]
+}
+
 
 /**
  * Plain past-tense verbs a rewording uses for what a fact already says ("fixed" for "resolved", "sped up"
@@ -257,7 +431,7 @@ function root(word: string): string {
 const EVERYDAY_STEMS: ReadonlySet<string> = new Set([...EVERYDAY_WORDS].map(stem))
 
 /** A rough English stem for matching inflections: "dashboards", "handles", "handling" and "serve" lose their endings. */
-function stem(word: string): string {
+export function stem(word: string): string {
   let base = word.replace(/'s$/, "")
   if (base.length > 4 && base.endsWith("ies")) base = `${base.slice(0, -3)}y`
   else {

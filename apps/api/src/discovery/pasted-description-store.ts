@@ -123,7 +123,7 @@ export async function storePastedDescription(tenant: TenantDatabase, tx: Candida
   if (application !== undefined) return { kind: "stored", id: row.id, created: false, outcome: "unchanged_has_application", applicationId: application, evaluate: false }
   await tx
     .updateTable("job_posting")
-    .set({ ...titleFacts(input.title), company: input.company, posting_text: input.text, technologies: null, ats_skills: null })
+    .set({ ...titleFacts(input.title), company: input.company, posting_text: input.text, technologies: null, ats_skills: null, forward_statements: null })
     .where("id", "=", row.id)
     .where("owner_candidate_id", "=", candidateId)
     .where("origin", "=", "pasted_description")
@@ -194,6 +194,7 @@ async function insertPrivate(
       company: input.company,
       posting_text: input.text,
       structured: JSON.stringify(EMPTY_STRUCTURED),
+      forward_statements: null,
       discovered_at: input.discoveredAt,
       prefilter_skip: null,
       posted_at: null,

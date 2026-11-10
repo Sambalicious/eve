@@ -90,6 +90,19 @@ describe("parseConfig", () => {
     expect(parseConfig({ ...validEnv, SUBMISSION_FORM_AGENT_ENABLED: "1" }).formAgentEnabled).toBe(true)
   })
 
+  it.each([[undefined], ["0"], [""], ["true"]])("DOCUMENT_BRIDGES_ENABLED=%j leaves bridging off (EPIC-0012)", (value) => {
+    expect(parseConfig({ ...validEnv, ...(value === undefined ? {} : { DOCUMENT_BRIDGES_ENABLED: value }) }).documentBridgesEnabled).toBe(false)
+  })
+  it.each([[undefined], ["0"], [""], ["true"]])("DOCUMENT_DIRECTION_ENABLED=%j leaves company direction off (EPIC-0012)", (value) => {
+    expect(parseConfig({ ...validEnv, ...(value === undefined ? {} : { DOCUMENT_DIRECTION_ENABLED: value }) }).documentDirectionEnabled).toBe(false)
+  })
+  it("the two document flags turn on only for 1 and are independent", () => {
+    const bridges = parseConfig({ ...validEnv, DOCUMENT_BRIDGES_ENABLED: "1" })
+    expect([bridges.documentBridgesEnabled, bridges.documentDirectionEnabled]).toEqual([true, false])
+    const direction = parseConfig({ ...validEnv, DOCUMENT_DIRECTION_ENABLED: "1" })
+    expect([direction.documentBridgesEnabled, direction.documentDirectionEnabled]).toEqual([false, true])
+  })
+
   it("never exposes the Anthropic key when the config is serialised or inspected", async () => {
     const key = "sk-ant-api03-SECRET-SENTINEL-1234567890"
     const config = parseConfig({ ...validEnv, ANTHROPIC_API_KEY: key })

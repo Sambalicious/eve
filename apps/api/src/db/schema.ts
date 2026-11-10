@@ -333,6 +333,8 @@ export interface JobPostingTable {
   owner_candidate_id: ColumnType<string | null, string | null | undefined, string | null>
   /** 0031: hex sha256 of a description-only paste (title, company, text); null otherwise. */
   paste_fingerprint: ColumnType<string | null, string | null | undefined, string | null>
+  /** EPIC-0012 rule 4 (0034): up to 3 verified forward-looking quotes; null when none and for pasted descriptions. */
+  forward_statements: ColumnType<string[] | null, string | null | undefined, string | null>
 }
 
 /** Where a posting came from (0004, 0019; 0031 adds `pasted_description`). */

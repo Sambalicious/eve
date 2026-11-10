@@ -90,6 +90,9 @@ services:
       CANDIDATE_STORAGE_DIR: /data/candidates
       # SEC-515 repair wave 3: the form agent is off unless exactly "1".
       SUBMISSION_FORM_AGENT_ENABLED: ${SUBMISSION_FORM_AGENT_ENABLED:-0}
+      # EPIC-0012 rule 2 (posting terms) and rule 4 (quoted company direction): off unless exactly "1".
+      DOCUMENT_BRIDGES_ENABLED: ${DOCUMENT_BRIDGES_ENABLED:-0}
+      DOCUMENT_DIRECTION_ENABLED: ${DOCUMENT_DIRECTION_ENABLED:-0}
       # EPIC-0003 public request access. The api never gets NOTIFY_TO or GMAIL_SMTP_*.
       ACCESS_REQUEST_SECRET: ${ACCESS_REQUEST_SECRET:?set in .env}
       # Reverse-proxy hops in front of the api (1 behind Caddy). 0: global cap only.
@@ -135,6 +138,9 @@ services:
       SUBMISSION_BROWSER_ENABLED: ${SUBMISSION_BROWSER_ENABLED:-0}
       # SEC-515 repair wave 3: off unless exactly "1"; leftover required fields then block as Missing Approved Answer.
       SUBMISSION_FORM_AGENT_ENABLED: ${SUBMISSION_FORM_AGENT_ENABLED:-0}
+      # EPIC-0012 rule 2 (posting terms) and rule 4 (quoted company direction): off unless exactly "1".
+      DOCUMENT_BRIDGES_ENABLED: ${DOCUMENT_BRIDGES_ENABLED:-0}
+      DOCUMENT_DIRECTION_ENABLED: ${DOCUMENT_DIRECTION_ENABLED:-0}
       SUBMISSION_BROWSER_MCP_URL: http://browser:8931/mcp
       SUBMISSION_UPLOAD_DIR: /data/uploads
       SUBMISSION_UPLOAD_DIR_IN_BROWSER: /home/node/uploads

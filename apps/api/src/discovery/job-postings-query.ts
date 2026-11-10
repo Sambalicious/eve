@@ -54,7 +54,7 @@ import { type VisibilityContext, hiddenReasonSql, visibleSql } from "./visibilit
 export type PageFilter = Readonly<{ families: readonly RoleFamilyValue[]; foldedKeyword: string | null }>
 
 /** A posting as one Candidate sees it: the shared facts plus their own `candidate_posting` state. */
-export type CandidatePostingView = Omit<Selectable<JobPostingTable>, "posting_text" | "structured" | "title_folded" | "technologies" | "ats_skills" | "prefilter_skip" | "seniority_marker" | "owner_candidate_id" | "paste_fingerprint"> &
+export type CandidatePostingView = Omit<Selectable<JobPostingTable>, "posting_text" | "structured" | "title_folded" | "technologies" | "ats_skills" | "forward_statements" | "prefilter_skip" | "seniority_marker" | "owner_candidate_id" | "paste_fingerprint"> &
   Omit<Selectable<CandidatePostingTable>, "candidate_id" | "job_posting_id" | "preferences_version" | "checking_since">
 
 export type PageRow = Readonly<

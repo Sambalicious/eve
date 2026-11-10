@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { DocumentsRepository } from "../src/documents/documents.repository.js"
 import { DocumentsService } from "../src/documents/documents.service.js"
+import type { CoverLetterContent, ResumeContent } from "../src/documents/document-model.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { extractPdfText } from "../src/documents/render.js"
 import { Browser } from "./support/browser.js"
@@ -83,6 +84,10 @@ const GOOD = {
     ],
   },
 }
+
+/** A judge answer that supports every line it is sent (Revision 2, 2.1). */
+const SUPPORTS_ALL = { results: Array.from({ length: 200 }, (_, id) => ({ id, supported: true })) }
+const supportAll = () => anthropic.replyWithObject(SUPPORTS_ALL)
 
 /** Direct service and repository calls run in the owner's (Operator's) scope, as the session gives it. */
 const asOwner = <T>(work: () => Promise<T>) => app.get(TenantDatabase).asOperator(work)
@@ -190,10 +195,17 @@ async function generate(applicationId: string) {
   return applicationDetailSchema.parse((await candidate.get(`/v1/applications/${applicationId}`).expect(200)).body)
 }
 
+/** The stored resume content of an Application, as the API stored it. */
+async function storedResume(applicationId: string): Promise<ResumeContent> {
+  const row = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", applicationId).where("kind", "=", "resume").executeTakeFirstOrThrow()
+  return row.content as ResumeContent
+}
+
 describe("Generate again on ready documents", () => {
   async function readyApplication() {
     await setup()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     expect((await generate(application.id)).state).toBe("documents_ready")
     return application.id
@@ -203,8 +215,9 @@ describe("Generate again on ready documents", () => {
     const id = await readyApplication()
     await database.db.updateTable("application").set({ sample_state: "awaiting_review" }).where("id", "=", id).execute()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     expect((await generate(id)).state).toBe("documents_ready")
-    expect(anthropic.requests).toHaveLength(2)
+    expect(anthropic.requests).toHaveLength(4)
   })
 
   it("an automatic submission held below the ATS minimum can get new documents, and goes back to the queue once it reaches the minimum", async () => {
@@ -229,7 +242,7 @@ describe("Generate again on ready documents", () => {
     await database.db.updateTable("application").set(change).where("id", "=", id).execute()
     await candidate.post(`/v1/applications/${id}/documents/generate`).expect(202)
     await app.get(DocumentsService).settled()
-    expect(anthropic.requests).toHaveLength(1)
+    expect(anthropic.requests).toHaveLength(2)
     const row = await database.db.selectFrom("application").select("state").where("id", "=", id).executeTakeFirstOrThrow()
     expect(row.state).toBe("documents_ready")
   })
@@ -299,6 +312,7 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
   it("generates a resume and cover letter as PDF and DOCX, recording profile version 1, stored owner-only", async () => {
     await setup()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     const detail = await generate(application.id)
     expect(detail).toMatchObject({ state: "documents_ready", careerProfileVersion: 1, blockedDocument: null })
@@ -333,13 +347,15 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
 
     // Metered, and contact details never reached the model.
     const calls = await database.db.selectFrom("ai_call").selectAll().execute()
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatchObject({ purpose: "tailored_documents", status: "succeeded", application_id: application.id, model: "claude-sonnet-5-5" })
+    expect(calls).toHaveLength(2)
+    expect(calls.find((call) => call.purpose === "tailored_documents")).toMatchObject({ purpose: "tailored_documents", status: "succeeded", application_id: application.id, model: "claude-sonnet-5-5" })
     // Tailoring runs on the documents model with room for the full resume, letter and thinking.
     expect(anthropic.requests[0]?.body).toMatchObject({ model: "claude-sonnet-5-5", max_tokens: 16000, output_config: { effort: "medium" } })
     const sent = JSON.stringify(anthropic.requests[0]?.body)
     expect(sent).not.toMatch(/Ada Okafor|ada@example\.com|\+234 800/)
     expect(sent).toContain("F1: Built a React and TypeScript merchant dashboard")
+    // EPIC-0012 rule 4: no stored forward statements, no direction block.
+    expect(sent).not.toContain("<company_direction>")
     // The model sees only aliases; what is stored cites the real fact IDs.
     expect(sent).not.toContain("6f1c0e8a")
     const storedResume = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "resume").executeTakeFirstOrThrow()
@@ -347,10 +363,34 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     expect(JSON.stringify(storedResume.content)).not.toMatch(/"F\d+"/)
   })
 
+  it("keeps stored forward statements out of the prompt while DOCUMENT_DIRECTION_ENABLED is off (EPIC-0012 Revision 2, 2.4)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db
+      .updateTable("job_posting")
+      .set({ forward_statements: JSON.stringify(["Acme aims to reach net zero by 2030", "Acme will run on renewable power by 2040"]) })
+      .where("id", "=", jobPostingId)
+      .execute()
+    anthropic.replyWithObject(GOOD)
+    supportAll()
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const sent = FakeAnthropic.promptOf(anthropic.requests[0]!)
+    // Revision 2 addendum, B: the flag gates the block, so a stored quote is neither sent nor lent.
+    expect(sent).not.toContain("<company_direction>")
+    expect(sent).not.toContain("Acme aims to reach net zero by 2030")
+    expect(sent).not.toContain("Acme will run on renewable power by 2040")
+    // Extraction keeps storing the quotes on the posting row, flags off or on.
+    const row = await database.db.selectFrom("job_posting").select("forward_statements").where("id", "=", jobPostingId).executeTakeFirstOrThrow()
+    expect(row.forward_statements).toEqual(["Acme aims to reach net zero by 2030", "Acme will run on renewable power by 2040"])
+  })
+
   it("each Application has its own documents", async () => {
     await setup()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     const acme = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     const globex = createApplicationResponseSchema.parse((await createApplication(await posting("Globex", "Frontend Tech Lead"))).body).application
     const one = await generate(acme.id)
@@ -370,6 +410,7 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
   ])("an unsourced claim never reaches the resume: the line is dropped and the rest is kept: %s", async (claim) => {
     await setup()
     anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [...GOOD.resume.skills, { text: claim, factIds: ["F1", "F2"] }] } })
+    supportAll()
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     const detail = await generate(application.id)
     expect(detail.state).toBe("documents_ready")
@@ -389,6 +430,136 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     expect(JSON.stringify(stored.content)).toContain("Mentored 6 junior developers")
   })
 
+  it("repairs a four-keyword bullet to its fact wording and never blocks (EPIC-0012 rule 3)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db
+      .updateTable("job_posting")
+      .set({
+        technologies: JSON.stringify([{ name: "React", quote: "React" }, { name: "TypeScript", quote: "TypeScript" }]),
+        ats_skills: JSON.stringify([{ name: "release cycle", quote: "release cycle" }, { name: "dashboard", quote: "dashboard" }]),
+      })
+      .where("id", "=", jobPostingId)
+      .execute()
+    const stuffed = {
+      ...GOOD,
+      resume: {
+        ...GOOD.resume,
+        skills: [],
+        experience: [
+          {
+            ...GOOD.resume.experience[0]!,
+            bullets: [
+              ...GOOD.resume.experience[0]!.bullets,
+              {
+                text: "Built a React and TypeScript merchant dashboard from scratch to production, mentored 6 junior developers and cut the release cycle from 2 weeks to 3 days.",
+                factIds: ["F1", "F3", "F4"],
+              },
+            ],
+          },
+        ],
+      },
+    }
+    anthropic.replyWithObject(stuffed)
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_ready", blockedDocument: null })
+    const stored = await storedResume(application.id)
+    // The four-keyword line fell back to F1's plain wording instead of blocking.
+    expect(JSON.stringify(stored)).not.toContain("mentored 6 junior developers and cut")
+    expect(JSON.stringify(stored)).toContain("Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd")
+  })
+
+  it("a skills line with five keywords is left untouched (EPIC-0012 rule 3)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db
+      .updateTable("job_posting")
+      .set({
+        technologies: JSON.stringify([{ name: "React", quote: "React" }, { name: "TypeScript", quote: "TypeScript" }, { name: "Brightwave", quote: "Brightwave" }]),
+        ats_skills: JSON.stringify([{ name: "dashboard", quote: "dashboard" }, { name: "release cycle", quote: "release cycle" }]),
+      })
+      .where("id", "=", jobPostingId)
+      .execute()
+    const skillsLine = "React, TypeScript, dashboard, Brightwave, release cycle"
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, skills: [{ text: skillsLine, factIds: ["F1", "F4"] }] } })
+    supportAll()
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const stored = await storedResume(application.id)
+    // A skills line lists many keywords by design: replacing it would drop skills and lower the ATS score.
+    expect(stored.skills).toEqual([{ text: skillsLine, factIds: ["6f1c0e8a-1111-4a6b-9a01-000000000001", "6f1c0e8a-4444-4a6b-9a01-000000000004"] }])
+  })
+
+  it("a keyword in a skills line plus two body lines needs no repair (EPIC-0012 rule 3)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db.updateTable("job_posting").set({ technologies: JSON.stringify([{ name: "React", quote: "React" }]) }).where("id", "=", jobPostingId).execute()
+    const bullets = [
+      GOOD.resume.experience[0]!.bullets[0]!,
+      { text: "Built a React dashboard.", factIds: ["F1"] },
+      GOOD.resume.experience[0]!.bullets[2]!,
+    ]
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
+    supportAll()
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const stored = await storedResume(application.id)
+    expect(stored.experience[0]?.bullets[1]?.text).toBe("Built a React dashboard.")
+    expect(stored.skills).toEqual([{ text: "React, TypeScript", factIds: ["6f1c0e8a-1111-4a6b-9a01-000000000001"] }])
+  })
+
+  it("a keyword in three body lines repairs the third (EPIC-0012 rule 3)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db.updateTable("job_posting").set({ technologies: JSON.stringify([{ name: "React", quote: "React" }]) }).where("id", "=", jobPostingId).execute()
+    const bullets = [
+      GOOD.resume.experience[0]!.bullets[0]!,
+      { text: "Built a React dashboard.", factIds: ["F1"] },
+      { text: "Built a React dashboard from scratch.", factIds: ["F1"] },
+    ]
+    anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
+    supportAll()
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    expect((await generate(application.id)).state).toBe("documents_ready")
+    const stored = await storedResume(application.id)
+    expect(stored.experience[0]?.bullets[1]?.text).toBe("Built a React dashboard.")
+    expect(stored.experience[0]?.bullets[2]).toEqual({
+      text: "Built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd",
+      factIds: ["6f1c0e8a-1111-4a6b-9a01-000000000001"],
+    })
+  })
+
+  it("caps a keyword at three mentions in the cover letter, dropping the fourth sentence and never blocking (Revision 1, R7)", async () => {
+    await setup()
+    const jobPostingId = await posting("Acme Payments", "Senior Frontend Engineer")
+    await database.db.updateTable("job_posting").set({ technologies: JSON.stringify([{ name: "React", quote: "React" }]) }).where("id", "=", jobPostingId).execute()
+    anthropic.replyWithObject({
+      ...GOOD,
+      coverLetter: {
+        paragraphs: [
+          { text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] },
+          { text: "I took a React and TypeScript merchant dashboard from scratch to production.", factIds: ["F1"] },
+          { text: "My React and TypeScript work shipped a merchant dashboard to production.", factIds: ["F1"] },
+          { text: "I built React merchant dashboards. Mentored 6 junior developers.", factIds: ["F1", "F3"] },
+        ],
+      },
+    })
+    supportAll()
+    const application = createApplicationResponseSchema.parse((await createApplication(jobPostingId)).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_ready", blockedDocument: null })
+    const row = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "cover_letter").executeTakeFirstOrThrow()
+    const stored = row.content as CoverLetterContent
+    // Three mentions stay; the fourth sentence drops, and its paragraph keeps its other sentence.
+    expect(stored.paragraphs.map((paragraph) => paragraph.text)).toEqual([
+      "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.",
+      "I took a React and TypeScript merchant dashboard from scratch to production.",
+      "My React and TypeScript work shipped a merchant dashboard to production.",
+      "Mentored 6 junior developers.",
+    ])
+  })
+
   it.each([
     [true, "Mentored 6 junior developers through weekly pairing."],
     [false, "Mentored 6 junior developers"],
@@ -396,7 +567,7 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     await setup()
     const bullets = [...GOOD.resume.experience[0]!.bullets.slice(0, 2), { text: "Mentored 6 junior developers through weekly pairing.", factIds: ["F3"] }]
     anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
-    anthropic.replyWithObject({ results: [{ id: 0, supported }] })
+    anthropic.replyWithObject(supported ? SUPPORTS_ALL : { results: [] })
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     expect((await generate(application.id)).state).toBe("documents_ready")
     expect(anthropic.requests).toHaveLength(2)
@@ -424,7 +595,8 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     anthropic.replyWithObject({ ...GOOD, resume: { ...GOOD.resume, experience: [{ ...GOOD.resume.experience[0]!, bullets }] } })
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     expect((await generate(application.id)).state).toBe("documents_ready")
-    expect(anthropic.requests).toHaveLength(1)
+    expect(anthropic.requests).toHaveLength(2)
+    expect(FakeAnthropic.promptOf(anthropic.requests[1]!)).not.toContain("Mentored 9 junior developers in Kubernetes.")
   })
 
   it("one unsourced claim among sourced paragraphs is dropped from the cover letter, not sent", async () => {
@@ -459,7 +631,9 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
   it("regeneration replaces both documents and removes the old files", async () => {
     await setup()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
     const names = async () =>
       (await database.db.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).where("application_id", "=", application.id).execute()).flatMap(
@@ -619,8 +793,9 @@ describe("repair wave 1: storage failure and restart (F-QA4-01, F-QA4-02)", () =
     expect(summary).toMatchObject({ state: "documents_failed", failure: "interrupted" })
 
     anthropic.replyWithObject(GOOD)
+    supportAll()
     expect(await generate(application.id)).toMatchObject({ state: "documents_ready", failure: null })
-    expect(anthropic.requests).toHaveLength(1)
+    expect(anthropic.requests).toHaveLength(2)
   })
 })
 
@@ -637,6 +812,7 @@ describe("repair wave 2: no orphan files (SEC-408)", () => {
   it("a regeneration that ends blocked removes the earlier documents' files", async () => {
     await setup()
     anthropic.replyWithObject(GOOD)
+    supportAll()
     // Still blocks: a cover letter with no supported paragraph at all.
     anthropic.replyWithObject({ ...GOOD, coverLetter: { paragraphs: [{ text: "I led a team of 15 engineers.", factIds: ["F3"] }] } })
     const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application

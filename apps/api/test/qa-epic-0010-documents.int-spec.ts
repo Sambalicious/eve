@@ -16,6 +16,7 @@ import { DOC_SECTIONS, GOOD_DOCUMENTS, allDocumentText, createApplicationFor, ge
  * DOC:186, DOC:193.
  */
 let s: PasteStack
+const supportsAll = () => s.anthropic.replyWithObject({ results: Array.from({ length: 200 }, (_, id) => ({ id, supported: true })) })
 
 beforeAll(async () => {
   s = await startPasteStack()
@@ -39,6 +40,7 @@ describe("PD-3.2 existing generator, download and regenerate", () => {
     const jobPostingId = await pastedPosting(s, { marker })
     const applicationId = await createApplicationFor(s, jobPostingId)
     s.anthropic.replyWithObject(GOOD_DOCUMENTS)
+    supportsAll()
     const detail = await generateDocuments(s, applicationId)
     expect(detail).toMatchObject({ state: "documents_ready", careerProfileVersion: 1, pastedDescription: true, manualOnly: true })
     expect(detail.documents.map((document) => document.kind)).toEqual(["resume", "cover_letter"])
@@ -50,8 +52,9 @@ describe("PD-3.2 existing generator, download and regenerate", () => {
     }
     // The existing generation purpose, one request, and the description as the target text.
     const calls = await s.database.db.selectFrom("ai_call").select(["purpose", "status", "application_id"]).where("application_id", "=", applicationId).execute()
-    expect(calls).toEqual([{ purpose: "tailored_documents", status: "succeeded", application_id: applicationId }])
-    expect(s.anthropic.requests).toHaveLength(1)
+    expect(calls).toHaveLength(2)
+    expect(calls.find((call) => call.purpose === "tailored_documents")).toEqual({ purpose: "tailored_documents", status: "succeeded", application_id: applicationId })
+    expect(s.anthropic.requests).toHaveLength(2)
     const body = s.anthropic.requests[0]!.body as { system?: unknown; messages?: unknown }
     const prompt = JSON.stringify(body.messages)
     const open = prompt.indexOf("<posting>")
@@ -68,7 +71,9 @@ describe("PD-3.2 existing generator, download and regenerate", () => {
     const marker = "QA-DOC98-REGEN"
     const applicationId = await createApplicationFor(s, await pastedPosting(s, { marker }))
     s.anthropic.replyWithObject(GOOD_DOCUMENTS)
+    supportsAll()
     s.anthropic.replyWithObject(GOOD_DOCUMENTS)
+    supportsAll()
     await generateDocuments(s, applicationId)
     const names = async () => (await s.database.db.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).where("application_id", "=", applicationId).execute()).flatMap((row) => [row.pdf_storage_name, row.docx_storage_name])
     const before = await names()
@@ -78,8 +83,9 @@ describe("PD-3.2 existing generator, download and regenerate", () => {
     expect(detail.state).toBe("documents_ready")
     expect(after).toHaveLength(4)
     expect(after.some((name) => before.includes(name))).toBe(false)
-    expect(s.anthropic.requests).toHaveLength(2)
-    for (const request of s.anthropic.requests) expect(JSON.stringify((request.body as { messages?: unknown }).messages)).toContain(marker)
+    expect(s.anthropic.requests).toHaveLength(4)
+    // Two generation calls (index 0 and 2); the judge calls in between never see the posting text.
+    for (const request of [s.anthropic.requests[0]!, s.anthropic.requests[2]!]) expect(JSON.stringify((request.body as { messages?: unknown }).messages)).toContain(marker)
   })
 
   it("DOC:105 without an approved Career Profile nothing is generated and no model request is made", async () => {

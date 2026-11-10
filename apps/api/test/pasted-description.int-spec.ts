@@ -384,6 +384,14 @@ describe("evaluation, visibility and privacy (PD-2)", () => {
     expect(detail).toMatchObject({ hiddenReason: null, postedAt: null, applyAnyway: null, pastedPrepareOffered: true, postingText: DESCRIPTION.replace(/\r\n?/g, "\n").trim() })
   })
 
+  it("EV:57 a pasted description never stores forward statements (EPIC-0012 rule 4)", async () => {
+    anthropic.replyWithObject({ ...EXTRACTION, forwardStatements: ["We ship a payments dashboard used across Africa."] })
+    const pasted = await pasteOk(ada, { description: DESCRIPTION, ...named }, 201)
+    await settle()
+    const row = await database.db.selectFrom("job_posting").select("forward_statements").where("id", "=", pasted.posting.id).executeTakeFirstOrThrow()
+    expect(row.forward_statements).toBeNull()
+  })
+
   it("EV:207 EV:221 another Candidate gets 404 for the posting and its create", async () => {
     const pasted = await pasteOk(ada, { description: DESCRIPTION, ...named }, 201)
     expect((await kofi.get(`/v1/job-postings/${pasted.posting.id}`)).status).toBe(404)

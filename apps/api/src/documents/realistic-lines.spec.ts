@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 
 import type { CoverLetterContent } from "./document-model.js"
-import { validateDocument } from "./document-claims.js"
+import { needsMeaningCheck, validateDocument } from "./document-claims.js"
+import { meaningKey } from "./line-text.js"
 
 /**
  * SEC-404 / CR4-01 false-block measurement on the realistic CV used by QA in
@@ -72,8 +73,10 @@ function letter(text: string, factIds: string[]): CoverLetterContent {
 }
 
 describe("realistic CV lines under SEC-404 and CR4-01 (false-block measurement)", () => {
-  it.each(LINES.filter(([text]) => !KNOWN_FALSE_BLOCKS.has(text)))("passes: %s", (text, factId) => {
-    expect(validateDocument(letter(text, [factId]), FACTS)).toEqual({ ok: true })
+  it.each(LINES.filter(([text]) => !KNOWN_FALSE_BLOCKS.has(text)))("passes when judged: %s", (text, factId) => {
+    // Revision 2, 2.1: a reworded line reaches the meaning check; the judge's supported: true releases it.
+    const judged: ReadonlySet<string> = needsMeaningCheck({ text, factIds: [factId] }, FACTS, null, null, "letter_paragraph") ? new Set([meaningKey(text, [factId])]) : new Set()
+    expect(validateDocument(letter(text, [factId]), FACTS, null, null, judged)).toEqual({ ok: true })
   })
 
   it("the measured false-block list is empty", () => {

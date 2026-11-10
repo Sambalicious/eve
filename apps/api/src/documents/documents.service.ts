@@ -23,15 +23,19 @@ import { documentDownloadPath, latestDropReasonOf, queuedPostingDroppedDetailSch
 import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
+import { APP_CONFIG } from "../config/config.module.js"
+import type { SharedRuntimeConfig } from "../config/env.js"
 import type { ApplicationTable, StoredSection, TailoredDocumentTable } from "../db/schema.js"
 import { TenantDatabase } from "../db/tenant-database.js"
 import { type LocalDate, watDate } from "../records/expiry-date.js"
 import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/retention-view.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
+import { meaningKey } from "./line-text.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
-import { type LetterTarget, dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, validateDocument } from "./document-claims.js"
-import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_SYSTEM_PROMPT, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, supportedTexts } from "./meaning-check.js"
+import { storedDirectionQuotes } from "./company-direction.js"
+import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, settleCappedLetter, validateDocument } from "./document-claims.js"
+import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, meaningCheckSystemPrompt, supportedTexts } from "./meaning-check.js"
 import {
   GENERATION_EFFORT,
   aliasFacts,
@@ -39,7 +43,7 @@ import {
   withRoleHeadings,
   GENERATION_MAX_OUTPUT_TOKENS,
   GENERATION_PURPOSE,
-  GENERATION_SYSTEM_PROMPT,
+  generationSystemPrompt,
   GENERATION_TIMEOUT_MS,
   buildGenerationPrompt,
   emphasisThemes,
@@ -48,7 +52,10 @@ import {
   toResumeContent,
   withoutContactFacts,
 } from "./document-generation.js"
-import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type ResumeContent, plainTextOf } from "./document-model.js"
+import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type DocumentLine, type ResumeContent, plainTextOf } from "./document-model.js"
+import { headlineDecision } from "./headline.js"
+import { keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
+import { capLetterKeywords } from "./letter-keyword-cap.js"
 import { STORAGE_NAME } from "./document-storage.js"
 import { CandidateFiles } from "../files/candidate-files.js"
 import { CandidateScope } from "../db/candidate-scope.js"
@@ -64,14 +71,19 @@ export type GenerationOutcome = "ready" | "blocked" | "failed" | "busy"
 export class DocumentsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(DocumentsService.name)
   private readonly inFlight = new Set<Promise<unknown>>()
+  private readonly flags: Readonly<{ bridges: boolean; direction: boolean }>
 
   constructor(
     private readonly repository: DocumentsRepository,
     private readonly gateway: ModelGateway,
     private readonly files: CandidateFiles,
     @Inject(CLOCK) private readonly clock: Clock,
-    private readonly tenant: TenantDatabase
-  ) {}
+    private readonly tenant: TenantDatabase,
+    @Inject(APP_CONFIG) config: SharedRuntimeConfig
+  ) {
+    // EPIC-0012 (Revision 2, 2.4): both flags are off unless the config says exactly so.
+    this.flags = { bridges: config.documentBridgesEnabled === true, direction: config.documentDirectionEnabled === true }
+  }
 
   /**
    * F-QA4-02: one api process runs every generation, so at startup nothing can
@@ -210,26 +222,33 @@ export class DocumentsService implements OnApplicationBootstrap {
 
   /**
    * The meaning check: lines that fail the word check only on lower-case wording go to one model call.
-   * Returns the texts it explicitly marked supported. Any failure returns none, so nothing extra passes.
+   * Returns the memo keys it explicitly marked supported, and whether the call itself failed. Any failure
+   * returns none, so nothing extra passes.
    */
   private async checkMeaning(
     applicationId: string,
     resume: ResumeContent,
     letter: CoverLetterContent,
     facts: ReadonlyMap<string, string>,
+    wording: ReadonlyMap<string, string>,
     letterTarget: LetterTarget,
-    contact: ContactHeader
-  ): Promise<Set<string>> {
-    const resumeLines = [...resume.summary, ...resume.experience.flatMap((entry) => entry.bullets), ...resume.skills]
+    contact: ContactHeader,
+    posting: PostingGuard
+  ): Promise<Readonly<{ supported: Set<string>; failed: boolean }>> {
+    const resumeLines: ReadonlyArray<Readonly<{ line: DocumentLine; kind: LineKind }>> = [
+      ...resume.summary.map((line) => ({ line, kind: "summary" as const })),
+      ...resume.experience.flatMap((entry) => entry.bullets.map((line) => ({ line, kind: "experience_bullet" as const }))),
+      ...resume.skills.map((line) => ({ line, kind: "skills" as const })),
+    ]
     const items: MeaningCheckItem[] = [
-      ...resumeLines.filter((line) => needsMeaningCheck(line, facts, null, contact)),
-      ...letter.paragraphs.filter((line) => needsMeaningCheck(line, facts, letterTarget, contact)),
-    ].map((line) => ({ line, facts: line.factIds.map((factId) => facts.get(factId) ?? "") }))
-    if (items.length === 0) return new Set()
+      ...resumeLines.filter(({ line, kind }) => needsMeaningCheck(line, facts, null, contact, kind, posting, wording)),
+      ...letter.paragraphs.map((line) => ({ line, kind: "letter_paragraph" as const })).filter(({ line, kind }) => needsMeaningCheck(line, facts, letterTarget, contact, kind, posting, wording)),
+    ].map(({ line }) => ({ line, facts: line.factIds.map((factId) => facts.get(factId) ?? ""), postingTerms: postingTerms(line, facts, posting) }))
+    if (items.length === 0) return { supported: new Set(), failed: false }
     const result = await this.gateway.generateObject({
       purpose: MEANING_CHECK_PURPOSE,
-      system: MEANING_CHECK_SYSTEM_PROMPT,
-      prompt: buildMeaningCheckPrompt(items),
+      system: meaningCheckSystemPrompt(this.flags),
+      prompt: buildMeaningCheckPrompt(items, { bridges: this.flags.bridges }),
       schema: meaningCheckSchema,
       maxOutputTokens: MEANING_CHECK_MAX_OUTPUT_TOKENS,
       effort: MEANING_CHECK_EFFORT,
@@ -239,11 +258,23 @@ export class DocumentsService implements OnApplicationBootstrap {
     })
     if (!result.ok) {
       this.logger.log(JSON.stringify({ event: "documents.meaning_check_failed", applicationId, failure: result.failure }))
-      return new Set()
+      return { supported: new Set(), failed: true }
     }
     const supported = supportedTexts(items, result.object)
-    this.logger.log(JSON.stringify({ event: "documents.meaning_checked", applicationId, checked: items.length, supported: supported.size }))
-    return supported
+    const postingTermItems = items.filter((item) => item.postingTerms.length > 0)
+    const postingTermSupported = postingTermItems.filter((item) => supported.has(meaningKey(item.line.text, item.line.factIds))).length
+    this.logger.log(
+      JSON.stringify({
+        event: "documents.meaning_checked",
+        applicationId,
+        checked: items.length,
+        supported: supported.size,
+        refused: items.length - supported.size,
+        postingTermLines: this.flags.bridges ? postingTermItems.length : 0,
+        postingTermSupported: this.flags.bridges ? postingTermSupported : 0,
+      })
+    )
+    return { supported, failed: false }
   }
 
   /** Waits for generations started by this process. Used by tests. */
@@ -273,10 +304,30 @@ export class DocumentsService implements OnApplicationBootstrap {
       const stating = aliased.sections.flatMap((section) => section.facts.filter((fact) => containsKeyword(normaliseForAts(fact.text), keyword)).map((fact) => fact.id))
       return stating.length > 0 ? [{ keyword, factIds: stating.slice(0, 3) }] : []
     })
+    // EPIC-0012 rule 2: the posting lends lower-case domain wording, never evidence. Gaps are keywords the
+    // posting asks for and the profile does not state; a pasted posting has none until evaluated (risk R2).
+    const normalisedProfile = normaliseForAts(profileText)
+    // Direction off: no quotes reach the prompt or the guard, so a quoted span fails on its own words. The
+    // forward statements stay stored on the posting row either way. Only a stored list of quotes is used:
+    // the column is jsonb, and a value in another shape lends nothing (a letter must never quote non-quotes).
+    const direction = this.flags.direction ? storedDirectionQuotes(posting?.forward_statements) : []
+    const postingTermsGuard = postingGuard(
+      posting?.posting_text ?? "",
+      application.role_title,
+      keywords.filter(({ keyword }) => !containsKeyword(normalisedProfile, keyword)).map(({ keyword }) => keyword),
+      // Bridges off: the posting lends no terms (empty text), so the posting-terms path never runs. Gap skills,
+      // borrowed names and role nouns are hard fails and still run.
+      keywords.length > 0 && this.flags.bridges,
+      // EPIC-0012 rule 4: the posting's verified forward-looking quotes, as stored. Only the generation prompt
+      // drops the ones that name the target (design 2b); the guard gets them all, because a stored quote is
+      // still a source. A letter that quotes one naming the employer is blocked by namesTarget, which reads
+      // the full line before the span is stripped.
+      direction
+    )
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
-      system: GENERATION_SYSTEM_PROMPT,
-      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets),
+      system: generationSystemPrompt(this.flags),
+      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets, direction),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       tier: "documents",
@@ -303,21 +354,86 @@ export class DocumentsService implements OnApplicationBootstrap {
     const wording = new Map(sections.flatMap((section) => section.facts.map((fact) => [fact.id, fact.text] as const)))
     const draftResume = withRoleHeadings(toResumeContent(generated.resume, (factId) => sectionOfFact.get(factId)), sections, contact)
     const draftLetter = toCoverLetterContent(generated.coverLetter, target)
-    const meaningChecked = await this.checkMeaning(id, draftResume, draftLetter, facts, letterTarget, contact)
-    const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked)
-    const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked)
-    if (tailoredLetter.dropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: tailoredLetter.dropped }))
+    // EPIC-0012 Revision 2, 2.3: count-only monitoring of the hard fails on the model's draft. Reasons and
+    // counts only, never line text, facts or posting words.
+    const hardFails = hardFailCounts(draftResume, draftLetter, facts, letterTarget, contact, postingTermsGuard, wording)
+    const hardFailTotal = Object.values(hardFails).reduce((sum, count) => sum + count, 0)
+    if (hardFailTotal > 0) this.logger.log(JSON.stringify({ event: "documents.hard_fail", applicationId: id, total: hardFailTotal, reasons: hardFails }))
+    const meaning = await this.checkMeaning(id, draftResume, draftLetter, facts, wording, letterTarget, contact, postingTermsGuard)
+    const meaningChecked = meaning.supported
+    const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked, postingTermsGuard)
+    const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)
+    // EPIC-0012 Revision 2 addendum, A6: a paragraph left holding only the quoted direction sentence says
+    // nothing about the Candidate, so it is dropped unless it is the letter's last body paragraph.
+    const orphaned = dropOrphanDirection(tailoredLetter.letter, postingTermsGuard)
+    const letterSentencesDropped = tailoredLetter.dropped + orphaned.dropped
+    if (letterSentencesDropped > 0) this.logger.log(JSON.stringify({ event: "documents.letter_sentences_dropped", applicationId: id, count: letterSentencesDropped }))
     if (tailoredResume.replaced > 0) this.logger.log(JSON.stringify({ event: "documents.lines_fell_back", applicationId: id, count: tailoredResume.replaced }))
+    // EPIC-0012 Revision 2, 2.3: one direction-use record per letter, only when the flag is on and the prompt
+    // offered at least one quote (the quotes not naming the employer or role). Flags and counts only.
+    if (this.flags.direction && direction.length > 0) {
+      const offered = direction.filter((quote) => !namesTarget(quote, letterTarget)).length
+      if (offered > 0) {
+        const draftUsed = directionParagraphCount(draftLetter, postingTermsGuard) > 0
+        const used = directionParagraphCount(orphaned.letter, postingTermsGuard) > 0 ? 1 : 0
+        this.logger.log(JSON.stringify({ event: "documents.direction_used", applicationId: id, offered, used, judgedSupported: draftUsed ? used === 1 : null, orphan: orphaned.orphan ? 1 : 0 }))
+      }
+    }
+    // EPIC-0012 rule 3 (Revision 2, R14): the letter holds at most three mentions of one keyword. From the
+    // fourth on, the sentence holding it is dropped and a paragraph left empty is dropped while another
+    // remains. The letter's last body sentence is never dropped. Revision 3 (R17): a trimmed paragraph that
+    // fails its own claim check is dropped, or takes its untrimmed form back when it is all that is left, so
+    // the cap never blocks and never waves text through.
+    const cappedLetter = capLetterKeywords(orphaned.letter, keywords)
+    const settledLetter = settleCappedLetter(cappedLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)
+    if (cappedLetter.dropped > 0 || settledLetter.paragraphsDropped > 0 || cappedLetter.overCap || settledLetter.restored > 0) {
+      this.logger.log(
+        JSON.stringify({
+          event: "documents.letter_keyword_cap",
+          applicationId: id,
+          mentions: cappedLetter.mentions,
+          dropped: cappedLetter.dropped,
+          paragraphsDropped: settledLetter.paragraphsDropped,
+          overCap: cappedLetter.overCap || settledLetter.restored > 0,
+        })
+      )
+    }
+    // A paragraph the cap trimmed keeps the verdict of the paragraph it came from: the remaining sentences
+    // are a subset of judged sentences. Hard fails still run on the trimmed text in the validation below.
+    const finalChecked = settledLetter.checked
+    // EPIC-0012 rule 3: a repeated keyword, or a line packed with keywords, falls back to its plain fact
+    // wording. Stuffing never blocks; the score below is taken on the repaired text.
+    const density = keywordDensity(resumeLineRefs(tailoredResume.resume), keywords)
+    let finalResume = tailoredResume.resume
+    if (density.lineIds.length > 0) {
+      const repaired = repairDenseLines(finalResume, density.lineIds, wording)
+      finalResume = repaired.resume
+      this.logger.log(JSON.stringify({ event: "documents.keyword_density", applicationId: id, flagged: density.lineIds.length, repeated: density.repeated.length, crowded: density.crowdedLineIds.length, repaired: repaired.replaced }))
+    }
+    // EPIC-0012 rule 1: the headline is backend text, set here and never written by the model. It prints the
+    // posting's role title only when one approved experience title holds every meaningful word of it. Partial
+    // overlap prints nothing; only the count of words the profile does not support is logged.
+    const headline = headlineDecision(application.role_title, sections.filter((section) => section.kind === "experience").map((section) => section.title))
+    if (headline.headline === null && headline.missing > 0) {
+      this.logger.log(JSON.stringify({ event: "documents.headline_unsupported", applicationId: id, missing: headline.missing }))
+    }
+    finalResume = { ...finalResume, headline: headline.headline }
     // Scored on exactly what will be stored and printed, after every check.
-    const ats = scoreAts(keywords, plainTextOf(tailoredResume.resume, contact).join("\n"), profileText)
+    const ats = scoreAts(keywords, plainTextOf(finalResume, contact).join("\n"), profileText)
     this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
-      ["resume", { ...tailoredResume.resume, ats }],
-      ["cover_letter", tailoredLetter.letter],
+      ["resume", { ...finalResume, ats }],
+      ["cover_letter", settledLetter.letter],
     ]
     for (const [kind, content] of documents) {
-      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, meaningChecked)
+      const validation = validateDocument(content, facts, kind === "cover_letter" ? letterTarget : null, contact, finalChecked, postingTermsGuard, wording)
       if (!validation.ok) {
+        // EPIC-0012 Revision 2, R16: a failed judge call must not become a claim block when the letter
+        // blocks only on reworded lines it never judged. That is a retryable provider error.
+        if (kind === "cover_letter" && meaning.failed && letterBlocksOnlyOnUnjudged(settledLetter.letter, facts, letterTarget, contact, finalChecked, postingTermsGuard, wording)) {
+          await this.repository.markFailed(id, "provider_error", now())
+          return "failed"
+        }
         await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
         return "blocked"
       }
