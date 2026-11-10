@@ -15,7 +15,7 @@ No PRD, architecture, api-contract, copy-deck, seo-plan, gherkin, test-plan or r
 
 ## Key decisions
 
-- Below 768px each toast goes to the half of the content area opposite its trigger (top under the header, or bottom above the home indicator, with safe-area offsets); 768px and up stays bottom-right (source: design-spec.r1.md#TL;DR)
+- Below 768px each toast goes to the half of the content area opposite its trigger (top under the header, or bottom above the home indicator, with safe-area offsets); 768px and up was bottom-right; **superseded 2026-11-10: top right from 768px (EPIC-0013 D4)** (source: design-spec.r1.md#TL;DR)
 - A toast never moves after it appears; a submit click closes older toasts (source: design-spec.r1.md#TL;DR)
 - Requirement narrowed to: a toast never covers the pressed button or its inline error (source: design-spec.r1.md#TL;DR)
 - Rejected: compact top band, inline-only on mobile, narrowed check alone with a fixed band (source: design-spec.r1.md#Decision: (b) opposite half, plus (d) narrowed check)

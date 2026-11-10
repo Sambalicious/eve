@@ -1,6 +1,6 @@
 # EPIC-F2 Mobile toast placement: design spec
 
-Scope: one app-wide change to the toast viewport. No copy changes and no per-form changes. Desktop (768px and up) keeps its placement.
+Scope: one app-wide change to the toast viewport. No copy changes and no per-form changes. Desktop (768px and up) keeps its placement. **Superseded 2026-11-10 for the desktop half: the app toaster moved to top right, so only the below-768px rule remains in force (EPIC-0013 D4).**
 
 ## Problem
 
