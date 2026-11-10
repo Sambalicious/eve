@@ -37,10 +37,10 @@ const familyLine = "Mobile is outside the role families you picked."
 const keywordLine = "The title doesn't contain your saved keyword."
 
 describe("Jobs tabs (B1 reasons, EPIC-0011 AC-4.5)", () => {
-  it(":507 shows three tabs in order, named by the posting words", async () => {
+  it(":507 shows the tabs in order, named by the posting words, plus the v1.28.0 manual lane", async () => {
     open("/postings", { postings: [ranked()] })
     const tabs = await screen.findAllByRole("tab")
-    expect(tabs.map((t) => t.textContent)).toEqual(["Good matches", "Not a match", "All"])
+    expect(tabs.map((t) => t.textContent)).toEqual(["Good matches", "Manual apply", "Not a match", "All"])
   })
 
   it(":360 :605 Not a match stacks the rule-based rows and, in their own section, the excluded-family rows, each with its reason", async () => {

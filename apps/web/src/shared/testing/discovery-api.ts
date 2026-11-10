@@ -309,7 +309,10 @@ export function createDiscoveryApi(initial: Partial<DiscoveryState> = {}) {
     if (tab === "ranked") return visible().filter((p) => p.status === "ranked").sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
     // v1.23.0: Not a match's keyword section leaves out excluded_role_family; its excluded-family section holds only it; All hides it.
     const family = (p: JobPostingDetail) => p.status === "skipped" && p.skipReason === "excluded_role_family"
-    if (tab === "skipped") return visible().filter((p) => (p.status === "skipped" || p.status === "excluded") && !family(p))
+    // v1.28.0 manual lane: a job Eve cannot submit for has its own tab and is no longer a "Not a match".
+    const manual = (p: JobPostingDetail) => p.status === "skipped" && p.skipReason === "unsupported_application_system"
+    if (tab === "manual") return visible().filter(manual)
+    if (tab === "skipped") return visible().filter((p) => (p.status === "skipped" || p.status === "excluded") && !family(p) && !manual(p))
     if (tab === "excluded_family") return visible().filter(family)
     return visible().filter((p) => !family(p))
   }

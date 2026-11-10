@@ -385,10 +385,8 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     await user.click(checkLink())
     const result = await within(await checkRegion()).findByRole("status")
     expect(result).toHaveTextContent("Job Posting saved.")
-    expect(within(result).getByText("Not a match")).toBeVisible()
-    expect(discovery.state.postings[0].skipReason).toBe(
-      "unsupported_application_system"
-    )
+    // v1.28.0 manual lane: Eve cannot submit here, so the posting is a manual lead, not a rejection.
+    expect(within(result).getByText("Manual apply")).toBeVisible()
   })
 
   it.each([
@@ -445,7 +443,7 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
 
     const result = await within(await checkRegion()).findByRole("status")
     expect(result).toHaveTextContent("Job Posting saved.")
-    expect(within(result).getByText("Not a match")).toBeVisible()
+    expect(within(result).getByText("Manual apply")).toBeVisible()
     expect(pastes(discovery)).toEqual([
       { method: "POST", path: "/v1/job-postings/links", body: { url } },
     ])

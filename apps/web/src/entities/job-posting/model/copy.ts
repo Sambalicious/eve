@@ -8,7 +8,7 @@ export const jobPostingCopy = {
   /** Headings when Not a match shows two stacked sections (PROPOSAL). */
   notMatchSections: { rules: "Doesn't fit your criteria", families: "Outside your role families" },
   /** copy-b1 keys 63 to 66 (`postings.tabs.*`, D17). */
-  tabs: { good: "Good matches", not_a_match: "Not a match", all: "All" },
+  tabs: { good: "Good matches", manual: "Manual apply", not_a_match: "Not a match", all: "All" },
   ruleLabel: {
     location: "Location",
     sponsorship: "Sponsorship",
@@ -115,6 +115,11 @@ export const jobPostingCopy = {
     text: "Jobs that fit your profile appear here. Paste one on Home or set up alerts.",
   },
   /** copy-b1 keys 69 to 75 (EPIC-0002 B1, F18a). */
+  emptyManual: {
+    title: "No manual applications",
+    /** v1.28.0 manual lane: jobs Eve cannot submit for the Candidate, kept as work they can do by hand. */
+    text: "Jobs Eve can't submit for you appear here. Eve prepares the documents; you apply on the employer's site.",
+  },
   emptySkipped: {
     title: "Nothing ruled out",
     /** Copy deck jobs.empty.notMatch (PROPOSAL). */

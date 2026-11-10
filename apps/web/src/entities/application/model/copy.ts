@@ -71,6 +71,15 @@ export const applicationCopy = {
 export const overrideCopy = {
   /** C-AA-3 `posting.anyway.dialog.title`. */
   dialogTitle: "Apply to this posting anyway?",
+  /**
+   * v1.28.0 manual lane: the same flow where nothing is being overridden. Eve cannot submit
+   * through the employer's system, so it prepares the documents and the Candidate applies there.
+   */
+  manualDialogTitle: "Prepare documents for a manual application?",
+  manualReasonLead: "Eve can't submit to this employer's system, so you apply on their site. Eve will prepare:",
+  manualBound: "Eve never sends or queues a manual application. The documents use only facts from your profile, as always.",
+  manualConfirm: "Prepare documents",
+  manualActionLabel: "Prepare documents",
   /** C-AA-4 `posting.anyway.dialog.reasonLead`. */
   reasonLead: "You're overriding this reason:",
   /** C-AA-5 `posting.anyway.dialog.autoSend`: `{cap}` from `SubmissionStatus.cap`; the deck's no-cap form while it is unknown. */

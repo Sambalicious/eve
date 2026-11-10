@@ -9,6 +9,8 @@ import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import type { OverrideSnapshot } from "../model/use-prepare-anyway"
 
 interface PrepareAnywayProps {
+  /** v1.28.0 manual lane: nothing is overridden; Eve prepares documents for a job the Candidate applies to by hand. */
+  manual?: boolean
   role: string | null
   company: string | null
   cap: number | null
@@ -28,7 +30,7 @@ interface PrepareAnywayProps {
  * two statements (C-AA-4 to C-AA-6). Nothing is sent until Confirm (C-AA-7).
  * A network failure stays in the dialog with C-ERR-2 and focus on Confirm.
  */
-export function PrepareAnyway({ role, company, cap, snapshot, inlineError, isPending, onOpen, onClose, onConfirm, shouldFocusHeading }: PrepareAnywayProps) {
+export function PrepareAnyway({ manual = false, role, company, cap, snapshot, inlineError, isPending, onOpen, onClose, onConfirm, shouldFocusHeading }: PrepareAnywayProps) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -45,14 +47,14 @@ export function PrepareAnyway({ role, company, cap, snapshot, inlineError, isPen
         aria-label={role && company ? applicationCopy.prepareAnywayFor(role, company) : undefined}
       >
         {isPending ? <ButtonSpinner /> : <FileText aria-hidden="true" />}
-        {applicationCopy.prepareAnyway}
+        {manual ? overrideCopy.manualActionLabel : applicationCopy.prepareAnyway}
       </Button>
       <ConfirmDialog
         open={snapshot !== null}
         onOpenChange={(open) => !open && onClose()}
-        title={overrideCopy.dialogTitle}
+        title={manual ? overrideCopy.manualDialogTitle : overrideCopy.dialogTitle}
         body=""
-        confirmLabel={overrideCopy.confirm}
+        confirmLabel={manual ? overrideCopy.manualConfirm : overrideCopy.confirm}
         pendingLabel={overrideCopy.pending}
         isPending={isPending}
         onConfirm={onConfirm}
@@ -72,17 +74,23 @@ export function PrepareAnyway({ role, company, cap, snapshot, inlineError, isPen
         {snapshot && (
           <>
             <div className="flex flex-col gap-1.5">
-              <p>{overrideCopy.reasonLead}</p>
+              <p>{manual ? overrideCopy.manualReasonLead : overrideCopy.reasonLead}</p>
               <blockquote className="border-l-2 border-primary/30 pl-3 [overflow-wrap:anywhere]">{snapshot.reasonLine}</blockquote>
             </div>
-            <p className="flex items-start gap-2 text-pretty">
-              <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-              <span>{overrideCopy.autoSend(cap)}</span>
-            </p>
-            <p className="flex items-start gap-2 text-pretty">
-              <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-              <span>{overrideCopy.bound}</span>
-            </p>
+            {manual ? (
+              <p className="text-pretty">{overrideCopy.manualBound}</p>
+            ) : (
+              <>
+                <p className="flex items-start gap-2 text-pretty">
+                  <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <span>{overrideCopy.autoSend(cap)}</span>
+                </p>
+                <p className="flex items-start gap-2 text-pretty">
+                  <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <span>{overrideCopy.bound}</span>
+                </p>
+              </>
+            )}
           </>
         )}
       </ConfirmDialog>

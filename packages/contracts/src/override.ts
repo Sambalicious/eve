@@ -12,8 +12,18 @@ import { jobPostingStatusSchema, type OverrideDecision, overrideDecisionSchema, 
  * MSW handlers use the same helpers so the mock and the API agree (AA-7.4).
  */
 
-/** AA-1.1, D1, D7: the weak-Match skip reasons. `technology_mismatch`, `unsupported_application_system` and `not_software_role` are not overridable. */
-export const OVERRIDABLE_SKIP_REASONS = ["weak_core_match", "uncovered_mandatory_prerequisite", "no_core_responsibilities"] as const
+/**
+ * AA-1.1, D1, D7: the weak-Match skip reasons. `technology_mismatch` and
+ * `not_software_role` are not overridable.
+ *
+ * v1.28.0 (owner decision 2026-11-10, "all-in-one" manual lane): an
+ * `unsupported_application_system` posting is overridable too. Nothing about the
+ * Match is being overridden there — Eve simply cannot submit through that
+ * employer's system, so the documents are prepared and the Candidate applies by
+ * hand. The posting's `applyMode` stays `manual`, so the submission layer still
+ * refuses to queue or send it.
+ */
+export const OVERRIDABLE_SKIP_REASONS = ["weak_core_match", "uncovered_mandatory_prerequisite", "no_core_responsibilities", "unsupported_application_system"] as const
 
 /**
  * AA-1.1 and AA-1.2: overridable only when skipped for a weak Match with no

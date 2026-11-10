@@ -34,6 +34,7 @@ import * as pastedDescription from "./0031-pasted-description.js"
 import * as stuckChecking from "./0032-stuck-checking.js"
 import * as simplifyEve from "./0033-simplify-eve.js"
 import * as forwardStatements from "./0034-forward-statements.js"
+import * as manualApplyLane from "./0035-manual-apply-lane.js"
 
 /** Migrations that need nothing from the environment. */
 const STATIC_MIGRATIONS: Record<string, Migration> = {
@@ -79,7 +80,7 @@ const STATIC_MIGRATIONS: Record<string, Migration> = {
  * migration that has run on production is never renamed.
  */
 export function migrationsFor(context: MultiCandidateContext): Record<string, Migration> {
-  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-apply-anyway-bounds": applyAnywayBounds, "0027-preferences-version": preferencesVersion, "0028-ats-skills": atsSkills, "0029-ats-fit": atsFit, "0030-ats-minimum": atsMinimum, "0031-pasted-description": pastedDescription, "0032-stuck-checking": stuckChecking, "0033-simplify-eve": simplifyEve, "0034-forward-statements": forwardStatements }
+  return { ...STATIC_MIGRATIONS, "0016-multi-candidate": multiCandidateMigration(context), "0017-row-level-security": rowLevelSecurity, "0018-owner-preferences": ownerPreferences, "0019-candidate-posting": candidatePosting, "0020-role-relevance": roleRelevance, "0021-hiring-posts": hiringPosts, "0022-candidate-binding": candidateBinding, "0023-runtime-no-temporary": runtimeNoTemporary, "0024-alert-feed-candidate-verification": alertFeedCandidateVerification, "0025-apply-anyway": applyAnyway, "0026-apply-anyway-bounds": applyAnywayBounds, "0027-preferences-version": preferencesVersion, "0028-ats-skills": atsSkills, "0029-ats-fit": atsFit, "0030-ats-minimum": atsMinimum, "0031-pasted-description": pastedDescription, "0032-stuck-checking": stuckChecking, "0033-simplify-eve": simplifyEve, "0034-forward-statements": forwardStatements, "0035-manual-apply-lane": manualApplyLane }
 }
 
 /** With no bound owner `sub`: enough for an empty database (a fresh install or a test template). */

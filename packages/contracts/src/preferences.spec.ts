@@ -61,11 +61,11 @@ describe("v1.25.0 paths, limits and enums", () => {
     expect([PREFERENCES_SAVE_LIMIT, PREFERENCES_SAVE_WINDOW_SECONDS, TIME_ZONE_CHANGE_INTERVAL_HOURS]).toEqual([10, 60, 24])
   })
 
-  it("adds two error codes, two skip reasons and the excluded_family tab", () => {
+  it("adds two error codes, two skip reasons and the excluded_family tab (plus the manual tab in v1.28.0)", () => {
     // v1.27.0 (EPIC-0010) appends nine codes and v1.28.0 (EPIC-0011) one more after these two.
     expect(apiErrorCodeSchema.options.slice(-12, -10)).toEqual(["preferences_stale", "timezone_change_rate_limited"])
     expect(skipReasonSchema.options.slice(-2)).toEqual(["excluded_role_family", "keyword_mismatch"])
-    expect(postingsTabSchema.options).toEqual(["ranked", "skipped", "excluded_family", "all"])
+    expect(postingsTabSchema.options).toEqual(["ranked", "manual", "skipped", "excluded_family", "all"])
     expect(postingsTabSchema.safeParse("excluded").success).toBe(false)
     expect(postingsTabSchema.safeParse("EXCLUDED_FAMILY").success).toBe(false)
   })

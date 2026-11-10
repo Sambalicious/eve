@@ -38,8 +38,16 @@ describe("v1.24.0 isOverridableDecision (AA-1.1, AA-1.2)", () => {
     expect(isOverridableDecision(excluded(["industry"]))).toBe(true)
   })
 
-  it.each(["technology_mismatch", "unsupported_application_system", "not_software_role", "violated_rule"] as const)("a skip for %s is not overridable (D7, P1)", (skipReason) => {
+  it.each(["technology_mismatch", "not_software_role", "violated_rule"] as const)("a skip for %s is not overridable (D7, P1)", (skipReason) => {
     expect(isOverridableDecision(decision({ skipReason }))).toBe(false)
+  })
+
+  it("v1.28.0 (owner decision 2026-11-10): a skip for unsupported_application_system is overridable, as a manual application", () => {
+    // D7 excluded it while "apply anyway" meant "override a weak Match". The manual lane reuses the
+    // same consent path for a different reason: Eve prepares documents, the Candidate applies by hand.
+    // The posting's applyMode stays manual, so the submission layer still refuses to queue or send it.
+    expect(isOverridableDecision(decision({ skipReason: "unsupported_application_system" }))).toBe(true)
+    expect(isOverridableDecision({ status: "skipped", skipReason: "unsupported_application_system", skipDetail: "We Work Remotely", violatedRules: ["location"] })).toBe(false)
   })
 
   it("a skipped decision with no reason, or with a violated rule, is not overridable", () => {
@@ -68,8 +76,13 @@ describe("v1.24.0 isOverridableDecision (AA-1.1, AA-1.2)", () => {
     }
   })
 
-  it("exactly three skip reasons are overridable", () => {
-    expect(skipReasonSchema.options.filter((skipReason) => isOverridableDecision(decision({ skipReason })))).toEqual(["uncovered_mandatory_prerequisite", "weak_core_match", "no_core_responsibilities"])
+  it("exactly four skip reasons are overridable", () => {
+    expect(skipReasonSchema.options.filter((skipReason) => isOverridableDecision(decision({ skipReason })))).toEqual([
+      "unsupported_application_system",
+      "uncovered_mandatory_prerequisite",
+      "weak_core_match",
+      "no_core_responsibilities",
+    ])
   })
 })
 

@@ -31,7 +31,7 @@ beforeEach(async () => {
 const ids = (page: { postings: { id: string }[] }) => page.postings.map((p) => p.id)
 
 describe("tab values (jppc :630)", () => {
-  it.each(["ranked", "skipped", "excluded_family", "all"])("tab=%s is accepted", async (tab) => {
+  it.each(["ranked", "manual", "skipped", "excluded_family", "all"])("tab=%s is accepted", async (tab) => {
     const response = await kofi.get(`/v1/job-postings?tab=${tab}`)
     expect(response.status, JSON.stringify(response.body)).toBe(200)
     expect(jobPostingsResponseSchema.safeParse(response.body).success).toBe(true)
@@ -60,15 +60,15 @@ describe("which rows each tab lists (jppc :385, :514, :535, :805)", () => {
   })
 
   it.each([
-    ["skipped", "not_software_role", true, false, true],
-    ["skipped", "unsupported_application_system", true, false, true],
-    ["excluded", "violated_rule", true, false, true],
-    ["skipped", "uncovered_mandatory_prerequisite", true, false, true],
-    ["skipped", "weak_core_match", true, false, true],
-    ["skipped", "no_core_responsibilities", true, false, true],
-    ["skipped", "keyword_mismatch", true, false, true],
-    ["skipped", "excluded_role_family", false, true, false],
-  ] as const)(":514 status %s reason %s: skipped %s, excluded_family %s, all %s, never ranked", async (status, reason, onSkipped, onExcluded, onAll) => {
+    ["skipped", "not_software_role", true, false, true, false],
+    ["skipped", "unsupported_application_system", false, false, true, true],
+    ["excluded", "violated_rule", true, false, true, false],
+    ["skipped", "uncovered_mandatory_prerequisite", true, false, true, false],
+    ["skipped", "weak_core_match", true, false, true, false],
+    ["skipped", "no_core_responsibilities", true, false, true, false],
+    ["skipped", "keyword_mismatch", true, false, true, false],
+    ["skipped", "excluded_role_family", false, true, false, false],
+  ] as const)(":514 status %s reason %s: skipped %s, excluded_family %s, all %s, manual %s, never ranked", async (status, reason, onSkipped, onExcluded, onAll, onManual) => {
     // qa-1 gate correction: EPIC-0006 visibility (visibility.ts:113) hides a titled posting
     // with a pre-filter skip as off_target, on every tab. Off-target needs a title, so the
     // not_software_role row is seeded untitled (title_folded null, as the legacy rows in
@@ -83,6 +83,8 @@ describe("which rows each tab lists (jppc :385, :514, :535, :805)", () => {
     expect(ids(await listTab(kofi, "tab=skipped")).includes(x)).toBe(onSkipped)
     expect(ids(await listTab(kofi, "tab=excluded_family")).includes(x)).toBe(onExcluded)
     expect(ids(await listTab(kofi, "tab=all")).includes(x)).toBe(onAll)
+    // v1.28.0 manual lane: an unsupported application system is its own tab and no longer a "Not a match".
+    expect(ids(await listTab(kofi, "tab=manual")).includes(x)).toBe(onManual)
     expect(ids(await listTab(kofi, "tab=ranked")).includes(x)).toBe(false)
   })
 

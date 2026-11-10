@@ -305,7 +305,7 @@ export const POSTING_KEYWORD_MAX_LENGTH = 100
  * reason included); `excluded_family` = `skipped` with `excluded_role_family`;
  * `all` = everything except `excluded_role_family`.
  */
-export const postingsTabSchema = z.enum(["ranked", "skipped", "excluded_family", "all"])
+export const postingsTabSchema = z.enum(["ranked", "manual", "skipped", "excluded_family", "all"])
 export type PostingsTabValue = z.infer<typeof postingsTabSchema>
 
 /** Canonical positive integer text only: "25" yes; "025", "25.0", "1e2", "+5" no (8P.1). */
