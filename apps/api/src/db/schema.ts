@@ -817,4 +817,14 @@ export interface Database {
   access_request: AccessRequestTable
   access_request_drop: AccessRequestDropTable
   retention_run: RetentionRunTable
+  lead: LeadTable
+}
+
+/** v1.29.0 lead pipeline (migration 0038): the Candidate's own stage for a posting they hold. */
+export interface LeadTable {
+  candidate_id: string
+  job_posting_id: string
+  stage: "saved" | "applied" | "interviewing" | "offer" | "rejected"
+  stage_changed_at: Date
+  created_at: Date
 }
