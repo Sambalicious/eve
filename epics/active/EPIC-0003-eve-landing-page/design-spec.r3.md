@@ -52,7 +52,7 @@ F1, F2, F6, F7 and F8 stand as written in r2. F2 changes in one place: step 4's 
 
 **F9. Closing the dialog with an error toast showing (new).** Escape, Cancel, the close control or a backdrop click closes the dialog and dismisses every dialog-owned toast (`request-access-send`, `request-access-load`) in the same frame. A toast never outlives the form it is about. Focus returns to `landing.access.request_button` as in r2.
 
-**F10. Signed-in app, any existing toast (app-wide, new).** Every existing call site (`toastActionFailed`, `toastSuccess`, `toastError`, the career-profile draft errors, sign-out failure) keeps its wording and its trigger. Only the renderer changes, from the Base UI toast to Sonner, with the same bottom-right position on desktop. The app's flows don't change.
+**F10. Signed-in app, any existing toast (app-wide, new).** Every existing call site (`toastActionFailed`, `toastSuccess`, `toastError`, the career-profile draft errors, sign-out failure) keeps its wording and its trigger. Only the renderer changes, from the Base UI toast to Sonner, with the same bottom-right position on desktop. **Superseded 2026-11-10: the app toaster is top right from 768px (EPIC-0013 D4).** The app's flows don't change.
 
 ### References
 
@@ -541,7 +541,7 @@ Status: proposed app-wide change, needs Candidate approval (Approval needed, ite
 **Position.**
 | Toaster | ≥ 600px | < 600px |
 |---|---|---|
-| App | `bottom-right`, `offset: 24px` | `bottom-center`, `mobileOffset: { bottom: "calc(16px + env(safe-area-inset-bottom))", left: "16px", right: "16px" }` |
+| App | `top-right` from 768px (`bottom-right` before 2026-11-10, EPIC-0013 D4), `offset: 24px` | `bottom-center`, `mobileOffset: { bottom: "calc(16px + env(safe-area-inset-bottom))", left: "16px", right: "16px" }` |
 | Dialog | `bottom-center`, `offset: 24px` | `bottom-center`, same mobile offset |
 
 Bottom centre for the dialog keeps the toast in the eye line under a centred panel. Below 640px the panel is top-anchored, so its `max-height` becomes `calc(100dvh - 32px - var(--dialog-toast-reserve))`, where `--dialog-toast-reserve` is 0, or the toast's height plus 16px while a dialog toast shows. The toast never covers Send request. The body scrolls instead.
