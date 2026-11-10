@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import { type FactWording, type LetterTarget, dropUnsupportedSentences, validateDocument } from "./document-claims.js"
+import type { CoverLetterContent } from "./document-model.js"
 import {
   charClassOf,
   completionWordIn,
@@ -663,5 +665,106 @@ describe("EPIC-0012 Revision 7, R25: closed by category and balance", () => {
     ["™", "word"],
   ] as const)("R25 charClassOf: %s is %s", (char, expected) => {
     expect(charClassOf(char), `U+${char.codePointAt(0)!.toString(16)}`).toBe(expected)
+  })
+})
+
+/**
+ * EPIC-0012 Revision 8, R26 (QA8-B2): U0 reads each sentence. A sentence that IS one of a source's own
+ * sentences passes inside a longer unit too, so a fact's own sentence can no longer fail narrowed S0's balance
+ * and drop the paragraph it sits in (cost C13). Everything else is unchanged: a non-verbatim sentence with the
+ * same mark is still checked and drops alone, and a run cut inside a source's own quotation is not a sentence.
+ *
+ * A fact's validation text carries its heading after the wording (documents.service `factsOf`), so the source
+ * is `${fact}. Analyst, Acme, 2020–2023` and the fact's own sentence is its first sentence.
+ */
+describe("EPIC-0012 Revision 8, R26: U0 on one sentence (QA8-B2)", () => {
+  const HEADING = "Analyst, Acme, 2020–2023"
+  const source = (fact: string) => `${fact}. ${HEADING}`
+  const MENT = "Mentored 6 junior developers"
+  const MENT_SENTENCE = "I mentored 6 junior developers."
+  const SECOND = "I built wind farm financial models for offshore projects."
+  const TARGET: LetterTarget = { employer: "Verdant", roleTitle: "Sustainability Consultant" }
+
+  /** One character per row, glued inside a fact's own words, so its sentence passes only through U0. */
+  const ROWS = [
+    ['" (inches)', 'Built 27" dashboards for traders', 'Built 27" dashboards for traders.'],
+    ["< (less than)", "Reduced p99 latency to <200ms", "Reduced p99 latency to <200ms."],
+    ["_ (underscore)", "Wrote the order_service in Go", "Wrote the order_service in Go."],
+    ["→ (arrow)", "Migrated Python → Go services", "Migrated Python → Go services."],
+    ["≥ (greater-or-equal)", "Cut AWS costs by ≥30%", "Cut AWS costs by ≥30%."],
+    ["🚀 (emoji)", "Launched the 🚀 app", "Launched the 🚀 app."],
+  ] as const
+  /**
+   * The e-mail row is checked at function level only. A letter may not carry a contact detail (SEC-401), so the
+   * pipeline refuses it as `contact_detail` before any trimming: that is a separate, intended hard fail, not the
+   * quotation check.
+   */
+  const EMAIL = ["an e-mail address", "Ran the ops@acme.com inbox", "Ran the ops@acme.com inbox."] as const
+
+  const letter = (text: string, ...factIds: string[]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team,",
+    opening: null,
+    paragraphs: [{ text, factIds }],
+    closingLine: null,
+    closing: "Kind regards,",
+  })
+
+  it.each([...ROWS, EMAIL])("%s: the verbatim sentence passes in a two-sentence paragraph, and the other sentence stays", (_name, fact, sentence) => {
+    expect(unsourcedQuotationIn(`${sentence} ${MENT_SENTENCE}`, [source(fact), source(MENT)])).toBeNull()
+  })
+
+  it.each([...ROWS, EMAIL])("%s: the verbatim sentence passes in a three-sentence paragraph, and the other sentences stay", (_name, fact, sentence) => {
+    expect(unsourcedQuotationIn(`${sentence} ${SECOND} ${MENT_SENTENCE}`, [source(fact), source(MENT)])).toBeNull()
+  })
+
+  it.each(ROWS)("%s: a sentence that is not verbatim is still refused, and drops alone", (_name, fact, sentence) => {
+    const notVerbatim = `${sentence.slice(0, -1)} and beyond.`
+    // Not a source sentence: U0 does not pass it, narrowed S0 and B still read its mark, so it drops.
+    expect(unsourcedQuotationIn(`${notVerbatim} ${MENT_SENTENCE}`, [source(fact), source(MENT)])).not.toBeNull()
+    const paragraphs = letter(`${notVerbatim} ${MENT_SENTENCE}`, "DASH", "MENT")
+    const facts = new Map([
+      ["DASH", source(fact)],
+      ["MENT", source(MENT)],
+    ])
+    const trimmed = dropUnsupportedSentences(paragraphs, facts, TARGET, null, new Set(), null, null)
+    // Only that sentence goes: the paragraph survives with the sentence that passes on its own.
+    expect(trimmed.dropped).toBe(1)
+    expect(trimmed.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([MENT_SENTENCE])
+  })
+
+  it.each(ROWS)("%s: the one-paragraph letter of two fact sentences stays ready end to end", (_name, fact, sentence) => {
+    const text = `${sentence} ${MENT_SENTENCE}`
+    const facts = new Map([
+      ["DASH", source(fact)],
+      ["MENT", source(MENT)],
+    ])
+    const wording: FactWording = new Map([
+      ["DASH", fact],
+      ["MENT", MENT],
+    ])
+    const trimmed = dropUnsupportedSentences(letter(text, "DASH", "MENT"), facts, TARGET, null, new Set(), null, wording)
+    expect(trimmed.dropped).toBe(0)
+    expect(trimmed.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([text])
+    expect(validateDocument(trimmed.letter, facts, TARGET, null, new Set(), null, wording).ok).toBe(true)
+  })
+
+  it("OBSERVATION: the e-mail sentence is refused in a letter as a contact detail, not as an unsourced quotation", () => {
+    const text = `${EMAIL[2]} ${MENT_SENTENCE}`
+    const facts = new Map([
+      ["DASH", source(EMAIL[1])],
+      ["MENT", source(MENT)],
+    ])
+    // The quotation check passes the sentence (U0), so only SEC-401 stops the letter.
+    expect(unsourcedQuotationIn(text, [facts.get("DASH")!, facts.get("MENT")!])).toBeNull()
+    expect(validateDocument(letter(text, "DASH", "MENT"), facts, TARGET, null, new Set(), null, null)).toMatchObject({ reason: "contact_detail" })
+  })
+
+  it("a run cut inside a source's own quotation is not one of its sentences, so it is still checked", () => {
+    const DELIVERED = 'Delivered the "north star" migration in 2024'
+    const cut = 'Delivered the "north. Your plan is clear.'
+    // The first sentence is a prefix run of the source's tokens, but the source has no sentence end there.
+    expect(unsourcedQuotationIn(cut, [source(DELIVERED)])).not.toBeNull()
+    expect(unsourcedQuotationIn(DELIVERED, [source(DELIVERED)])).toBeNull()
   })
 })
