@@ -274,37 +274,37 @@ describe("One position at a time at 375px (r1 rule 3)", () => {
   })
 })
 
-describe("Toast placement at 1280px (768px and up, unchanged)", () => {
+describe("Toast placement at 1280px (768px and up), top right", () => {
   beforeEach(() => mockMatchMedia({ width: 1280 }))
 
-  it("marks each toast as bottom-positioned", async () => {
+  it("marks each toast as top-positioned", async () => {
     renderToaster()
     placeButton("Save changes", 88)
     const { toastEl } = await showSaved()
-    expect(position(toastEl)).toBe("bottom")
+    expect(position(toastEl)).toBe("top")
     expect(toastEl).toHaveAttribute("data-x-position", "right")
   })
 
-  it("keeps the viewport 16px from the bottom-right, 384px wide, from md", async () => {
+  it("keeps the viewport 16px from the top-right, 384px wide, from md", async () => {
     renderToaster()
     await showSaved()
     const v = viewport()
     expect(v.style.getPropertyValue("--offset-right")).toBe("16px")
-    expect(v.style.getPropertyValue("--offset-bottom")).toBe("max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.5rem))")
+    expect(v.style.getPropertyValue("--offset-top")).toBe("calc(var(--header-height, 3.5rem) + env(safe-area-inset-top, 0px) + 0.5rem)")
     expect(v.style.getPropertyValue("--width")).toBe("384px")
   })
 
-  it("dismisses when swiped down", async () => {
+  it("dismisses when swiped up", async () => {
     renderToaster()
     const { toastEl } = await showSaved()
-    swipe(toastEl, 0, 120)
+    swipe(toastEl, 0, -120)
     await waitFor(() => expect(isClosing(toastEl)).toBe(true))
   })
 
-  it("does not dismiss when swiped up", async () => {
+  it("does not dismiss when swiped down", async () => {
     renderToaster()
     const { toastEl } = await showSaved()
-    await expectSwipeKeepsThenCloses(toastEl, -120, 120)
+    await expectSwipeKeepsThenCloses(toastEl, 120, -120)
   })
 
   it("turns text selection off from the press, so a mouse drag is not eaten by a selection", async () => {

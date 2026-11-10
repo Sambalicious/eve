@@ -181,7 +181,7 @@ afterEach(() => {
 describe.each([
   { width: 375, saveY: 796, position: "top" },
   { width: 375, saveY: 88, position: "bottom" },
-  { width: 1280, saveY: 88, position: "bottom" },
+  { width: 1280, saveY: 88, position: "top" },
 ])("Toast motion timing at $width px, $position toast (F2 r2 on Sonner)", ({ width, saveY, position }) => {
   async function shownToast(reducedMotion: boolean) {
     mockMatchMedia({ width, reducedMotion })
