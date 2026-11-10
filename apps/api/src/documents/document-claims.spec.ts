@@ -14,15 +14,15 @@ const FACTS = new Map([
   ["F4", "Cut release cycle from 2 weeks to 3 days"],
 ])
 
-/** Every line text in the document, as if the meaning check supported each one (Revision 2, 2.1). */
+/** Every line in the document, as if the meaning check supported it (Revision 2, R15: text plus its facts). */
 function allLineTexts(content: DocumentContent): Set<string> {
-  if (content.kind === "cover_letter") return new Set(content.paragraphs.map((paragraph) => paragraph.text))
-  return new Set([
+  const lines = content.kind === "cover_letter" ? content.paragraphs : [
     ...content.summary,
     ...content.experience.flatMap((entry) => [entry.heading, ...entry.bullets]),
     ...content.skills,
     ...content.education,
-  ].map((line) => line.text))
+  ]
+  return new Set(lines.map((line) => meaningKey(line.text, line.factIds)))
 }
 
 /** Validate a document whose reworded lines the judge supported. */
@@ -462,7 +462,7 @@ describe("a tailored line that goes too far falls back instead of blocking", () 
       ],
     }
     const target = { employer: "Acme", roleTitle: "Engineer" }
-    const supported = new Set(["I cut our release cycle from 2 weeks to 3 days."])
+    const supported = new Set([meaningKey("I cut our release cycle from 2 weeks to 3 days.", ["F4"])])
     const { letter: fixed, dropped } = dropUnsupportedSentences(letter, FACTS, target, null, supported)
     expect(dropped).toBe(2)
     expect(fixed.paragraphs.map((p) => p.text)).toEqual(["I mentored 6 junior developers.", "I cut our release cycle from 2 weeks to 3 days."])
@@ -501,8 +501,16 @@ describe("smarter word matching and the meaning check", () => {
   })
 
   it("a meaning-checked line still needs its numbers from one fact", () => {
-    const checked = new Set(["Mentored 6 junior developers weekly for 3 days."])
+    const checked = new Set([meaningKey("Mentored 6 junior developers weekly for 3 days.", ["F3"])])
     expect(validateDocument(resume("Mentored 6 junior developers weekly for 3 days.", ["F3"]), FACTS, null, null, checked).ok).toBe(false)
+  })
+
+  // Review fix (post-R26): a verdict is keyed by the line's text and the facts it cites (R15). A set holding
+  // the bare text released any line with that text, whatever it cited, so the fallback is gone.
+  it("a verdict for the text alone releases nothing", () => {
+    const text = "Applied functional patterns to make code predictable and reusable."
+    expect(validateDocument(resume(text, ["F7"]), WORDS, null, null, new Set([text])).ok).toBe(false)
+    expect(validateDocument(resume(text, ["F7"]), WORDS, null, null, new Set([meaningKey(text, ["F7"])])).ok).toBe(true)
   })
 })
 
@@ -528,7 +536,7 @@ describe("EPIC-0012 rule 2: posting terms, hard fails and the scope-verb fix", (
     education: [],
   })
   const line = (text: string, factId = "WIND"): DocumentLine => ({ text, factIds: [factId] })
-  const checked = (text: string) => new Set([text])
+  const checked = (text: string): Set<string> => new Set([meaningKey(text, ["WIND"])])
 
   it("derives at most two posting terms from the line and the posting", () => {
     expect(postingTerms(line(BRIDGE), FACTS, GUARD)).toEqual(["renewable", "energy"])
@@ -641,17 +649,19 @@ describe("EPIC-0012 rule 4: one quoted direction sentence in the cover letter", 
     closingLine: null,
     closing: "Kind regards,",
   })
+  /** A meaning-check verdict belongs to a line's text and its cited facts (R15); every paragraph cites WIND. */
+  const judged = (text: string): Set<string> => new Set([meaningKey(text, ["WIND"])])
 
   it("a copied span passes when judged, with the next sentence tied to a fact", () => {
     const text = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
-    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD)).toEqual({ ok: true })
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text), GUARD)).toEqual({ ok: true })
   })
 
   it("a word outside the span that is not a frame word keeps the quote in, so it fails in code", () => {
     const text = `Your aim to “halve operational emissions by 2030” sets a clear test for any model. ${FACT_LINE}`
     expect(needsMeaningCheck({ text, factIds: ["WIND"] }, FACTS, TARGET, null, "letter_paragraph", GUARD)).toBe(false)
     expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set(), GUARD)).toMatchObject({ ok: false })
-    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD)).toMatchObject({ ok: false })
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text), GUARD)).toMatchObject({ ok: false })
   })
 
   it("no stored quote means no allowance: the same line fails on its year", () => {
@@ -677,17 +687,17 @@ describe("EPIC-0012 rule 4: one quoted direction sentence in the cover letter", 
 
   it("a direction sentence that claims first person delivery is not stripped", () => {
     const text = `Your aim to “halve operational emissions by 2030” is one I helped deliver. ${FACT_LINE}`
-    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
   })
 
   it("a second direction sentence is not stripped and drops, leaving the first in place", () => {
     const first = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
     const second = "Your next target to “cut water use by 40%” is clear."
-    const result = dropUnsupportedSentences(letter([first, second]), FACTS, TARGET, null, new Set([first]), GUARD)
+    const result = dropUnsupportedSentences(letter([first, second]), FACTS, TARGET, null, judged(first), GUARD)
     expect(result.dropped).toBe(1)
     expect(result.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([first])
     expect(validateDocument(letter([first, second]), FACTS, TARGET, null, new Set(), GUARD)).toMatchObject({ ok: false })
-    expect(validateDocument(result.letter, FACTS, TARGET, null, new Set([first]), GUARD)).toEqual({ ok: true })
+    expect(validateDocument(result.letter, FACTS, TARGET, null, judged(first), GUARD)).toEqual({ ok: true })
   })
 
   it("two direction sentences in one paragraph leave one: the second drops", () => {

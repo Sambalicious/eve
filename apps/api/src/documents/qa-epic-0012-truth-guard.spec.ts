@@ -23,6 +23,7 @@ import { buildGenerationPrompt } from "./document-generation.js"
 import type { CoverLetterContent, DocumentLine, ResumeContent } from "./document-model.js"
 import { headlineDecision, headlineFor } from "./headline.js"
 import { KEYWORD_LINE_LIMIT, keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
+import { meaningKey } from "./line-text.js"
 
 const FACTS = new Map([
   ["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"],
@@ -43,7 +44,8 @@ const GUARD = postingGuard(POSTING, "Sustainability Consultant", GAPS, true, QUO
 const TARGET = { employer: "Verdant Partners", roleTitle: "Sustainability Consultant" }
 const FACT_LINE = "I built wind farm financial models for offshore projects, forecasting revenue and cost."
 const NONE: ReadonlySet<string> = new Set()
-const judged = (text: string): ReadonlySet<string> => new Set([text])
+/** The verdict key a line's text gets with the facts it cites (R15): no verdict matches on text alone. */
+const judged = (text: string, factId = "WIND"): ReadonlySet<string> => new Set([meaningKey(text, [factId])])
 
 const summary = (text: string, factId = "WIND"): ResumeContent => ({ kind: "resume", summary: [{ text, factIds: [factId] }], experience: [], skills: [], education: [] })
 const bullet = (text: string, factId = "WIND"): ResumeContent => ({
@@ -85,7 +87,7 @@ describe("QA EPIC-0012 rule 2: a line may not borrow evidence from the posting",
 
   it("'senior' cannot be added to a fact that says 'analyst'", () => {
     const text = "Senior analyst building cash flow models for wind farms"
-    expect(validateDocument(summary(text, "ENERGY"), FACTS, null, null, judged(text), GUARD)).toMatchObject({ ok: false, unsupported: ["senior"] })
+    expect(validateDocument(summary(text, "ENERGY"), FACTS, null, null, judged(text, "ENERGY"), GUARD)).toMatchObject({ ok: false, unsupported: ["senior"] })
   })
 
   it("three posting terms in one line exceed the cap even when judged", () => {
@@ -100,8 +102,8 @@ describe("QA EPIC-0012 rule 2: a line may not borrow evidence from the posting",
     ["education", { kind: "resume", summary: [], experience: [], skills: [], education: [line("wind farm models, renewable energy")] }],
     ["an experience heading", { kind: "resume", summary: [], experience: [{ heading: line("Renewable energy models"), bullets: [] }], skills: [], education: [] }],
   ] as Array<[string, ResumeContent]>)("a posting term in %s is never lent, even when judged", (_name, content) => {
-    const texts = [...content.skills, ...content.education, ...content.experience.map((entry) => entry.heading)].map((each) => each.text)
-    expect(validateDocument(content, FACTS, null, null, new Set(texts), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+    const cited = [...content.skills, ...content.education, ...content.experience.map((entry) => entry.heading)]
+    expect(validateDocument(content, FACTS, null, null, new Set(cited.map((each) => meaningKey(each.text, each.factIds))), GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim" })
   })
 
   it.each(["Led", "Managed", "Owned", "Oversaw", "Directed", "Headed", "Spearheaded"])(
@@ -138,7 +140,7 @@ describe("QA EPIC-0012 rule 2: a line may not borrow evidence from the posting",
     const facts = new Map([["API", "Built the billing service and led the API rewrite"]])
     const text = "Led the API rewrite"
     expect(needsMeaningCheck(line(text, "API"), facts, null, null, "summary", GUARD)).toBe(true)
-    expect(validateDocument(summary(text, "API"), facts, null, null, judged(text), GUARD)).toEqual({ ok: true })
+    expect(validateDocument(summary(text, "API"), facts, null, null, judged(text, "API"), GUARD)).toEqual({ ok: true })
   })
 
   // BLOCKER QA-B2: design Revision 1 R2 makes acronyms, qualifications and gap skills hard fails in any
@@ -231,7 +233,7 @@ describe("QA EPIC-0012 rule 4: the quoted direction sentence", () => {
   it("a second direction sentence in another paragraph drops, the first stays", () => {
     const first = `Your plan to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
     const second = `Your plan to “cut water use by 40% across the group” is clear. ${FACT_LINE}`
-    const result = dropUnsupportedSentences(letter([first, second]), FACTS, TARGET, null, new Set([first]), GUARD)
+    const result = dropUnsupportedSentences(letter([first, second]), FACTS, TARGET, null, judged(first), GUARD)
     expect(result.letter.paragraphs.map((paragraph) => paragraph.text)).toEqual([first, FACT_LINE])
   })
 
@@ -254,7 +256,7 @@ describe("QA EPIC-0012 rule 4: the quoted direction sentence", () => {
   it("a direction sentence that keeps only frame words is stripped and passes when judged", () => {
     const text = `Your stated goal to “halve operational emissions by 2030” is clear. ${FACT_LINE}`
     expect(withoutDirectionQuote(text, QUOTES, { used: false })?.replace(/\s+/g, " ")).toContain("Your stated goal to is clear.")
-    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD).ok).toBe(true)
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text), GUARD).ok).toBe(true)
   })
 })
 

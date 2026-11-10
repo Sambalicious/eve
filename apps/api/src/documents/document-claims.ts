@@ -141,8 +141,7 @@ function listItems(text: string): string[] {
 
 /** True when a meaning-check verdict exists for this line text and its fact ids (Revision 2, R15). */
 function isMeaningChecked(meaningChecked: ReadonlySet<string>, line: DocumentLine): boolean {
-  // `line.text` alone is the pre-R15 form, still accepted so a verdict set written by an older caller works.
-  return meaningChecked.has(meaningKey(line.text, line.factIds)) || meaningChecked.has(line.text)
+  return meaningChecked.has(meaningKey(line.text, line.factIds))
 }
 
 /** Title words that carry no role meaning ("Head of Finance" ends on "finance"). */
@@ -157,7 +156,9 @@ const TITLE_NUMBER = /^(?:\d+|i{1,3}|iv|v|vi{0,3}|ix|x)$/
  * `roleNouns` are the posting title's last meaningful word plus `ROLE_NOUNS`; `names` are the words the raw
  * posting writes with a capital first letter or in all caps and never in lower case, wherever they stand,
  * which no line may borrow in any case (Revision 2, R10); `direction` holds the posting's verified
- * forward-looking quotes (rule 4, design 2b), already filtered of the target's names.
+ * forward-looking quotes as the posting row stores them (rule 4, design 2b). Only the generation prompt
+ * drops the quotes that name the target, so a stored quote may still name it: `namesTarget` runs on the
+ * full line before any span is stripped, so a letter that quotes one that way is still blocked.
  */
 export type PostingGuard = Readonly<{
   text: string

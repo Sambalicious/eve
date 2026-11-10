@@ -19,6 +19,7 @@ import type { CoverLetterContent, ResumeContent } from "./document-model.js"
 import { headlineFor } from "./headline.js"
 import { keywordDensity, repairDenseLines, resumeLineRefs } from "./keyword-density.js"
 import { capLetterKeywords } from "./letter-keyword-cap.js"
+import { meaningKey } from "./line-text.js"
 
 /** The validation map value the service builds: fact text, then ". title, organization, period". */
 const withHeading = (fact: string, title = "Analyst", organization = "Acme") => `${fact}. ${title}, ${organization}, 2020–2023`
@@ -43,7 +44,8 @@ const GUARD = postingGuard(POSTING, "Sustainability Consultant", ["carbon accoun
 const TARGET = { employer: "Verdant", roleTitle: "Sustainability Consultant" }
 const FACT_LINE = "I built wind farm financial models for offshore projects, forecasting revenue and cost."
 const NONE: ReadonlySet<string> = new Set()
-const judged = (text: string): ReadonlySet<string> => new Set([text])
+/** The verdict key a line's text gets with the facts it cites (R15): no verdict matches on text alone. */
+const judged = (text: string, factIds: readonly string[]): ReadonlySet<string> => new Set([meaningKey(text, factIds)])
 
 const summary = (text: string, factId: string): ResumeContent => ({ kind: "resume", summary: [{ text, factIds: [factId] }], experience: [], skills: [], education: [] })
 const letter = (paragraphs: readonly string[]): CoverLetterContent => ({
@@ -75,7 +77,7 @@ describe("QA-B1 variants: scope verbs (Revision 1, R1)", () => {
     const text = "Led the API rewrite"
     const line = { text, factIds: ["AND_LED"] }
     expect(needsMeaningCheck(line, FACTS, null, null, "summary", GUARD)).toBe(true)
-    expect(validateDocument(summary(text, "AND_LED"), FACTS, null, null, new Set([text]), GUARD)).toEqual({ ok: true })
+    expect(validateDocument(summary(text, "AND_LED"), FACTS, null, null, judged(text, ["AND_LED"]), GUARD)).toEqual({ ok: true })
   })
 
   it("the whole fact text is exempt, and adds nothing", () => {
@@ -114,7 +116,7 @@ describe("QA-B2 variants: borrowed names, acronyms and gaps (Revision 1, R2)", (
     ["excel (mid-list)", "Built wind farm financial models in excel for offshore projects."],
     ["acca (listed qualification, not in the posting)", "Built wind farm financial models as an acca member for offshore projects."],
   ])("%s fails even when judged", (_name, text) => {
-    expect(validateDocument(summary(text, "WIND"), FACTS, null, null, judged(text), GUARD).ok).toBe(false)
+    expect(validateDocument(summary(text, "WIND"), FACTS, null, null, judged(text, ["WIND"]), GUARD).ok).toBe(false)
   })
 
   // BLOCKER QA2-B2: `borrowedNames` skips a capitalised word at a line start or after a colon (it reads it as
@@ -124,7 +126,7 @@ describe("QA-B2 variants: borrowed names, acronyms and gaps (Revision 1, R2)", (
     ["tableau (line start in the posting)", "Built wind farm financial models in tableau for offshore projects."],
     ["snowflake (after 'Tools:' in the posting)", "Built wind farm financial models in snowflake for offshore projects."],
   ])("BLOCKER QA2-B2: %s fails even when judged", (_name, text) => {
-    expect(validateDocument(summary(text, "WIND"), FACTS, null, null, judged(text), GUARD).ok).toBe(false)
+    expect(validateDocument(summary(text, "WIND"), FACTS, null, null, judged(text, ["WIND"]), GUARD).ok).toBe(false)
   })
 })
 
@@ -138,7 +140,7 @@ describe("QA-B3 variants: direction span on whole tokens (Revision 1, R3)", () =
   })
   it("a whole-token run passes when judged", () => {
     const text = `Your plan to “water use by 40%” is clear. ${FACT_LINE}`
-    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD).ok).toBe(true)
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text, ["WIND"]), GUARD).ok).toBe(true)
   })
 })
 
@@ -153,7 +155,7 @@ describe("QA-B4 variants: a direction sentence carries no claim (Revision 1, R4)
   })
   it("frame words only pass when judged: 'Your stated public target is “…”.'", () => {
     const text = `Your stated public target is “halve operational emissions by 2030”. ${FACT_LINE}`
-    expect(validateDocument(letter([text]), FACTS, TARGET, null, new Set([text]), GUARD).ok).toBe(true)
+    expect(validateDocument(letter([text]), FACTS, TARGET, null, judged(text, ["WIND"]), GUARD).ok).toBe(true)
   })
 
   // BLOCKER QA2-B4: R4 moves the link to a separate sentence "checked like any line". That sentence can

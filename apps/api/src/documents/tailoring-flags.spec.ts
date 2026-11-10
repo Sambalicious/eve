@@ -15,6 +15,7 @@ import type { DocumentsRepository } from "./documents.repository.js"
 import type { CandidateFiles } from "../files/candidate-files.js"
 import type { Clock } from "../shared/clock.js"
 import type { CoverLetterContent, DocumentLine, ResumeContent } from "./document-model.js"
+import { meaningKey } from "./line-text.js"
 
 const FACTS = new Map([
   ["WIND", "Built wind farm financial models for offshore projects, forecasting revenue and cost"],
@@ -48,7 +49,8 @@ const letter = (paragraphs: readonly string[], factId = "WIND"): CoverLetterCont
   closingLine: null,
   closing: "Kind regards,",
 })
-const checked = (text: string) => new Set([text])
+/** The verdict key a line's text gets with the facts it cites (R15): no verdict matches on text alone. */
+const checked = (text: string, factId = "WIND"): Set<string> => new Set([meaningKey(text, [factId])])
 
 describe("EPIC-0012 Revision 2 addendum, B: the service defaults", () => {
   it("DocumentsService built with no flag fields behaves off/off", async () => {
@@ -93,7 +95,7 @@ describe("EPIC-0012 Revision 2 addendum, B: hard fails run with the flags off", 
 
   it("still hard-fails support-role inflation", () => {
     const text = "Led the payments migration"
-    expect(validateDocument(summary(text, "PAY"), FACTS, null, null, checked(text), OFF_GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim", hardFail: "support_inflation" })
+    expect(validateDocument(summary(text, "PAY"), FACTS, null, null, checked(text, "PAY"), OFF_GUARD)).toMatchObject({ ok: false, reason: "unsupported_claim", hardFail: "support_inflation" })
   })
 
   it("a completion word is only reachable through a stripped direction; with direction off the quote fails in code", () => {
@@ -120,7 +122,7 @@ describe("EPIC-0012 Revision 2 addendum, B: hard fails run with the flags off", 
     ] as const
     for (const [, text] of abuses) {
       const factId = text.includes("payments") ? "PAY" : "WIND"
-      expect(validateDocument(summary(text, factId), FACTS, null, null, checked(text), ON_GUARD), text).toMatchObject({ ok: false, reason: "unsupported_claim" })
+      expect(validateDocument(summary(text, factId), FACTS, null, null, checked(text, factId), ON_GUARD), text).toMatchObject({ ok: false, reason: "unsupported_claim" })
     }
   })
 

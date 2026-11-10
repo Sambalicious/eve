@@ -316,8 +316,10 @@ export class DocumentsService implements OnApplicationBootstrap {
       // Bridges off: the posting lends no terms (empty text), so the posting-terms path never runs. Gap skills,
       // borrowed names and role nouns are hard fails and still run.
       keywords.length > 0 && this.flags.bridges,
-      // EPIC-0012 rule 4: the posting's verified forward-looking quotes. A quote that names the target was
-      // dropped when the generation prompt was built (design 2b), so a letter never quotes the employer.
+      // EPIC-0012 rule 4: the posting's verified forward-looking quotes, as stored. Only the generation prompt
+      // drops the ones that name the target (design 2b); the guard gets them all, because a stored quote is
+      // still a source. A letter that quotes one naming the employer is blocked by namesTarget, which reads
+      // the full line before the span is stripped.
       direction
     )
     const result = await this.gateway.generateObject({
