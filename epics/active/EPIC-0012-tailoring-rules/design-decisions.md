@@ -2261,6 +2261,8 @@ blocking a reworded two-sentence paragraph that `and` would let through, without
   before.
 - **New residual (v), as built.** A source whose own quotation spans a sentence end lets an invented sentence sit
   inside that quotation (Q4, Q5, Q17). The alternative above closes it.
+- **Residual (v), closed in R27.** The per-sentence pass now skips any source with two or more sentences that fail
+  the spaced-mark balance, so Q4, Q5 and Q17 are refused and all seven QA8-B2 rows still pass.
 - **Residual (iv), extended once the alternative ships.** A source with exactly one unbalanced sentence that opens
   a quotation and never closes it (`Known as "the fixer. Led ops`) still passes as an opener per sentence. This is
   the within-unit form of (iv), and it needs the candidate's own fact to carry an unclosed quotation.

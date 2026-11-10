@@ -767,4 +767,15 @@ describe("EPIC-0012 Revision 8, R26: U0 on one sentence (QA8-B2)", () => {
     expect(unsourcedQuotationIn(cut, [source(DELIVERED)])).not.toBeNull()
     expect(unsourcedQuotationIn(DELIVERED, [source(DELIVERED)])).toBeNull()
   })
+
+  // R26 residual (v), closed in R27: a source whose own quotation spans a sentence end is split inside that
+  // quotation, so two of its sentences read unbalanced. Such a source gets no per-sentence pass, so an invented
+  // sentence cannot sit between or after the halves of its quotation.
+  it.each([
+    ['Q5 an invented sentence inside a source quotation cut at a sentence end', `Praised by the CFO: "Fast. Your plan to double revenue within the decade is clear. Reliable."`, `Praised by the CFO: "Fast. Accurate. Reliable."`],
+    ['Q4 a source quotation left open over an invented sentence', `Praised by the CFO: "Fast. Your plan to double revenue within the decade is clear.`, `Praised by the CFO: "Fast. Accurate. Reliable."`],
+    ['Q17 an abbreviation-led source quotation left open over an invented sentence', `Thanked by Dr. Lee for the "Q3. Your plan to double revenue within the decade is clear.`, `Thanked by Dr. Lee for the "Q3. Close" playbook`],
+  ])("residual (v) %s is refused", (_name, text, fact) => {
+    expect(unsourcedQuotationIn(text, [source(fact)])).not.toBeNull()
+  })
 })

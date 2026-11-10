@@ -223,7 +223,13 @@ export function isQuoteLike(char: string): boolean {
 export function unsourcedQuotationIn(text: string, sources: readonly string[]): string | null {
   const sourceTokens = sources.map(quotationTokens)
   const sourceExactTokens = sources.map(exactTokens)
-  const sourceSentenceTokens = sources.flatMap((source) => sentencesOf(source).map(exactTokens))
+  const sourceSentenceTokens = sources.flatMap((source) => {
+    const sentences = sentencesOf(source)
+    // R26 residual (v): a source whose own quotation spans a sentence end is cut inside that quotation, so
+    // two of its sentences read unbalanced. Its sentences are then not source sentences for the pass below,
+    // so an invented sentence cannot sit inside that quotation. One unbalanced sentence is residual (iv).
+    return sentences.filter((sentence) => !spacedBalanced(sentence)).length > 1 ? [] : sentences.map(exactTokens)
+  })
   // U0 (R25 step 3): the whole unit is verbatim source text, marks and all, so it passes. This is what keeps
   // a fact's own wording and the fallback safe, including a fact carrying a mark the alphabet calls a quote.
   const unitTokens = exactTokens(text)
@@ -549,6 +555,17 @@ function balanced(chars: readonly string[], marks: readonly QuoteMark[], positio
     }
   }
   return depths.has(0)
+}
+
+/**
+ * EPIC-0012 Revision 8, R26 residual (v): the narrowed-S0 balance on one sentence, read through its spaced
+ * marks only. A source's sentence that answers false carries a quotation this splitter cut through, so the
+ * source's sentence list cannot be trusted for the per-sentence pass.
+ */
+function spacedBalanced(sentence: string): boolean {
+  const chars = [...sentence.normalize("NFC")]
+  const marks = quoteMarksOf(chars)
+  return balanced(chars, marks, activePositions(marks), true)
 }
 
 /** True when `run` is a contiguous slice of `available`, in the same order (R19: one token is enough). */
