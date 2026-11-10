@@ -45,6 +45,14 @@ describe("EPIC-0012 rule 4: the quoted direction span", () => {
     )
   })
 
+  // Review fix (post-R26): the stripped sentence goes back through `String.replace`, so a `$'` (or `$&`, or
+  // `` $` ``) in what is left of it must stay as written rather than be read as a replacement pattern. The
+  // literal is a frame word here (it carries no letter), so the strip itself still passes.
+  it("keeps a replacement pattern in the remaining text as written", () => {
+    const text = "Your plan to “halve operational emissions by 2030” is clear $'. We are a team."
+    expect(collapsed(withoutDirectionQuote(text, QUOTES, directionAllowance()))).toBe("Your plan to is clear $'. We are a team.")
+  })
+
   it("leaves an altered quote in place, so its number still fails", () => {
     expect(withoutDirectionQuote("Your aim to “halve operational emissions by 2035” is clear.", QUOTES, directionAllowance())).toBeNull()
     // R4: a word outside the span that is not a frame word blocks the strip, so the altered number stays.

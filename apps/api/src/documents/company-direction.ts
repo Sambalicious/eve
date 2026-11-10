@@ -111,7 +111,9 @@ export function withoutDirectionQuote(text: string, quotes: readonly string[], a
       const rest = sentence.replace(span[0], " ")
       if (!/\b(?:you|your)\b/i.test(rest) || hasFirstPerson(rest) || !isDirectionFrame(rest)) continue
       allowance.used = true
-      return text.replace(sentence, rest)
+      // The replacement is a function, so `$&`, `` $` `` and `$'` in the remaining text stay literal instead of
+      // being read as replacement patterns.
+      return text.replace(sentence, () => rest)
     }
   }
   return null
