@@ -80,6 +80,45 @@ describe("strong core Match (AC 4.10, 4.11)", () => {
   })
 })
 
+describe("total-experience prerequisites, decided on the profile's tenure (no model arithmetic)", () => {
+  const years = [{ text: "5+ years of overall software engineering experience", factId: null }]
+
+  it("is covered when the profile's months reach the number", () => {
+    const outcome = evaluateMatch({ core: items(1, 1), mandatory: years, niceToHave: [] }, FACTS, 63)
+    expect(outcome.unmetMandatory).toEqual([])
+    expect(outcome.mandatory[0]).toMatchObject({ factId: null, byTenure: true })
+  })
+
+  it("stays unmet one month short", () => {
+    const outcome = evaluateMatch({ core: items(1, 1), mandatory: years, niceToHave: [] }, FACTS, 59)
+    expect(outcome.unmetMandatory).toEqual(["5+ years of overall software engineering experience"])
+  })
+
+  it("is unmet when tenure is unknown (0), as before this rule", () => {
+    expect(evaluateMatch({ core: items(1, 1), mandatory: years, niceToHave: [] }, FACTS).unmetMandatory).toHaveLength(1)
+  })
+
+  it("never answers a qualified requirement from tenure", () => {
+    const qualified = [
+      "8+ years of software engineering experience, including 3+ years at Staff, Principal level",
+      "5+ years of experience with C++",
+      "6+ years of software engineering experience, including 3+ years in cloud computing",
+    ]
+    const outcome = evaluateMatch(
+      { core: items(1, 1), mandatory: qualified.map((text) => ({ text, factId: null })), niceToHave: [] },
+      FACTS,
+      240
+    )
+    expect(outcome.unmetMandatory).toEqual(qualified)
+  })
+
+  it("leaves a fact-covered prerequisite exactly as it was", () => {
+    const outcome = evaluateMatch({ core: items(1, 1), mandatory: [{ text: "5+ years of experience", factId: "F1" }], niceToHave: [] }, FACTS, 0)
+    expect(outcome.unmetMandatory).toEqual([])
+    expect(outcome.mandatory[0]?.byTenure).toBeUndefined()
+  })
+})
+
 describe("Role Preference ranking (AC 4.11, 4.12)", () => {
   it.each([
     ["Senior Frontend Engineer", [], "senior_frontend"],

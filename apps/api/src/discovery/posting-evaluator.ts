@@ -21,6 +21,7 @@ import { assessPosting, finishVerdict } from "./posting-verdict.js"
 import { canonicalEntries, decisionCriteria } from "./rules/job-criteria.js"
 import type { StructuredFields } from "./rules/eligibility.js"
 import { RULE_NAMES } from "./rules/rule-result.js"
+import { tenureMonths } from "./rules/tenure.js"
 import { EMPTY_STRUCTURED } from "./sources/discovered-posting.js"
 
 export type EvaluationResult = "evaluated" | "waiting" | "failed" | "not_claimed" | "hidden"
@@ -124,6 +125,7 @@ export class PostingEvaluator {
       const evaluatedAt = this.clock.now()
       // AC 4.3, 5.6: everything up to here reads no Job criteria. They are read under lock when the verdict is written.
       const assessment = assessPosting({
+        tenureMonths: tenureMonths(profile.sections, evaluatedAt),
         title: posting.title,
         postingText: posting.posting_text,
         structured: structuredOf(posting.structured),
@@ -153,9 +155,10 @@ export class PostingEvaluator {
             careerProfileVersion: profile.version,
             coveredCount: match.coveredCount,
             totalCount: match.totalCount,
+            // `byTenure` stays in memory: the stored item keeps factId null, which is still true (no single fact covers it).
             items: [
-              ...match.core.map((item) => ({ group: "core" as const, ...item })),
-              ...match.mandatory.map((item) => ({ group: "mandatory" as const, ...item })),
+              ...match.core.map((item) => ({ group: "core" as const, text: item.text, factId: item.factId })),
+              ...match.mandatory.map((item) => ({ group: "mandatory" as const, text: item.text, factId: item.factId })),
               ...match.niceToHave.map((item) => ({ group: "nice_to_have" as const, ...item })),
             ],
           },
@@ -202,9 +205,12 @@ export function careerFacts(sections: readonly StoredSection[]): CareerFact[] {
   return sections.flatMap((section) => section.facts.map((fact) => ({ id: fact.id, text: fact.text, section: sectionLabel(section) })))
 }
 
-/** "Senior Frontend Engineer, Acme" for a role; the bare title otherwise. */
+/** "Senior Frontend Engineer, Acme · Feb 2023 – Nov 2023" for a role; the bare title otherwise. */
 function sectionLabel(section: StoredSection): string {
-  return section.organization ? `${section.title}, ${section.organization}` : section.title
+  const role = section.organization ? `${section.title}, ${section.organization}` : section.title
+  // The dates let the model judge dated requirements ("3+ years in cloud computing"); total years are
+  // decided in rules/tenure.ts, never by the model.
+  return section.period ? `${role} · ${section.period}` : role
 }
 
 function structuredOf(value: Record<string, unknown>): StructuredFields {

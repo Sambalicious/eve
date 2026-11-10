@@ -24,6 +24,8 @@ export type AssessmentInput = Readonly<{
   preferences: EligibilityPreferences
   rates: FxTable
   evaluatedOn: Date
+  /** Distinct calendar months of professional experience in the approved profile (`rules/tenure.ts`); 0 when unknown. */
+  tenureMonths?: number
 }>
 
 /** AC 5.1 steps 1 to 3 outcome. `criteria` means steps 4 and 5 decide, with the criteria read under lock. */
@@ -85,7 +87,7 @@ export function assessPosting(input: AssessmentInput): PostingAssessment {
     evaluatedOn: input.evaluatedOn,
   })
   const decision = decideEligibility(eligibility)
-  const match = evaluateMatch(verified.match, input.approvedFactIds)
+  const match = evaluateMatch(verified.match, input.approvedFactIds, input.tenureMonths ?? 0)
   const roleFamily = classifyRoleFamily(input.title ?? "", match.core.map((item) => item.text))
   return {
     eligibility,

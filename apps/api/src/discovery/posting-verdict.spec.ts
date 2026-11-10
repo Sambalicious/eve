@@ -146,14 +146,16 @@ describe("untrusted posting text and model output (AC 10.7, 10.8)", () => {
     expect(prompt.endsWith("</posting>")).toBe(true)
   })
 
-  it("labels each fact with its section title and organisation", () => {
+  it("labels each fact with its section title, organisation and dates", () => {
     const facts = careerFacts([
-      { id: "S1", kind: "experience", title: "Frontend Team Lead", organization: "Acme", period: null, sourceQuote: null, facts: [{ id: "F1", text: "Led 4 engineers", sourceQuote: null }] },
-      { id: "S2", kind: "skills", title: "Skills", organization: null, period: null, sourceQuote: null, facts: [{ id: "F2", text: "TypeScript", sourceQuote: null }] },
+      { id: "S1", kind: "experience", title: "Frontend Team Lead", organization: "Acme", period: "FEBRUARY 2022 – February 2023", sourceQuote: null, facts: [{ id: "F1", text: "Led 4 engineers", sourceQuote: null }] },
+      { id: "S2", kind: "experience", title: "Contractor", organization: null, period: "2021 – 2022", sourceQuote: null, facts: [{ id: "F2", text: "Built React apps", sourceQuote: null }] },
+      { id: "S3", kind: "skills", title: "Skills", organization: null, period: null, sourceQuote: null, facts: [{ id: "F3", text: "TypeScript", sourceQuote: null }] },
     ])
     expect(facts).toEqual([
-      { id: "F1", text: "Led 4 engineers", section: "Frontend Team Lead, Acme" },
-      { id: "F2", text: "TypeScript", section: "Skills" },
+      { id: "F1", text: "Led 4 engineers", section: "Frontend Team Lead, Acme · FEBRUARY 2022 – February 2023" },
+      { id: "F2", text: "Built React apps", section: "Contractor · 2021 – 2022" },
+      { id: "F3", text: "TypeScript", section: "Skills" },
     ])
   })
 
