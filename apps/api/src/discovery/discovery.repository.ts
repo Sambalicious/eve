@@ -13,6 +13,11 @@ import { type ListAggregate, type PageFilter, type PageRow, countMatching, listA
 import { type VisibilityContext, type VisibilityFacts, hiddenReason, visibilityContext, visibleSql } from "./visibility.js"
 import { type PostingKey, tierMapHash } from "./posting-cursor.js"
 import { tierMapIn } from "./tier-map.js"
+
+/** v1.28.1: a transient failure the worker retries once, and the minimum age before it does (migration 0036). */
+export const RETRYABLE_FAILURES = ["not_configured", "provider_error", "invalid_output", "timed_out"] as const
+export const RETRY_ATTEMPTS_LIMIT = 2
+export const RETRY_BACKOFF_MINUTES = 10
 import { sharePreferences } from "../preferences/preferences-lock.js"
 import { readPreferences } from "../preferences/preferences-read.js"
 import { type PreferenceSkipReason, decidePreferenceSkip } from "./rules/preference-rules.js"
@@ -547,11 +552,39 @@ export class DiscoveryRepository {
     await this.tenant.run((tx, candidateId) =>
       tx
         .updateTable("candidate_posting")
-        .set({ status: "evaluation_failed", evaluation_failure: failure, evaluated_at: at })
+        .set({ status: "evaluation_failed", evaluation_failure: failure, evaluated_at: at, evaluation_attempts: sql<number>`evaluation_attempts + 1` })
         .where("candidate_id", "=", candidateId)
         .where("job_posting_id", "=", id)
         .execute()
     )
+  }
+
+  /**
+   * v1.28.1 automatic retry (migration 0036): visible postings whose evaluation failed once for a
+   * transient reason, at least `RETRY_BACKOFF_MINUTES` ago, and that the worker has not already
+   * retried. Oldest first. The row stays `evaluation_failed` until the retry claims it, so a lost
+   * job is picked up by the next tick.
+   */
+  async retryFailedIds(limit: number, now: Date): Promise<string[]> {
+    const rows = await this.tenant.run(async (tx, candidateId) => {
+      const ctx = await visibilityContext(tx, candidateId, now, "share")
+      return tx
+        .selectFrom("candidate_posting as cp")
+        .innerJoin("job_posting as p", "p.id", "cp.job_posting_id")
+        .select("cp.job_posting_id")
+        .where("cp.candidate_id", "=", candidateId)
+        .where("cp.status", "=", "evaluation_failed")
+        .where("cp.evaluation_attempts", "<", RETRY_ATTEMPTS_LIMIT)
+        .where("cp.evaluation_failure", "in", [...RETRYABLE_FAILURES])
+        .where("cp.evaluated_at", "is not", null)
+        .where("cp.evaluated_at", "<=", new Date(now.getTime() - RETRY_BACKOFF_MINUTES * 60_000))
+        .where(visibleSql("p", ctx))
+        .orderBy("cp.evaluated_at")
+        .orderBy("cp.job_posting_id")
+        .limit(limit)
+        .execute()
+    })
+    return rows.map((row) => row.job_posting_id)
   }
 
   async markWaiting(id: string): Promise<void> {
