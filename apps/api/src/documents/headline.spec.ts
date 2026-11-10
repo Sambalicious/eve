@@ -184,4 +184,27 @@ describe("resume headline support (EPIC-0012 rule 1)", () => {
     expect(headlineFor(null, ["Sustainability Consultant"])).toBeNull()
     expect(headlineDecision(undefined, ["Sustainability Consultant"])).toEqual({ headline: null, missing: 0 })
   })
+
+  // Review fix (post-R26): the join enumeration was Fibonacci, so a title written with the separators
+  // `normaliseForAts` splits on ("a*b*c*…", one space-separated word) or a profile title of the maximum length
+  // the profile allows ran the api out of memory. Both are refused by the word and token limits, and the
+  // matcher behind them is linear, so the answer comes back long before any frame budget.
+  it("refuses a 40-token role title and a 40-token profile title quickly", () => {
+    const letters = Array.from({ length: 40 }, (_, index) => String.fromCharCode(97 + (index % 26)))
+    const roleTitle = letters.join("*")
+    const profileTitle = letters.join(" ")
+    expect(roleTitle.split(" ").length).toBeLessThanOrEqual(HEADLINE_MAX_WORDS)
+    const started = performance.now()
+    expect(headlineFor(roleTitle, [profileTitle])).toBeNull()
+    expect(headlineFor(profileTitle, [roleTitle])).toBeNull()
+    expect(headlineDecision(roleTitle, [profileTitle])).toEqual({ headline: null, missing: 0 })
+    expect(performance.now() - started).toBeLessThan(200)
+  })
+
+  // Review fix (post-R26): a profile title past the token cap is not a title, so the longest one cannot reach
+  // the matcher even though the posting title is short.
+  it("refuses a profile title past the token cap", () => {
+    const long = `${Array.from({ length: 20 }, (_, index) => String.fromCharCode(97 + (index % 26))).join(" ")} data analyst`
+    expect(headlineFor("Data Analyst", [long])).toBeNull()
+  })
 })

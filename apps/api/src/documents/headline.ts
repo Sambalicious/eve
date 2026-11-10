@@ -33,6 +33,13 @@ import { containsContactDetail } from "./contact-detail.js"
 /** A printed title longer than this is not a role title. */
 export const HEADLINE_MAX_WORDS = 8
 
+/**
+ * Review fix (post-R26): a profile title with more tokens than this is not a title, so it never supports one. It is a
+ * backstop on the profile side, as `HEADLINE_MAX_WORDS` is on the posting side: the matcher itself is linear,
+ * so this only keeps an impossible title out of it.
+ */
+const PROFILE_TITLE_MAX_TOKENS = 12
+
 /** Words that carry no meaning about the role, so the profile need not state them. */
 const STOP_WORDS = new Set(["a", "an", "and", "the", "of", "at", "in", "for", "to", "with", "on", "or"])
 
@@ -107,8 +114,12 @@ export function headlineDecision(
   for (const title of profileTitles) {
     const kept = candidateSegments(title)
     for (const segment of kept) missing = Math.min(missing, uncovered(trimTrailingPeriod(segment), wantedMeaningful))
-    const only = kept.length === 1 ? kept[0] : undefined
-    if (only !== undefined) candidates.push(trimTrailingPeriod(only))
+    // Review fix (post-R26): one segment, and one a title could actually be. Neither the posting nor the profile
+    // side of a real title runs to more tokens than that.
+    if (kept.length !== 1) continue
+    const only = trimTrailingPeriod(kept[0]!)
+    if (only.length > PROFILE_TITLE_MAX_TOKENS) continue
+    candidates.push(only)
   }
   for (const title of approved) missing = Math.min(missing, uncovered(title, wantedMeaningful))
   candidates.push(...approved)
@@ -178,12 +189,17 @@ function isPeriodToken(token: string): boolean {
 /**
  * The title as printed: parenthesised parts removed ("(m/f/d)"), trimmed, then refused when it holds a
  * digit or contact detail, runs past `HEADLINE_MAX_WORDS`, or fails `letterName` (SEC-410).
+ *
+ * Review fix (post-R26): the printed limit counts space-separated words, but the matcher reads
+ * `normaliseForAts` tokens, and that splits on `* ~ • ^` as well. A 300-character title can therefore reach
+ * the matcher as hundreds of tokens, so the same limit is enforced on the token count too.
  */
 function printableTitle(roleTitle: string | null | undefined): string | null {
   if (roleTitle == null) return null
   const printed = roleTitle.replace(/\([^)]*\)/g, " ").replace(/\s+/gu, " ").trim()
   if (printed === "" || /\p{N}/u.test(printed)) return null
   if (printed.split(" ").length > HEADLINE_MAX_WORDS) return null
+  if (tokensOf(printed).length > HEADLINE_MAX_WORDS) return null
   if (containsContactDetail(printed, null)) return null
   return letterName(printed)
 }
@@ -208,45 +224,29 @@ function singular(word: string): string {
   return word
 }
 
-/** Every way to read a title, with any run of adjacent words joined ("frontend" = "front end"), both ways. */
-function variants(tokens: readonly string[]): string[][] {
-  const out: string[][] = []
-  const walk = (index: number, acc: string[]) => {
-    if (index >= tokens.length) {
-      out.push([...acc])
-      return
-    }
-    acc.push(tokens[index]!)
-    walk(index + 1, acc)
-    acc.pop()
-    if (index + 1 < tokens.length) {
-      acc.push(`${tokens[index]}${tokens[index + 1]}`)
-      walk(index + 2, acc)
-      acc.pop()
-    }
-  }
-  walk(0, [])
-  return out
-}
-
 /**
- * True when one profile segment supports the posting title (Revision 3, R18): for some join variant of each
- * side, the segment is a run of step-down words followed by the posting title's tokens exactly, with nothing
- * after them. The join rule is applied on both sides, so "frontend" is one run of "front end" and the reverse.
+ * True when one profile segment supports the posting title (Revision 3, R18): the segment is a run of
+ * step-down words followed by the posting title's tokens exactly, with nothing after them.
+ *
+ * Review fix (post-R26): the join rule is still applied on both sides ("frontend" is one run of "front end" and the
+ * reverse), but it is no longer enumerated. Joining words only concatenates them, so one side's joined form is
+ * a string, and each side can always be joined whole: a match exists exactly when some token boundary of the
+ * segment starts a suffix whose words concatenate to the wanted words concatenated. One backward pass, so the
+ * cost is linear in the title length. The old enumeration grew like Fibonacci (a 34-token title was tens of
+ * millions of arrays and the api ran out of memory).
  */
 function supported(title: readonly string[], wanted: readonly string[]): boolean {
-  const titles = variants(title)
-  return variants(wanted).some((run) => titles.some((candidate) => runEnds(candidate, run)))
-}
-
-/** True when `run` is the tail of `available` and every word before it is a step-down word (R18). */
-function runEnds(available: readonly string[], run: readonly string[]): boolean {
-  if (run.length > available.length) return false
-  const lead = available.length - run.length
-  for (let offset = 0; offset < run.length; offset += 1) {
-    if (available[lead + offset] !== run[offset]) return false
+  const target = wanted.join("")
+  // An empty posting title matches a segment that is nothing but step-down words, as the enumeration did.
+  if (target === "") return title.every((word) => HEADLINE_STEP_DOWN_WORDS.has(word))
+  let suffix = ""
+  for (let index = title.length - 1; index >= 0; index -= 1) {
+    suffix = `${title[index] ?? ""}${suffix}`
+    // The suffix only grows, so once it is longer than the wanted run it can never equal it.
+    if (suffix.length > target.length) return false
+    if (suffix === target) return title.slice(0, index).every((word) => HEADLINE_STEP_DOWN_WORDS.has(word))
   }
-  return available.slice(0, lead).every((word) => HEADLINE_STEP_DOWN_WORDS.has(word))
+  return false
 }
 
 /**
