@@ -2133,3 +2133,145 @@ the owner decided, rather than open wave 8.
   - (iv) a verbatim cut that opens a quotation across units;
   - the judge class.
 - **Costs.** C11 to C15, each one sentence or one line's tailoring, never a block.
+
+## Revision 8 (R26, advisor review of the QA8-B2 fix 41f917a3 + pins 4ad13c61)
+
+Source: `test-plan.r8.md`, `qa-epic-0012-gate8.spec.ts` ("G8") and `qa-epic-0012-gate8.int-spec.ts` ("G8i"). Product
+diff reviewed: `git diff 1d12376a..8a94c477 -- apps/api/src`, two files, `company-direction.ts` and
+`document-claims.ts`. Suite at 8a94c477: `npx vitest run --project unit src/documents` gives 21 files, 2699 pass and
+9 expected fails (the 8 QA8-B1 rows and M3), 0 failures.
+
+### R26 as built
+
+**1. U0 on one sentence (`company-direction.ts`).** U0 is unchanged for the whole unit. Inside the per-sentence
+loop, before narrowed S0, a sentence passes (`continue`) when `exactTokens(sentence)` is non-empty and equals,
+token for token (`sameTokens`), the exact tokens of one sentence of a source (`sentencesOf(source)`, the same
+splitter). Sources are unchanged: the stored direction quotes and the cited facts' validation text, so the
+heading is a source sentence too. It is a whole source sentence, never a run, so V4 and the pin
+`Delivered the "north. Your plan is clear.` are still refused.
+
+**2. Sentences are clauses (`document-claims.ts`, `clausesOf`).** `numbersFromOneFact` tries the whole line,
+then every clause. A clause is now split at a sentence end (`sentencesOf`), then at `;`, the four
+conjunctions and a comma before a subject pronoun, as before. A line still needs every clause's numbers to come
+in order from one cited fact.
+
+### Verdict on (1): UNSAFE as built, narrowly. One new hole, and a one-line fix
+
+I ran 19 fresh inputs against R25 (1d12376a) and R26 (HEAD), with sources = QUOTES plus WIND, TWO, AWARD, DASH,
+LAT and NAME from G8, and two new facts:
+- CFO = `Praised by the CFO: "Fast. Accurate. Reliable."`
+- DR = `Thanked by Dr. Lee for the "Q3. Close" playbook`
+
+Each fact carries the heading, as `factsOf` writes it.
+
+Refused by both R25 and R26 (12 rows):
+- an invented opener before a verbatim sentence;
+- a tail glued to verbatim words;
+- a verbatim AWARD sentence followed by an invented quotation;
+- a V4-style cut through AWARD with inserted stops;
+- `e.g.` and `Dr.` inside an invented quotation;
+- a verbatim TWO sentence followed by an invented quotation spanning sentences;
+- an ellipsis after a verbatim sentence, then an invented opener;
+- a verbatim NAME sentence followed by an invented quotation;
+- the heading sentence followed by an invented quotation;
+- a verbatim LAT sentence followed by an invented closer;
+- three sentences where the last holds an unsourced quotation;
+- a lower-case continuation that defeats the split, and an added mark token after verbatim words.
+
+**The hole (R25 refused all three; R26 passes all three).** A source whose **own quotation contains a sentence
+end** has a sentence list that cuts inside that quotation. So the opener half and the closer half are each
+"one of a source's sentences", and an invented sentence can sit between or after them:
+- **Q5.** `Praised by the CFO: "Fast. Your plan to double revenue within the decade is clear. Reliable."` →
+  the CFO is quoted saying a sentence no source holds.
+- **Q4.** `Praised by the CFO: "Fast. Your plan to double revenue within the decade is clear.` → the quotation
+  stays open over the invented sentence.
+- **Q17.** `Thanked by Dr. Lee for the "Q3. Your plan to double revenue within the decade is clear.`
+
+The fix commit says "a run cut inside a source's own quotation is still refused". That is true only when the
+cut is not at one of the source's own sentence ends. The case is narrow: it needs a cited fact, or a stored
+direction quote, whose quotation spans a sentence end. It still breaks R25's C12 guarantee: a quotation
+spanning sentences fails unless the whole unit is verbatim. The invented sentence still goes through the claim
+check and the judge, but R19 exists so that quotation provenance does not depend on the judge.
+
+**Narrowest safe alternative (probe-checked, not built).** A source's sentences are used for the per-sentence
+pass only when **at most one** of them fails `balanced(chars, marks, positions, spacedOnly = true)`:
+
+```ts
+const sourceSentenceTokens = sources.flatMap((source) => {
+  const sentences = sentencesOf(source)
+  return sentences.filter((s) => !spacedBalanced(s)).length > 1 ? [] : sentences.map(exactTokens)
+})
+```
+
+`spacedBalanced` is the narrowed-S0 balance on one sentence. A quotation that spans a source's sentence end
+leaves at least two of that source's sentences unbalanced, the opening one and the closing one, so the source
+gets no per-sentence pass. U0 on the whole unit still passes the source's own wording.
+
+In a throwaway copy, this refuses Q4, Q5 and Q17. It still passes all seven QA8-B2 rows (`27"`, `<`, `_`, `→`,
+`≥`, emoji, e-mail) in a two-sentence paragraph. I did not run the full suite against it. If it ships, the
+backend must run the full suite and pin Q4, Q5 and Q17 as must-fail rows.
+
+**Unchanged.** No G3 to G8 quotation row regresses; the suite is green. QA8-B1 stays an accepted residual, still
+`it.fails`, and R26 neither widens nor narrows it, because its sentences are not verbatim source sentences.
+
+**Benign, stated.** These go through R26's exact-token match on purpose and add no new residual:
+- **Q12.** `Built 27＂ dashboards for traders. …` passes, because NFKC maps the fullwidth ＂ onto the fact's `"`.
+  Whole-unit U0 already accepted this under R25.
+- **Q18.** DR's two sentences, both verbatim, inside a paragraph now pass. This is wanted.
+
+### Verdict on (2): SAFE. Splitting clauses at a sentence end adds no new class
+
+Probe, with facts REL `Cut the release cycle from 6 weeks to 2 weeks`, ONB `…3 days`, MENT `…6 junior developers`,
+DEC `…3.5 weeks`, FUND `Raised $1.2m…` and VER `…v2.4 in 2023`, R25 against R26:
+- **Numbers from two facts in one sentence still hard-fail.** `I cut the release cycle from 6 weeks to 3 days.`
+  [REL, ONB] gives `number` in both.
+- **Decimals, money and versions are never split.** SENTENCE_BREAK needs whitespace and then a capital letter,
+  so `3.5`, `$1.2m` and `v2.4` stay whole. `e.g.`, `Dr.` and `U.S.` do not break. After `approx.` the line does
+  break, but `In 2023 I raised $1.2m` still fails, because 2023 is not in FUND.
+- **A number from no cited fact still blocks** (`4 days` gives `claim_word`).
+- **What changes.** A number borrowed across a stop goes to the judge instead of a code block. So does an order
+  swapped across a stop. Examples:
+  - `I cut the release cycle from 6 weeks. It fell to 3 days.` [REL, ONB];
+  - `…from 2 weeks. It went to 6 weeks.` [REL];
+  - `I raised $1.2m. It took 6 weeks.`;
+  - `…6 weeks? To 3 days!`.
+
+  The same lines with `and` (`…from 6 weeks and it fell to 3 days`, `…from 2 weeks and it went to 6 weeks`) already
+  went to the judge under R25, through the pre-epic clause split. The rule always guaranteed "numbers from one
+  fact, in order, **per clause**". A sentence end is a stronger clause boundary than `and`, so this adds no class,
+  only another separator for the same class. No G2 to G8 number or meaning row changed; the suite is green.
+- **What it fixes.** The 2.1 b mechanical line, two whole wordings joined by `. `, was hard-failed by the number
+  rule whenever both facts held a number (`Cut the release cycle from 6 weeks to 2 weeks. Mentored 6 junior
+  developers.`). That contradicted 2.1 b and was the O2 follow-up from Revision 2. It now passes, mechanically.
+
+**Decision.** Keep the `clausesOf` change. Keying it on whole-fact wording only is not needed: it would keep
+blocking a reworded two-sentence paragraph that `and` would let through, without closing anything.
+
+### Costs and residuals after R26
+
+- **C13, narrowed.** A sentence that is one of a source's own sentences passes inside a paragraph, marks and all.
+  C13 now applies only to these:
+  - (a) a sentence that copies source words but is not a whole source sentence;
+  - (b) a source sentence that ends in a closing mark (`…Reliable." Built …`), because SENTENCE_BREAK needs `.`, `!`
+    or `?` right before the space, so the next sentence merges into it and the merged sentence is not verbatim
+    (CFO fact plus DASH in one paragraph is still refused, which is a cost, never a hole);
+  - (c) once the alternative ships, the sentences of a source that has two or more unbalanced sentences.
+
+  Each of these drops one sentence, never a block, unless it is the only sentence of a one-paragraph letter, as
+  before.
+- **New residual (v), as built.** A source whose own quotation spans a sentence end lets an invented sentence sit
+  inside that quotation (Q4, Q5, Q17). The alternative above closes it.
+- **Residual (iv), extended once the alternative ships.** A source with exactly one unbalanced sentence that opens
+  a quotation and never closes it (`Known as "the fixer. Led ops`) still passes as an opener per sentence. This is
+  the within-unit form of (iv), and it needs the candidate's own fact to carry an unclosed quotation.
+- **Unchanged.** Residuals (i), (ii), (iii) and (iii′), QA8-B1 (expected-fail), C11, C12, C14, C15 and the judge
+  class.
+
+### R26 TL;DR
+
+- (1) **UNSAFE, narrowly.** Q5 `Praised by the CFO: "Fast. <invented>. Reliable."` passes when a cited fact's own
+  quotation spans a sentence end. One-line fix: give the per-sentence pass only to sources with at most one
+  unbalanced sentence. It is probe-checked: it keeps every QA8-B2 row and refuses Q4, Q5 and Q17. No existing
+  row regresses.
+- (2) **SAFE.** A sentence end is one more clause separator. It adds no class beyond the existing `and` split,
+  and one-sentence mixing, decimals, money, versions and abbreviations are unaffected. It fixes 2.1 b and O2. Keep it.
