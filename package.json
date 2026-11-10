@@ -12,12 +12,14 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "factory": "node factory/cli.mjs",
-    "factory:test": "node --test factory/*.test.mjs factory/adapters/*/*.test.mjs .agents/skills/skills.test.mjs scripts/agents/sync.test.mjs scripts/agents/which-model.test.mjs scripts/agents/worker-guard.test.mjs",
+    "factory:test": "node --test factory/*.test.mjs factory/adapters/*/*.test.mjs .agents/skills/skills.test.mjs scripts/agents/sync.test.mjs scripts/agents/which-model.test.mjs scripts/agents/ledger.test.mjs scripts/agents/preflight.test.mjs scripts/agents/worker-guard.test.mjs",
     "agents:sync": "node scripts/agents/sync.mjs",
     "agents:check": "node scripts/agents/sync.mjs --check",
-    "agents:test": "node --test scripts/agents/sync.test.mjs scripts/agents/which-model.test.mjs scripts/agents/worker-guard.test.mjs .agents/skills/cost-discipline.test.mjs",
+    "agents:test": "node --test scripts/agents/sync.test.mjs scripts/agents/which-model.test.mjs scripts/agents/ledger.test.mjs scripts/agents/preflight.test.mjs scripts/agents/worker-guard.test.mjs .agents/skills/cost-discipline.test.mjs",
     "agents:boundary": "node scripts/agents/worker-guard.mjs --base origin/main",
-    "agents:model": "node scripts/agents/which-model.mjs"
+    "agents:model": "node scripts/agents/which-model.mjs",
+    "agents:preflight": "node scripts/agents/preflight.mjs",
+    "agents:ledger": "node scripts/agents/ledger.mjs"
   },
   "devDependencies": {
     "turbo": "^2.11.8"
