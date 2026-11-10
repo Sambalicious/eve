@@ -339,15 +339,17 @@ describe("3. QA8-B2: a verbatim fact sentence with an unbalanced spaced mark nev
     expect(lines(out.resume)).toContain('Built 27" dashboards for traders')
     expectCountOnlyLogs(out, "u0")
   })
-  it.fails("QA8-B2: a one-paragraph letter of two legitimate sentences, one the verbatim 27-inch fact, is not blocked", async () => {
+  it("QA8-B2: a one-paragraph letter of two legitimate sentences, one the verbatim 27-inch fact, is not blocked", async () => {
     const out = await run({ reply: reply([{ text: 'Built 27" dashboards for traders. I mentored 6 junior developers.', factIds: ["F9", "F3"] }]), judge: "all", flags: NO_FLAGS, profile })
     expectCountOnlyLogs(out, "b2")
     expect(out.detail.state).toBe("documents_ready")
+    expect(paragraphs(out.letter).join(" ")).toContain('Built 27" dashboards for traders.')
+    expect(paragraphs(out.letter).join(" ")).toContain("I mentored 6 junior developers.")
   })
-  it("QA8-B2 OBSERVATION: today that letter is blocked, and no log line carries its text", async () => {
+  it("QA8-B2 OBSERVATION: the letter is stored as written, and no log line carries its text", async () => {
     const out = await run({ reply: reply([{ text: 'Built 27" dashboards for traders. I mentored 6 junior developers.', factIds: ["F9", "F3"] }]), judge: "all", flags: NO_FLAGS, profile })
-    expect(out.detail.state).toBe("documents_blocked")
-    expect(out.letter).toBeUndefined()
+    expect(out.detail.state).toBe("documents_ready")
+    expect(paragraphs(out.letter)[0]).toBe('Built 27" dashboards for traders. I mentored 6 junior developers.')
     expectCountOnlyLogs(out, "b2-observed")
   })
 })

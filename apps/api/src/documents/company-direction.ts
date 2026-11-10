@@ -214,22 +214,30 @@ export function isQuoteLike(char: string): boolean {
  * verified direction quote of the posting, or the validation text of a fact the line cites. R25 keeps R24's
  * per-sentence provenance question and adds two things: the whole unit passes when it is verbatim source
  * text, marks included (U0), and every active mark must take part in a balanced reading (B), which closes a
- * quotation that opens in one sentence and never closes. The alphabet is closed by `charClassOf`; a lone
+ * quotation that opens in one sentence and never closes. U0 also reads each sentence, so a sentence that is a
+ * source's own words passes inside a longer unit (cost C13). The alphabet is closed by `charClassOf`; a lone
  * mark, a wordless envelope, and a mark attached to text outside the envelope (L1 to L4, read through
  * spacing only) fail closed. Provenance is a string question, so code answers it here and the judge's prompt
  * never changes.
  */
 export function unsourcedQuotationIn(text: string, sources: readonly string[]): string | null {
   const sourceTokens = sources.map(quotationTokens)
+  const sourceExactTokens = sources.map(exactTokens)
+  const sourceSentenceTokens = sources.flatMap((source) => sentencesOf(source).map(exactTokens))
   // U0 (R25 step 3): the whole unit is verbatim source text, marks and all, so it passes. This is what keeps
   // a fact's own wording and the fallback safe, including a fact carrying a mark the alphabet calls a quote.
   const unitTokens = exactTokens(text)
-  if (unitTokens.length > 0 && sources.some((source) => containsTokenRun(exactTokens(source), unitTokens))) return null
+  if (unitTokens.length > 0 && sourceExactTokens.some((source) => containsTokenRun(source, unitTokens))) return null
   for (const sentence of sentencesOf(text)) {
     // R24 step 2: every rule reads classes on the NFC form of the sentence; a returned sentence stays raw.
     const chars = [...sentence.normalize("NFC")]
     const marks = quoteMarksOf(chars)
     const positions = activePositions(marks)
+    // U0 on one sentence (R25 cost C13): a sentence that IS one of a source's own sentences passes inside a
+    // longer unit too, so a fact's sentence never fails narrowed S0's balance and never drops its paragraph.
+    // It is a whole source sentence, not any run: a run cut inside a source's own quotation stays checked.
+    const exactSentenceTokens = exactTokens(sentence)
+    if (exactSentenceTokens.length > 0 && sourceSentenceTokens.some((tokens) => sameTokens(tokens, exactSentenceTokens))) continue
     // S0, narrowed by R25: the sentence is a source's own words AND its spaced marks balance. A sentence that
     // only carries an opener or a closer of a quotation spanning sentences no longer skips the rest of the check.
     const sentenceTokens = quotationTokens(sentence)
@@ -550,6 +558,11 @@ function containsTokenRun(available: readonly string[], run: readonly string[]):
     if (run.every((token, offset) => available[start + offset] === token)) return true
   }
   return false
+}
+
+/** True when two token lists are the same list in the same order (U0 read on one sentence, R25 cost C13). */
+function sameTokens(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((token, index) => token === right[index])
 }
 
 /** A first person word anywhere in the sentence ("I", "we've", "our") makes it a claim, not a direction. */

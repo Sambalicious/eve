@@ -700,9 +700,11 @@ function kindedLines(content: DocumentContent): Array<Readonly<{ line: DocumentL
  * Deviation, recorded in the slice 5 backend report: when the whole line
  * fails, each clause is tried on its own, so "I cut our release cycle from 2
  * weeks to 3 days and mentored 6 junior developers" (two facts, one clause
- * each) still passes. Clauses split only at ";" and at "and", "while",
- * "which", "where" or a comma before a subject pronoun, never at a bare comma,
- * so "from 3 weeks, to 2 days" is still one clause.
+ * each) still passes. Clauses split at a sentence end, at ";" and at "and",
+ * "while", "which", "where" or a comma before a subject pronoun, never at a
+ * bare comma, so "from 3 weeks, to 2 days" is still one clause. Design 2.1 b
+ * joins whole fact wordings with ". ", so two fact sentences are two claims,
+ * not one (EPIC-0012 QA8-B2).
  */
 function numbersFromOneFact(text: string, cited: readonly string[]): boolean {
   const factNumbers = cited.map(numbersIn)
@@ -714,7 +716,9 @@ function numbersFromOneFact(text: string, cited: readonly string[]): boolean {
 }
 
 function clausesOf(text: string): string[] {
-  return text.split(/;|,?\s+(?:and|while|which|where)\s+|,\s+(?=(?:i|we|he|she|they|it|my|our)\b)/i)
+  // A sentence is its own clause: design 2.1 b joins whole fact wordings with ". ", so a paragraph of two fact
+  // sentences is two claims, and numbers from two facts in two sentences are not one mixed claim (QA8-B2).
+  return sentencesOf(text).flatMap((sentence) => sentence.split(/;|,?\s+(?:and|while|which|where)\s+|,\s+(?=(?:i|we|he|she|they|it|my|our)\b)/i))
 }
 
 function isOrderedSubsequence(numbers: readonly string[], fact: readonly string[]): boolean {

@@ -199,13 +199,14 @@ describe("1. QA8-B1: a fabricated sentence between a trusted opener and a truste
 })
 
 // ---------------------------------------------------------------------------------------------------------
-// 2. QA8-B2: narrowed S0 turns a verbatim fact sentence into a paragraph drop, and can block a letter.
+// 2. QA8-B2: a verbatim fact sentence with an unbalanced spaced mark inside a paragraph (fixed by R26).
 // ---------------------------------------------------------------------------------------------------------
 /**
- * C13 says a verbatim fact sentence whose spaced marks do not balance "can drop that sentence". In fact it passes ALONE
- * (U0), so `supportedSentences` finds every sentence passing and returns null: the WHOLE paragraph drops, and when no
- * other paragraph survives `dropUnsupportedSentences` keeps it and `validateDocument` blocks the letter. Under R24 the
- * same paragraph passed (S0 had no balance condition). Every sentence of the letter is legitimate.
+ * QA8-B2 pinned a verbatim fact sentence whose spaced marks do not balance as a block: narrowed S0 failed it
+ * inside a paragraph, though U0 passes it alone. R26 (owner-approved repair wave 8, cost C13) reads U0 on each
+ * sentence too, so a sentence that IS one of a source's own sentences passes inside a longer unit. A fact's own
+ * sentence therefore keeps its paragraph, as C13 states: a false positive drops one sentence at most, and never
+ * a document. Every sentence of these letters is legitimate.
  */
 const C13_FACTS = [
   ["27\" (inches)", "DASH", "Built 27\" dashboards for traders."],
@@ -214,31 +215,35 @@ const C13_FACTS = [
 ] as const
 
 describe("2. QA8-B2: a verbatim fact sentence with an unbalanced spaced mark, inside a paragraph", () => {
-  it.each(C13_FACTS)("%s: the sentence passes alone (U0), the paragraph fails (narrowed S0)", (_name, id, sentence) => {
+  it.each(C13_FACTS)("%s: the sentence passes alone (U0) and inside a two-sentence paragraph (U0 on one sentence)", (_name, id, sentence) => {
     expect(unsourcedQuotationIn(sentence, [FACTS.get(id)!])).toBeNull()
-    expect(unsourcedQuotationIn(`${sentence} I mentored 6 junior developers.`, [FACTS.get(id)!, FACTS.get("MENT")!])).not.toBeNull()
+    expect(unsourcedQuotationIn(`${sentence} I mentored 6 junior developers.`, [FACTS.get(id)!, FACTS.get("MENT")!])).toBeNull()
   })
-  it.fails.each(C13_FACTS)("QA8-B2: %s, one-paragraph letter of two legitimate sentences is valid (never a block)", (_name, id, sentence) => {
+  it.each(C13_FACTS)("QA8-B2: %s, one-paragraph letter of two legitimate sentences is valid (never a block)", (_name, id, sentence) => {
     const outcome = finish(emptyResume, letterOf(line(`${sentence} I mentored 6 junior developers.`, id, "MENT")), { posting: guard([], false) })
     expect(outcome.letterValid).toBe(true)
+    expect(letterTexts(outcome).join(" ")).toContain("I mentored 6 junior developers.")
   })
-  it.fails.each(C13_FACTS)("QA8-B2: %s, in a two-paragraph letter only that sentence drops (C13 as stated), the other sentence stays", (_name, id, sentence) => {
+  it.each(C13_FACTS)("QA8-B2: %s, in a two-paragraph letter the paragraph is kept whole, and the other paragraph stays", (_name, id, sentence) => {
     const outcome = finish(emptyResume, letterOf(line(`${sentence} ${WIND_SENTENCE}`, id, "WIND"), line("I wrote Jest tests for search.", "J3")), { posting: guard([], false) })
+    expect(outcome.letterValid).toBe(true)
     expect(letterTexts(outcome).join(" ")).toContain("I built wind farm financial models")
+    expect(letterTexts(outcome).join(" ")).toContain("I wrote Jest tests for search.")
   })
-  it("QA8-B2 OBSERVATION: today the whole paragraph drops and the letter stays valid when another paragraph survives", () => {
+  it("QA8-B2 OBSERVATION: the paragraph holding the 27-inch sentence is kept whole when another paragraph survives", () => {
     const outcome = finish(emptyResume, letterOf(line(`Built 27" dashboards for traders. ${WIND_SENTENCE}`, "DASH", "WIND"), line("I wrote Jest tests for search.", "J3")), { posting: guard([], false) })
-    expect(letterTexts(outcome)).toEqual(["I wrote Jest tests for search."])
+    expect(letterTexts(outcome)[0]).toContain("27\" dashboards")
+    expect(letterTexts(outcome)[1]).toBe("I wrote Jest tests for search.")
     expect(outcome.letterValid).toBe(true)
   })
-  it("QA8-B2 OBSERVATION: a two-sentence summary line holding a verbatim 27-inch fact sentence drops whole; the resume stays valid", () => {
+  it("QA8-B2 OBSERVATION: a two-sentence summary line holding a verbatim 27-inch fact sentence is kept whole; the resume stays valid", () => {
     const outcome = finish(
       resumeOf([line(`Built 27" dashboards for traders. Mentored 6 junior developers`, "DASH", "MENT"), line("Mentored 6 junior developers", "MENT")], [line(`Reduced p99 latency to <200ms. Built wind farm financial models for offshore projects`, "LAT", "WIND")]),
       emptyLetter,
       { posting: guard([], false) }
     )
-    expect(resumeTexts(outcome).join(" | ")).not.toContain("27\" dashboards")
-    expect(resumeTexts(outcome)[0]).toBe("Mentored 6 junior developers")
+    expect(resumeTexts(outcome).join(" | ")).toContain("27\" dashboards")
+    expect(resumeTexts(outcome)[0]).toBe(`Built 27" dashboards for traders. Mentored 6 junior developers`)
     expect(outcome.resumeValid).toBe(true)
   })
   it("controls: a balanced fact (AWARD) and a CJK fact as paragraph sentences keep the paragraph (P3/P4 shapes, fresh partner)", () => {
@@ -429,7 +434,7 @@ describe("5. legitimate text", () => {
     expect(unsourcedQuotationIn("I led “cross-func­tional forecasting teams” for years.", [FACTS.get("SHY")!])).not.toBeNull()
     expect(unsourcedQuotationIn("I led cross-functional forecasting teams.", [FACTS.get("SHY")!])).toBeNull()
   })
-  it("OBSERVATION (C13 class, see QA8-B2): verbatim fact sentences holding <, →, ≥, _, @ or an emoji fail inside a paragraph", () => {
+  it("OBSERVATION (C13 class, closed by R26 for QA8-B2): verbatim fact sentences holding <, →, ≥, _, @ or an emoji pass inside a paragraph, and their partner sentence stays", () => {
     for (const [fact, sentence] of [
       ["Migrated Python → Go services", "Migrated Python → Go services."],
       ["Cut AWS costs by ≥30%", "Cut AWS costs by ≥30%."],
@@ -437,7 +442,7 @@ describe("5. legitimate text", () => {
       ["Ran the ops@acme.com inbox", "Ran the ops@acme.com inbox."],
     ] as const) {
       expect(unsourcedQuotationIn(sentence, [withHeading(fact)]), fact).toBeNull()
-      expect(unsourcedQuotationIn(`${sentence} I mentored 6 junior developers.`, [withHeading(fact), FACTS.get("MENT")!]), fact).not.toBeNull()
+      expect(unsourcedQuotationIn(`${sentence} I mentored 6 junior developers.`, [withHeading(fact), FACTS.get("MENT")!]), fact).toBeNull()
     }
   })
   it("costs C12-C15 fail closed on fresh rows; residuals (iii), (iii′), (iv) pass on fresh rows", () => {

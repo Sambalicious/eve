@@ -628,10 +628,15 @@ describe("EPIC-0012 Revision 7, R25: closed by category and balance", () => {
     expect(unsourcedQuotationIn(`“Cut report preparation time by 30% using Jest. Trained the finance team.”`, [TWO])).not.toBeNull()
   })
 
-  it("C13: a fact's own wording with an unbalanced spaced mark passes alone through U0 and drops as a paragraph sentence", () => {
+  it("C13 (narrowed by R26, QA8-B2): a fact's own wording with an unbalanced spaced mark passes alone through U0 and inside a paragraph, and a non-verbatim sentence with the same mark drops alone", () => {
     const TWENTY_SEVEN = `Built 27" dashboards for traders`
     expect(unsourcedQuotationIn(`${TWENTY_SEVEN}.`, [TWENTY_SEVEN])).toBeNull()
-    expect(unsourcedQuotationIn(`${TWENTY_SEVEN}. ${WIND}.`, [TWENTY_SEVEN, WIND])).not.toBeNull()
+    // QA8-B2: U0 reads each sentence, so a fact's own sentence passes inside a paragraph. The one-paragraph letter
+    // is ready end to end (G8 :221, G8i :342). A sentence that is not verbatim is not a source's own words: it is
+    // still checked by narrowed S0 and B, so it drops while the paragraph's other sentences stay.
+    expect(unsourcedQuotationIn(`${TWENTY_SEVEN}. ${WIND}.`, [TWENTY_SEVEN, WIND])).toBeNull()
+    const NOT_VERBATIM = `Built 27" dashboards for traders and beyond`
+    expect(unsourcedQuotationIn(`${NOT_VERBATIM}. ${WIND}.`, [TWENTY_SEVEN, WIND])).not.toBeNull()
   })
 
   it("C14: an in-word apostrophe inside a sourced quotation fails balance", () => {
