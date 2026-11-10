@@ -117,9 +117,13 @@ export class DiscoveryJobs implements OnApplicationBootstrap {
     if (await this.ledger.rollover()) this.logger.log("Cost pause cleared: a new month started")
     const control = await this.repository.readControl()
     if (control.cost_paused) return 0
-    const ids = await this.repository.waitingIds(WAITING_BATCH, this.clock.now())
+    const candidates = await this.repository.waitingIds(WAITING_BATCH, this.clock.now())
+    // v1.28.1: a transient failure is retried once without the Candidate pressing anything (migration 0036).
+    const retries = await this.repository.retryFailedIds(WAITING_BATCH, this.clock.now())
+    const ids = [...candidates, ...retries]
     const candidateId = CandidateScope.require()
     for (const postingId of ids) await this.queue.sendForCandidate(EVALUATE_POSTING, candidateId, { postingId }, { singletonKey: postingId })
+    if (retries.length > 0) this.logger.log(JSON.stringify({ event: "discovery.retry_failed", retried: retries.length }))
     return ids.length
   }
 

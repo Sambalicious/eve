@@ -70,9 +70,9 @@ const settings = async () => (await sql<{ id: string; advanced_enabled: boolean;
 describe("migration 0033-simplify-eve", () => {
   let before: Record<string, string>
 
-  it("is registered third to last (0034 and the v1.28.0 0035 follow it) with its schema marker", () => {
-    expect(Object.keys(ALL).at(-3)).toBe(SIMPLIFY_EVE_MARKER)
-    expect(SCHEMA_MARKERS.at(-3)).toBe(SIMPLIFY_EVE_MARKER)
+  it("is registered fourth to last (0034, 0035 and 0036 follow it) with its schema marker", () => {
+    expect(Object.keys(ALL).at(-4)).toBe(SIMPLIFY_EVE_MARKER)
+    expect(SCHEMA_MARKERS.at(-4)).toBe(SIMPLIFY_EVE_MARKER)
   })
 
   it("UPG:18, :24, :36 seeds the Operator on with no note and every other active Candidate off with the note due; UPG:11 changes no other table", async () => {
@@ -136,7 +136,8 @@ describe("migration 0033-simplify-eve", () => {
 
   it("UPG:47 a rerun (up after down) never overwrites a flag a user set; the marker is recorded once", async () => {
     await sql`update candidate_view_setting set advanced_enabled = true, simpler_note_due = false where candidate_id = ${ids.active}::uuid`.execute(admin)
-    // Step off the later 0034 and 0035 first, then down 0033 refuses while an offer Outcome exists.
+    // Step off the later 0034, 0035 and 0036 first, then down 0033 refuses while an offer Outcome exists.
+    expect((await migrator().migrateDown()).error).toBeUndefined()
     expect((await migrator().migrateDown()).error).toBeUndefined()
     expect((await migrator().migrateDown()).error).toBeUndefined()
     const refused = await migrator().migrateDown()

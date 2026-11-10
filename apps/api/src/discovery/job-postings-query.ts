@@ -55,7 +55,7 @@ export type PageFilter = Readonly<{ families: readonly RoleFamilyValue[]; folded
 
 /** A posting as one Candidate sees it: the shared facts plus their own `candidate_posting` state. */
 export type CandidatePostingView = Omit<Selectable<JobPostingTable>, "posting_text" | "structured" | "title_folded" | "technologies" | "ats_skills" | "forward_statements" | "prefilter_skip" | "seniority_marker" | "owner_candidate_id" | "paste_fingerprint"> &
-  Omit<Selectable<CandidatePostingTable>, "candidate_id" | "job_posting_id" | "preferences_version" | "checking_since">
+  Omit<Selectable<CandidatePostingTable>, "candidate_id" | "job_posting_id" | "preferences_version" | "checking_since" | "evaluation_attempts">
 
 export type PageRow = Readonly<
   CandidatePostingView & {

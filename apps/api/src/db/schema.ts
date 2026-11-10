@@ -360,6 +360,8 @@ export interface CandidatePostingTable {
   checking_since: ColumnType<Date, Date | undefined, Date>
   /** EPIC-0002 B1 (migration 0027): the Job Preferences version the stored decision used; 0 for decisions before B1. */
   preferences_version: Generated<number>
+  /** Migration 0036 (v1.28.1): failed evaluations, so the worker retries a transient failure exactly once. */
+  evaluation_attempts: Generated<number>
 }
 
 export interface EligibilityResultTable {
