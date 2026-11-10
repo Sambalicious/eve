@@ -5,6 +5,7 @@ export const navCopy = {
     jobs: "Jobs",
     findJobs: "Find jobs",
     applications: "Applications",
+    pipeline: "Pipeline",
     profile: "Profile",
     settings: "Settings",
     /** PROPOSAL */

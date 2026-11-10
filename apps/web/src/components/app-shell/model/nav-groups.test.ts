@@ -7,9 +7,9 @@ const on: Viewer = { ...SAFE_VIEWER, advancedEnabled: true }
 const titles = (viewer: Viewer, counts = {}) => navModel(viewer, counts, null).groups.flatMap((g) => g.items.map((i) => i.title))
 
 describe("navModel (NAV:21, NAV:30, NAV:74)", () => {
-  it("Advanced off: exactly the six default items, no group heading", () => {
+  it("Advanced off: exactly the seven default items (Pipeline added in v1.29.0), no group heading", () => {
     const model = navModel(SAFE_VIEWER, {}, null)
-    expect(titles(SAFE_VIEWER)).toEqual(["Home", "Jobs", "Find jobs", "Applications", "Profile", "Settings"])
+    expect(titles(SAFE_VIEWER)).toEqual(["Home", "Jobs", "Find jobs", "Applications", "Pipeline", "Profile", "Settings"])
     expect(model.groups.map((g) => g.label)).toEqual([null])
     expect(model.needsYou).toBeNull()
   })

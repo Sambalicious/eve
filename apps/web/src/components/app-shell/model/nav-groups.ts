@@ -91,6 +91,7 @@ export function navModel(viewer: Viewer, counts: NeedsCounts, profileBadge: stri
         { title: navCopy.item.jobs, url: "/postings", icon: BriefcaseBusiness },
         { title: navCopy.item.findJobs, url: "/find-jobs", icon: Search },
         { title: navCopy.item.applications, url: "/applications", icon: KanbanSquare },
+        { title: navCopy.item.pipeline, url: "/pipeline", icon: KanbanSquare },
         { title: navCopy.item.profile, url: "/profile", icon: UserRoundCheck, badge: profileBadge },
         { title: navCopy.item.settings, url: "/settings", icon: Settings },
       ],

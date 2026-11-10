@@ -9,10 +9,10 @@ const sidebarLinks = () =>
     .map((a) => a.textContent?.replace(/\s+/g, " ").trim() ?? "")
     .filter(Boolean)
 
-const SIX = ["Home", "Jobs", "Find jobs", "Applications", "Profile", "Settings"]
+const SIX = ["Home", "Jobs", "Find jobs", "Applications", "Pipeline", "Profile", "Settings"]
 
 describe("Navigation (navigation.feature, advanced-switch.feature)", () => {
-  it("NAV:21 Advanced off: exactly the six items, in order, with no group heading", async () => {
+  it("NAV:21 Advanced off: the default items in order (Pipeline added in v1.29.0), with no group heading", async () => {
     openEve("/dashboard", { me: inviteeMe() })
     await screen.findByRole("heading", { name: "Home" })
     const items = sidebarLinks().filter((text) => !text.startsWith("Eve"))
