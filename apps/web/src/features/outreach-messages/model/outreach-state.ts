@@ -1,4 +1,3 @@
-import { formatWatDate } from "@/shared/lib/format-wat"
 import {
   OUTREACH_BUDGETS,
   outreachLength,
@@ -6,7 +5,8 @@ import {
   quotableFailedSentence,
   type OutreachItem,
   type OutreachKind,
-} from "@/shared/lib/outreach-contracts"
+} from "@eve/contracts"
+import { formatWatDate } from "@/shared/lib/format-wat"
 import { kindLower, outreachCopy } from "./outreach-copy"
 
 /** How long the Copy button keeps its Copied state (design spec section 9). */

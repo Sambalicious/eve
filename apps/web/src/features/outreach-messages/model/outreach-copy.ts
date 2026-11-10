@@ -1,4 +1,4 @@
-import type { OutreachKind } from "@/shared/lib/outreach-contracts"
+import type { OutreachKind } from "@eve/contracts"
 
 /**
  * The EPIC-0014 copy deck, by key (`copy-deck.md`, `C-OM-1` to `C-OM-53`).

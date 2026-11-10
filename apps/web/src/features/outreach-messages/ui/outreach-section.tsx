@@ -1,17 +1,18 @@
 import { LoaderCircle, TriangleAlert } from "lucide-react"
 
-import { kindLabel, outreachCopy } from "../model/outreach-copy"
-import { causeNotice } from "../model/outreach-state"
-import { useOutreachSection } from "../model/use-outreach-section"
-import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
-import { Section } from "@/shared/ui/section"
-import { Skeleton } from "@/shared/ui/skeleton"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
 import {
   OUTREACH_KINDS,
   type OutreachItem,
   type OutreachKind,
-} from "@/shared/lib/outreach-contracts"
+} from "@eve/contracts"
+
+import { LoadErrorAlert } from "@/shared/ui/load-error-alert"
+import { Section } from "@/shared/ui/section"
+import { Skeleton } from "@/shared/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs"
+import { kindLabel, outreachCopy } from "../model/outreach-copy"
+import { causeNotice } from "../model/outreach-state"
+import { useOutreachSection } from "../model/use-outreach-section"
 import { OutreachPanel } from "./outreach-panel"
 
 export interface OutreachSectionProps {

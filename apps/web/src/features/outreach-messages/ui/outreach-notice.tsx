@@ -1,7 +1,7 @@
 import { CircleDollarSign, CirclePause, TriangleAlert } from "lucide-react"
 import { useId } from "react"
 
-import type { OutreachKind } from "@/shared/lib/outreach-contracts"
+import type { OutreachKind } from "@eve/contracts"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
 import { pauseNotice, type CauseNotice, type PauseKind } from "../model/outreach-state"
 

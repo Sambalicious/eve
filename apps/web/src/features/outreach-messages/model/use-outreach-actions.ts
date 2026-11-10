@@ -1,27 +1,24 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { ensureCsrfToken } from "@/entities/session"
-import { ApiError } from "@/shared/api"
 import {
   validateReaderName,
   type OutreachItem,
   type OutreachKind,
   type OutreachResponse,
-} from "@/shared/lib/outreach-contracts"
+} from "@eve/contracts"
+
+import { ensureCsrfToken } from "@/entities/session"
+import { ApiError } from "@/shared/api"
 
 import { saveOutreachReaderName, startOutreachRun } from "../api/outreach-repository"
 import { outreachQueryKey } from "./outreach-query"
 
-/**
- * LOCAL SHIM: `outreach_reader_name_invalid` joins `ApiErrorCode` in
- * `@eve/contracts` at integration (api-contract.md section 10).
- * TODO(integration): import the code and its message from @eve/contracts.
- */
+/** v1.31.0: the code the api sends when a Reader name fails validation (section 7.1, 422). */
 const READER_NAME_INVALID_CODE = "outreach_reader_name_invalid"
 
 export function isReaderNameInvalid(error: unknown): boolean {
-  return error instanceof ApiError && (error.code as string | null) === READER_NAME_INVALID_CODE
+  return error instanceof ApiError && error.code === READER_NAME_INVALID_CODE
 }
 
 function isNotFound(error: unknown): boolean {

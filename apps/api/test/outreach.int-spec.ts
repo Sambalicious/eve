@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { INestApplication } from "@nestjs/common"
-import { DELETE_DETAILS_PATH, GLOBAL_PAUSE_PATH } from "@eve/contracts"
+import { ANTHROPIC_TERMS, DELETE_DETAILS_PATH, GLOBAL_PAUSE_PATH } from "@eve/contracts"
 import { type Kysely, sql } from "kysely"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
@@ -272,7 +272,7 @@ async function insertApplication(id: string, candidateId: string, detailsDeleted
       candidate_id: candidateId,
       job_posting_id: POSTING_ID,
       application_url: "https://boards.greenhouse.io/northwind/jobs/14",
-      requisition_id: "R-OM-14",
+      requisition_id: id.slice(-4),
       company: "Northwind Labs",
       role_title: "Senior Frontend Engineer",
       state: "documents_ready",
@@ -281,6 +281,7 @@ async function insertApplication(id: string, candidateId: string, detailsDeleted
       blocked_claim: null,
       failure: null,
       details_deleted_at: detailsDeleted ? NOW : null,
+      final_status: detailsDeleted ? "documents_ready" : null,
       created_at: NOW,
       updated_at: NOW,
     })
@@ -289,7 +290,7 @@ async function insertApplication(id: string, candidateId: string, detailsDeleted
 
 /** The approved Career Profile and provider approval a Run needs, unless a test removes one. */
 async function readyToWrite(options: { approveProfile?: boolean; approveProvider?: boolean } = {}): Promise<void> {
-  if (options.approveProvider !== false) await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-11-01" }).expect(200)
+  if (options.approveProvider !== false) await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: ANTHROPIC_TERMS.checkedOn }).expect(200)
   if (options.approveProfile !== false) {
     await database.db
       .insertInto("career_profile_version")
@@ -415,7 +416,7 @@ describe("outreach-section.feature / outreach-availability.feature: the read", (
     await seedOutreach(APPLICATION_ID, "introduction", { lastFailure: "provider_error" })
     const { items } = await readOutreach()
     const blocked = itemOf(items, "referral_request")
-    expect(blocked.text).toBe(BODY_REFERRAL)
+    expect(blocked.text).toBe(`Hello,\n\n${BODY_REFERRAL}`)
     expect(blocked.firstFailedSentence).toBe(BLOCKED_SENTENCE)
     expect(blocked.text).not.toContain(BLOCKED_SENTENCE)
     expect(itemOf(items, "introduction").firstFailedSentence).toBeNull()
@@ -426,7 +427,7 @@ describe("outreach-section.feature / outreach-availability.feature: the read", (
     await readyToWrite()
     await sql`
       insert into outreach_message (id, candidate_id, application_id, kind, reader_name, body, sentences, profile_version, written_at, last_failure, first_failed_sentence, run_status, run_id, run_started_at, created_at, updated_at)
-      values (${randomUUID()}, ${database.operatorId}, ${APPLICATION_ID}, 'referral_request', null, null, null, null, null, null, null, 'running', ${randomUUID()}, ${new Date(Date.now() - 11 * 60_000)}, ${NOW}, ${NOW})
+      values (${randomUUID()}, ${database.operatorId}, ${APPLICATION_ID}, 'referral_request', null, null, null, null, null, null, null, 'running', ${randomUUID()}, ${new Date(NOW.getTime() - 11 * 60_000)}, ${NOW}, ${NOW})
     `.execute(database.db)
     const item = itemOf((await readOutreach()).items, "referral_request")
     expect(item).toMatchObject({ status: "idle", lastFailure: "interrupted", firstFailedSentence: null })
@@ -712,7 +713,7 @@ describe("outreach-truth-rule.feature: the truth rule end to end", () => {
   })
 
   it("uses the latest approved version, never a newer draft", async () => {
-    await readyToWrite()
+    await readyToWrite({ approveProfile: false })
     await database.db
       .insertInto("career_profile_version")
       .values({ candidate_id: database.operatorId, version: 2, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(V1), created_at: NOW, approved_at: NOW })
@@ -815,7 +816,7 @@ describe("outreach-kinds-and-budgets.feature: the 400 code-point sentence limit 
   it("never removes the Ask to fit, even when it is the longest sentence (AC 4.3)", async () => {
     await readyToWrite()
     const ask = askOf(400)
-    const second = statementOf(100)
+    const second = statementOf(101)
     scriptRun({ sentences: [statementOf(100), second, ask] })
     await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(202)
     const item = await settle("referral_request")
@@ -883,7 +884,7 @@ describe("outreach-availability.feature: a Run needs an approved profile, approv
 
 describe("outreach-write-again.feature: the stale line's version", () => {
   it("reports the newer approved version beside a text written from an older one", async () => {
-    await readyToWrite()
+    await readyToWrite({ approveProfile: false })
     await seedOutreach(APPLICATION_ID, "referral_request", { body: BODY_REFERRAL, profileVersion: 1 })
     await database.db
       .insertInto("career_profile_version")

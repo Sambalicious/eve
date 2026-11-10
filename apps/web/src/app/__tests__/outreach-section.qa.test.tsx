@@ -273,7 +273,19 @@ function pausedControls(paused: "global" | "cost") {
   return [http.get("/v1/controls", () => HttpResponse.json(value))]
 }
 
-const REGION = () => screen.findByRole("region", { name: C.heading })
+/** The section once its read has settled: a skeleton in the content means it is still in flight. */
+const REGION = async () => {
+  const region = await screen.findByRole("region", { name: C.heading })
+  await waitFor(() => expect(region.querySelector('[data-slot="skeleton"]')).toBeNull())
+  return region
+}
+
+/**
+ * The selected kind's panel only. design-spec.r1 keeps every panel mounted, so an
+ * unselected panel is `hidden`: a role query skips it, and the guide's own text is
+ * asserted per panel rather than across the whole section.
+ */
+const PANEL = (region: HTMLElement) => within(region).getByRole("tabpanel")
 
 async function selectTab(label: string) {
   const region = await REGION()
@@ -289,8 +301,8 @@ describe("outreach-section.feature: the section and its tablist", () => {
     expect(within(tablist).getAllByRole("tab").map((entry) => entry.textContent)).toEqual([C.referral.label, C.introduction.label, C.note.label])
     expect(within(tablist).getByRole("tab", { name: /^Referral request/ })).toHaveAttribute("aria-selected", "true")
     expect(within(region).getByText(C.referral.purpose)).toBeVisible()
-    expect(within(region).queryByText(C.introduction.purpose)).not.toBeInTheDocument()
-    expect(within(region).queryByText(C.note.purpose)).not.toBeInTheDocument()
+    expect(within(region).getByText(C.introduction.purpose)).not.toBeVisible()
+    expect(within(region).getByText(C.note.purpose)).not.toBeVisible()
   })
 
   it("selecting a tab shows that kind's block with its own purpose line (AC 1.4)", async () => {
@@ -298,7 +310,7 @@ describe("outreach-section.feature: the section and its tablist", () => {
     await selectTab(C.introduction.label)
     const region = await REGION()
     expect(within(region).getByText(C.introduction.purpose)).toBeVisible()
-    expect(within(region).queryByText(C.referral.purpose)).not.toBeInTheDocument()
+    expect(within(region).getByText(C.referral.purpose)).not.toBeVisible()
     await selectTab(C.note.label)
     expect(within(region).getByText(C.note.purpose)).toBeVisible()
   })
@@ -306,16 +318,17 @@ describe("outreach-section.feature: the section and its tablist", () => {
   it("a block with no text shows the purpose, an empty name field, the empty fill and Write, and no use row (AC 1.4, state Not written)", async () => {
     openOutreach({ items: [notWritten("referral_request"), notWritten("introduction"), notWritten("application_note")] })
     const region = await REGION()
-    expect(within(region).getByText(C.referral.purpose)).toBeVisible()
-    const name = within(region).getByLabelText(C.nameLabel)
+    const panel = PANEL(region)
+    expect(within(panel).getByText(C.referral.purpose)).toBeVisible()
+    const name = within(panel).getByLabelText(C.nameLabel)
     expect(name).toHaveValue("")
-    expect(within(region).getByText(C.nameHint)).toBeVisible()
-    expect(within(region).getByText(C.empty)).toBeVisible()
-    expect(within(region).getByRole("button", { name: /^Write/ })).toBeEnabled()
-    expect(within(region).queryByRole("button", { name: /^Copy/ })).not.toBeInTheDocument()
-    expect(within(region).queryByRole("link", { name: /^Open in email/ })).not.toBeInTheDocument()
-    expect(within(region).queryByText(/Profile version/)).not.toBeInTheDocument()
-    expect(within(region).queryByText(/characters$/)).not.toBeInTheDocument()
+    expect(within(panel).getByText(C.nameHint)).toBeVisible()
+    expect(within(panel).getByText(C.empty)).toBeVisible()
+    expect(within(panel).getByRole("button", { name: /^Write/ })).toBeEnabled()
+    expect(within(panel).queryByRole("button", { name: /^Copy/ })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole("link", { name: /^Open in email/ })).not.toBeInTheDocument()
+    expect(within(panel).queryByText(/Profile version/)).not.toBeInTheDocument()
+    expect(within(panel).queryByText(/characters$/)).not.toBeInTheDocument()
   })
 
   it("a Ready block shows the plain text, the meta line, the link note and the use row (AC 1.4, AC 1.5)", async () => {
@@ -336,7 +349,7 @@ describe("outreach-section.feature: the section and its tablist", () => {
   })
 
   it("shows the character count as a plain figure with no warning about a third party's limit (AC 4.1, G9)", async () => {
-    const body = "a".repeat(583) // 17 code points of greeting and blank line, so the text is exactly 600
+    const body = "a".repeat(582) // 18 code points of greeting and blank line, so the text is exactly 600
     const text = `Hi Amara Okafor,\n\n${body}`
     expect(codePoints(text)).toBe(600)
     openOutreach({ items: [ready("referral_request", body), notWritten("introduction"), notWritten("application_note")] })
@@ -362,7 +375,7 @@ describe("outreach-section.feature: the section and its tablist", () => {
     await user.keyboard("{Home}")
     expect(within(region).getByRole("tab", { name: /^Referral request/ })).toHaveAttribute("aria-selected", "true")
     await user.tab()
-    expect(within(region).getByLabelText(C.nameLabel)).toHaveFocus()
+    expect(within(PANEL(region)).getByLabelText(C.nameLabel)).toHaveFocus()
   })
 })
 
@@ -370,7 +383,7 @@ describe("outreach-availability.feature: the read states", () => {
   it("shows the heading and a skeleton, with no tabs, while the read is in flight (state Loading)", async () => {
     openOutreach({ items: [notWritten("referral_request"), notWritten("introduction"), notWritten("application_note")], slow: true })
     expect(await screen.findByRole("heading", { level: 2, name: C.heading })).toBeVisible()
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
+    expect(within(screen.getByRole("region", { name: C.heading })).queryByRole("tablist")).not.toBeInTheDocument()
   })
 
   it("shows the load error with Try again when the first read fails (state Load error)", async () => {
@@ -666,6 +679,7 @@ describe("outreach-copy-and-email.feature: Copy and Open in email", () => {
   it("hides Open in email and shows C-OM-36 beside Copy when the encoded link would be over 2,000 characters (state Link too long, AC 6.4)", async () => {
     const veryLong = introductionWithEncodedLength(2_001)
     openOutreach({ items: [notWritten("referral_request"), veryLong, notWritten("application_note")] })
+    await selectTab(C.introduction.label)
     const region = await REGION()
     expect(within(region).queryByRole("link", { name: /^Open in email/ })).not.toBeInTheDocument()
     expect(within(region).getByText(C.linkTooLong)).toBeVisible()
@@ -675,6 +689,7 @@ describe("outreach-copy-and-email.feature: Copy and Open in email", () => {
   it("offers Open in email at exactly 2,000 encoded characters (AC 6.4 boundary)", async () => {
     const atLimit = introductionWithEncodedLength(2_000)
     openOutreach({ items: [notWritten("referral_request"), atLimit, notWritten("application_note")] })
+    await selectTab(C.introduction.label)
     const region = await REGION()
     expect(within(region).getByRole("link", { name: /^Open in email/ })).toBeVisible()
     expect(within(region).queryByText(C.linkTooLong)).not.toBeInTheDocument()
@@ -683,8 +698,8 @@ describe("outreach-copy-and-email.feature: Copy and Open in email", () => {
   it("waits for an unsaved name: C-OM-47 shows, Copy and Open in email cannot be used and nothing reaches the clipboard (G3)", async () => {
     const { user } = openOutreach({ items: [ready("referral_request", BODY_REFERRAL, { readerName: "Amara Okafor" }), notWritten("introduction"), notWritten("application_note")] })
     const region = await REGION()
-    await user.clear(within(region).getByLabelText(C.nameLabel))
-    await user.type(within(region).getByLabelText(C.nameLabel), "Dana Whitfield")
+    await user.clear(within(PANEL(region)).getByLabelText(C.nameLabel))
+    await user.type(within(PANEL(region)).getByLabelText(C.nameLabel), "Dana Whitfield")
     expect(await within(region).findByText(C.nameUnsaved)).toBeVisible()
     const copy = within(region).getByRole("button", { name: /^Copy/ })
     expect(copy).toHaveAttribute("aria-disabled", "true")
@@ -697,8 +712,8 @@ describe("outreach-copy-and-email.feature: Copy and Open in email", () => {
   it("saving the name ends the wait and the new greeting reaches the clipboard (AC 5.4, G3)", async () => {
     const { user } = openOutreach({ items: [ready("referral_request"), notWritten("introduction"), notWritten("application_note")] })
     const region = await REGION()
-    await user.clear(within(region).getByLabelText(C.nameLabel))
-    await user.type(within(region).getByLabelText(C.nameLabel), "Dana Whitfield")
+    await user.clear(within(PANEL(region)).getByLabelText(C.nameLabel))
+    await user.type(within(PANEL(region)).getByLabelText(C.nameLabel), "Dana Whitfield")
     await user.click(within(region).getByRole("button", { name: /^Save name/ }))
     await waitFor(() => expect(within(region).queryByText(C.nameUnsaved)).not.toBeInTheDocument())
     await user.click(within(region).getByRole("button", { name: /^Copy/ }))
@@ -708,7 +723,7 @@ describe("outreach-copy-and-email.feature: Copy and Open in email", () => {
   it("types the saved name back and the wait ends with no save request (G3)", async () => {
     const { user } = openOutreach({ items: [ready("referral_request"), notWritten("introduction"), notWritten("application_note")] })
     const region = await REGION()
-    const field = within(region).getByLabelText(C.nameLabel)
+    const field = within(PANEL(region)).getByLabelText(C.nameLabel)
     await user.clear(field)
     await user.type(field, "Dana Whitfield")
     expect(await within(region).findByText(C.nameUnsaved)).toBeVisible()
@@ -734,7 +749,7 @@ describe("outreach-reader-name.feature: saving the name", () => {
   it("refuses a name with a digit beside the field, as an alert, and keeps the saved name (state Name refused, AC 5.2)", async () => {
     const { user } = openOutreach({ items: [ready("referral_request"), notWritten("introduction"), notWritten("application_note")] })
     const region = await REGION()
-    const field = within(region).getByLabelText(C.nameLabel)
+    const field = within(PANEL(region)).getByLabelText(C.nameLabel)
     await user.clear(field)
     await user.type(field, "Amara2")
     await user.click(within(region).getByRole("button", { name: /^Save name/ }))
@@ -747,7 +762,7 @@ describe("outreach-reader-name.feature: saving the name", () => {
   it("shows C-OM-48 under the field when the save request fails (state Name save failed)", async () => {
     const { user } = openOutreach({ items: [ready("referral_request"), notWritten("introduction"), notWritten("application_note")], failName: true })
     const region = await REGION()
-    const field = within(region).getByLabelText(C.nameLabel)
+    const field = within(PANEL(region)).getByLabelText(C.nameLabel)
     await user.clear(field)
     await user.type(field, "Dana Whitfield")
     await user.click(within(region).getByRole("button", { name: /^Save name/ }))
@@ -757,7 +772,7 @@ describe("outreach-reader-name.feature: saving the name", () => {
   it("saves a valid typed name before the Run: PUT then POST, in that order (G4)", async () => {
     const { user, fake } = openOutreach({ items: [ready("referral_request"), notWritten("introduction"), notWritten("application_note")] })
     const region = await REGION()
-    const field = within(region).getByLabelText(C.nameLabel)
+    const field = within(PANEL(region)).getByLabelText(C.nameLabel)
     await user.clear(field)
     await user.type(field, "Dana Whitfield")
     await user.click(within(region).getByRole("button", { name: /^Write/ }))
@@ -771,7 +786,7 @@ describe("outreach-reader-name.feature: saving the name", () => {
   it("a refused typed name stops Write with the field error and starts nothing (G4)", async () => {
     const { user, fake } = openOutreach({ items: [ready("referral_request"), notWritten("introduction"), notWritten("application_note")] })
     const region = await REGION()
-    const field = within(region).getByLabelText(C.nameLabel)
+    const field = within(PANEL(region)).getByLabelText(C.nameLabel)
     await user.clear(field)
     await user.type(field, "Amara2")
     await user.click(within(region).getByRole("button", { name: /^Write/ }))
@@ -784,13 +799,13 @@ describe("outreach-reader-name.feature: saving the name", () => {
       items: [ready("referral_request", BODY_REFERRAL, { readerName: "Amara Okafor" }), ready("introduction", "An introduction."), notWritten("application_note")],
     })
     const region = await REGION()
-    const field = within(region).getByLabelText(C.nameLabel)
+    const field = within(PANEL(region)).getByLabelText(C.nameLabel)
     await user.clear(field)
     await user.type(field, "Dana Whitfield")
     await selectTab(C.introduction.label)
-    expect(await within(await REGION()).findByLabelText(C.nameLabel)).toHaveValue("")
+    expect(await within(PANEL(await REGION())).findByLabelText(C.nameLabel)).toHaveValue("Amara Okafor")
     await selectTab(C.referral.label)
-    expect(within(await REGION()).getByLabelText(C.nameLabel)).toHaveValue("Dana Whitfield")
+    expect(within(PANEL(await REGION())).getByLabelText(C.nameLabel)).toHaveValue("Dana Whitfield")
   })
 })
 

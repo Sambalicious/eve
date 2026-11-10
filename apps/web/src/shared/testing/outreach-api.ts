@@ -2,26 +2,24 @@ import { delay, http, HttpResponse, type JsonBodyType } from "msw"
 
 import {
   composeOutreachText,
-  OUTREACH_ERROR_MESSAGES,
   OUTREACH_KINDS,
   OUTREACH_KIND_SLUGS,
-  parseOutreachItem,
-  parseOutreachResponse,
-  parseReaderNameRequest,
+  outreachItemSchema,
+  outreachResponseSchema,
+  readerNameRequestSchema,
   validateReaderName,
   type OutreachItem,
   type OutreachKind,
   type OutreachResponse,
-} from "@/shared/lib/outreach-contracts"
+} from "@eve/contracts"
 
 import { apiErrorResponse, TEST_CSRF_TOKEN } from "./contract-handlers"
 
 /**
  * A stateful stand-in for the three EPIC-0014 outreach routes
  * (`api-contract.md` v1.31.0, section 11). Every JSON body is parsed with the
- * strict outreach parser before it is sent, so a fixture that drifts from the
- * contract fails the test. Types and parsers are the local shim in
- * `@/shared/lib/outreach-contracts` until `@eve/contracts` exports them.
+ * contract's own strict schemas before it is sent, so a fixture that drifts
+ * from the contract fails the test.
  */
 
 /** A Run stored as `running` for longer than this reads back as `interrupted` (4.1). */
@@ -190,8 +188,8 @@ export function createOutreachApi(options: OutreachApiOptions = {}) {
   const respond = <T,>(parse: (body: unknown) => T, body: unknown, status = 200) =>
     HttpResponse.json(parse(body) as JsonBodyType, { status, headers: { "cache-control": "no-store" } })
 
-  const respondItem = (item: OutreachItem, status = 200) => respond((body) => parseOutreachItem(body), item, status)
-  const respondResponse = (body: OutreachResponse) => respond((value) => parseOutreachResponse(value), body)
+  const respondItem = (item: OutreachItem, status = 200) => respond((body) => outreachItemSchema.parse(body), item, status)
+  const respondResponse = (body: OutreachResponse) => respond((value) => outreachResponseSchema.parse(value), body)
 
   /** 2: every response, success or error, sends `cache-control: no-store`. */
   const fail = (code: Parameters<typeof apiErrorResponse>[0]) => {
@@ -202,13 +200,8 @@ export function createOutreachApi(options: OutreachApiOptions = {}) {
 
   const csrfRefused = (request: Request) => request.headers.get("x-csrf-token") !== TEST_CSRF_TOKEN
 
-  /** `outreach_reader_name_invalid` is not in this worktree's `ApiErrorCode` yet.
-   * TODO(integration): use OUTREACH_ERROR_MESSAGES from @eve/contracts. */
-  const readerNameInvalid = () =>
-    HttpResponse.json(
-      { error: { code: "outreach_reader_name_invalid", message: OUTREACH_ERROR_MESSAGES.outreach_reader_name_invalid } },
-      { status: 422, headers: { "cache-control": "no-store" } }
-    )
+  /** v1.31.0: 422 with the contract's own code and message (`outreach_reader_name_invalid`). */
+  const readerNameInvalid = () => fail("outreach_reader_name_invalid")
 
   const kindOf = (slug: string | readonly string[] | undefined): OutreachKind | null =>
     OUTREACH_KINDS.find((kind) => OUTREACH_KIND_SLUGS[kind] === slug) ?? null
@@ -326,7 +319,7 @@ export function createOutreachApi(options: OutreachApiOptions = {}) {
       if (kind === null) return fail("not_found")
       let readerName: string | null
       try {
-        readerName = parseReaderNameRequest(raw).readerName
+        readerName = readerNameRequestSchema.parse(raw).readerName
       } catch {
         return fail("bad_request")
       }

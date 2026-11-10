@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useCallback, useEffect, useState } from "react"
 
 import { hasErrorCode } from "@/shared/api"
-import type { OutreachItem, OutreachKind, OutreachResponse } from "@/shared/lib/outreach-contracts"
+import type { OutreachItem, OutreachKind, OutreachResponse } from "@eve/contracts"
 import { activePause, type PauseKind } from "./outreach-state"
 import { outreachPauseQueryOptions, outreachQueryOptions } from "./outreach-query"
 import { useOutreachActions, type SaveNameResult, type WriteResult } from "./use-outreach-actions"
