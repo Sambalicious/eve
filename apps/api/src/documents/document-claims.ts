@@ -339,10 +339,16 @@ export function needsMeaningCheck(
 
 /**
  * Cover letters: a paragraph that fails the claim check keeps only its sentences that pass on their own
- * (an added "Leadership is a skill I rely on." goes, the facts around it stay). A paragraph with no
- * passing sentence is dropped while at least one paragraph remains; otherwise it is kept and
- * `validateDocument` blocks the letter as before. Names-target, contact and unknown-fact failures are
- * never trimmed.
+ * (an added "Leadership is a skill I rely on." goes, the facts around it stay). "Pass on their own" means
+ * the sentence either passes the claim check outright or carries the meaning check's own `supported: true`
+ * verdict: a refused paragraph is asked about sentence by sentence, so a refused sentence is the only one
+ * that goes and its neighbours keep their verdict. A paragraph with no passing sentence is dropped while at
+ * least one paragraph remains; otherwise it is kept and `validateDocument` blocks the letter as before.
+ * Names-target, contact and unknown-fact failures are never trimmed.
+ *
+ * `checked` comes back with one carved verdict per kept subset: its sentences were each judged, so the
+ * joined paragraph they make is judged too, and the later validation accepts it without a new call. The
+ * same carve `settleCappedLetter` makes when the keyword cap trims a paragraph.
  */
 export function dropUnsupportedSentences(
   letter: CoverLetterContent,
@@ -352,26 +358,93 @@ export function dropUnsupportedSentences(
   meaningChecked: ReadonlySet<string> = new Set(),
   posting: PostingGuard | null = null,
   wording: FactWording = null
-): Readonly<{ letter: CoverLetterContent; dropped: number }> {
+): Readonly<{ letter: CoverLetterContent; dropped: number; checked: ReadonlySet<string> }> {
   let dropped = 0
   const kept: DocumentLine[] = []
+  const checked = new Set(meaningChecked)
   // One allowance for the whole letter (design 2d). A failed trial does not spend it, so trimming below
   // still sees it free; only a line that keeps its quoted direction commits the spend.
   const allowance = directionAllowance()
   letter.paragraphs.forEach((paragraph, index) => {
     const trial: DirectionAllowance = { used: allowance.used }
-    const failure = checkLine(paragraph, facts, target, contact, meaningChecked, "letter_paragraph", posting, trial, wording)
+    const failure = checkLine(paragraph, facts, target, contact, checked, "letter_paragraph", posting, trial, wording)
     if (failure === null || failure.ok || failure.reason !== "unsupported_claim") {
       allowance.used = trial.used
       kept.push(paragraph)
       return
     }
-    const trimmed = supportedSentences(paragraph, facts, contact, target, "letter_paragraph", posting, allowance, wording)
+    // Every sentence carries its own verdict (or passes without one): the paragraph is supported, it only
+    // lacks a paragraph-level verdict because it was judged sentence by sentence. Carve it and keep it whole.
+    // A direction paragraph is never split this way: its quote only means something next to the claim.
+    const sentences = sentencesOfLine(paragraph)
+    const passing = sentences.filter((sentence) => checkLine(sentence, facts, target, contact, checked, "letter_paragraph", posting, directionAllowance(), wording) === null)
+    if (failure.hardFail === undefined && !isWholeParagraph(paragraph, posting) && passing.length === sentences.length) {
+      allowance.used = trial.used
+      kept.push(paragraph)
+      checked.add(meaningKey(paragraph.text, paragraph.factIds))
+      return
+    }
+    const trimmed = supportedSentences(paragraph, facts, contact, target, "letter_paragraph", posting, allowance, wording, isWholeParagraph(paragraph, posting) ? new Set() : checked)
     dropped += 1
-    if (trimmed !== null) kept.push(trimmed)
-    else if (kept.length === 0 && index === letter.paragraphs.length - 1) kept.push(paragraph)
+    if (trimmed !== null) {
+      kept.push(trimmed)
+      // The carve: each kept sentence was judged (or passes without a verdict), so the paragraph they make
+      // is judged too. `validateDocument` then accepts it without sending it to the judge again.
+      checked.add(meaningKey(trimmed.text, trimmed.factIds))
+    } else if (kept.length === 0 && index === letter.paragraphs.length - 1) kept.push(paragraph)
   })
-  return { letter: { ...letter, paragraphs: kept }, dropped }
+  return { letter: { ...letter, paragraphs: kept }, dropped, checked }
+}
+
+/** The line's sentences as lines of their own, each citing the paragraph's facts. */
+export function sentencesOfLine(line: DocumentLine): DocumentLine[] {
+  return sentencesOf(line.text).map((sentence) => ({ text: sentence, factIds: line.factIds }))
+}
+
+/**
+ * True when one of the paragraph's sentences quotes the posting's direction span. Such a paragraph is judged
+ * and reported as a whole: the quote and the claim about it only mean anything together, and a completion
+ * word ("I met it") is a hard fail only next to its quote.
+ */
+export function holdsDirectionQuote(paragraph: DocumentLine, posting: PostingGuard | null): boolean {
+  if (posting === null || posting.direction.length === 0) return false
+  return sentencesOf(paragraph.text).some((sentence) => isDirectionSentence(sentence, posting))
+}
+
+/**
+ * A letter paragraph is judged as one line, not sentence by sentence, when it holds a quotation (the posting's
+ * direction or anything else in quote marks): "That target was met" only means something next to the sentence it
+ * answers, so splitting them would keep the claim and drop the quote it was checked against.
+ */
+export function isWholeParagraph(paragraph: DocumentLine, posting: PostingGuard | null): boolean {
+  if (holdsDirectionQuote(paragraph, posting)) return true
+  // With no sources, the module's own quotation reader answers "does this paragraph quote anything at all",
+  // with the same rules (all mark pairs, openers, closers) the claim check uses.
+  return unsourcedQuotationIn(paragraph.text, []) !== null
+}
+
+/**
+ * The sentence a blocked letter names: the first one in the first failing paragraph that fails on its own
+ * under the verdicts the run holds. The stored claim is then the sentence the Candidate can act on, not the
+ * paragraph that held it. Null when no single sentence fails (the paragraph as a whole does), so the caller
+ * keeps the paragraph.
+ */
+export function refusedSentence(
+  letter: CoverLetterContent,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget,
+  contact: ContactHeader | null,
+  meaningChecked: ReadonlySet<string>,
+  posting: PostingGuard | null = null,
+  wording: FactWording = null
+): string | null {
+  for (const paragraph of letter.paragraphs) {
+    if (checkLine(paragraph, facts, target, contact, meaningChecked, "letter_paragraph", posting, directionAllowance(), wording) === null) continue
+    for (const sentence of sentencesOfLine(paragraph)) {
+      if (checkLine(sentence, facts, target, contact, meaningChecked, "letter_paragraph", posting, directionAllowance(), wording) !== null) return sentence.text
+    }
+  }
+  return null
 }
 
 /**
@@ -403,7 +476,10 @@ export function letterBlocksOnlyOnUnjudged(
   return blocking > 0 && blocking === unjudged
 }
 
-/** The line's sentences that pass the claim check alone, joined, or null when none does or nothing was cut. */
+/**
+ * The line's sentences that pass the claim check alone or hold a judged verdict, joined, or null when none
+ * does or nothing was cut. `checked` gains the joined line's carved verdict once it passes.
+ */
 function supportedSentences(
   line: DocumentLine,
   facts: ReadonlyMap<string, string>,
@@ -412,7 +488,8 @@ function supportedSentences(
   kind: LineKind = "experience_bullet",
   posting: PostingGuard | null = null,
   allowance: DirectionAllowance | null = null,
-  wording: FactWording = null
+  wording: FactWording = null,
+  meaningChecked: ReadonlySet<string> = new Set()
 ): DocumentLine | null {
   const sentences = sentencesOf(line.text)
   if (sentences.length < 2) return null
@@ -421,7 +498,7 @@ function supportedSentences(
   const working: DirectionAllowance = { used: allowance?.used ?? false }
   const passing = sentences.filter((sentence) => {
     const trial: DirectionAllowance = { used: working.used }
-    const checked = checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact, new Set(), kind, posting, allowance === null ? null : trial, wording)
+    const checked = checkLine({ text: sentence, factIds: line.factIds }, facts, target, contact, meaningChecked, kind, posting, allowance === null ? null : trial, wording)
     if (checked !== null) return false
     working.used = trial.used
     return true
@@ -429,7 +506,11 @@ function supportedSentences(
   if (passing.length === 0 || passing.length === sentences.length) return null
   const joined: DocumentLine = { text: passing.join(" "), factIds: line.factIds }
   const committed: DirectionAllowance = { used: allowance?.used ?? false }
-  if (checkLine(joined, facts, target, contact, new Set(), kind, posting, allowance === null ? null : committed, wording) !== null) return null
+  // Every kept sentence was judged (or passes without one), so the joined text is judged too. Hard fails
+  // still decide: the carve only answers the claim-wording question the judge answered for the parts.
+  const carve = new Set(meaningChecked)
+  carve.add(meaningKey(joined.text, joined.factIds))
+  if (checkLine(joined, facts, target, contact, carve, kind, posting, allowance === null ? null : committed, wording) !== null) return null
   if (allowance !== null) allowance.used = committed.used
   return joined
 }

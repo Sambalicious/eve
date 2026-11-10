@@ -203,7 +203,8 @@ describe("QA EPIC-0009: end-to-end blocks through the real validator", () => {
     const id = await redditApplication()
     anthropic.replyWithObject(letter(REDDIT, [alias("R1"), alias("R2")]))
     const { raw } = await generate(id)
-    expect(raw).toMatchObject({ state: "documents_blocked", blockedClaim: REDDIT, blockedClaimCause: "unsupported_terms", blockedClaimTerms: ["remote"], blockedClaimMoreTerms: 0 })
+    // The claim the alert quotes is the sentence that failed, not the paragraph that held it.
+    expect(raw).toMatchObject({ state: "documents_blocked", blockedClaim: "I work well in remote teams.", blockedClaimCause: "unsupported_terms", blockedClaimTerms: ["remote"], blockedClaimMoreTerms: 0 })
   })
 
   it("@ac-3.1 / @ac-7.5: a contact detail is contact_detail, with no terms keys, no file and no document row", async () => {

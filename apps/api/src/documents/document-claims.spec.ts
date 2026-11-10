@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { AtsKeyword } from "../ats/ats-score.js"
 import type { CoverLetterContent, DocumentContent, DocumentLine, ResumeContent } from "./document-model.js"
-import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, postingTerms, settleCappedLetter, validateDocument } from "./document-claims.js"
+import { dropUnsupportedSentences, fallBackToFactWording, needsMeaningCheck, postingGuard, postingTerms, refusedSentence, settleCappedLetter, validateDocument } from "./document-claims.js"
 import { capLetterKeywords } from "./letter-keyword-cap.js"
 import { meaningKey } from "./line-text.js"
 
@@ -946,5 +946,59 @@ describe("EPIC-0012 Revision 3, R17: the cap settles a trimmed paragraph instead
     expect(settled.checked.has(meaningKey("I checked the cart totals.", ["F3"]))).toBe(true)
     expect(settled.paragraphsDropped).toBe(0)
     expect(settled.letter.paragraphs.at(-1)?.text).toBe("I checked the cart totals.")
+  })
+})
+
+describe("EPIC-0009 follow-up: the letter is judged sentence by sentence", () => {
+  const TARGET = { employer: "Acme Payments", roleTitle: "Frontend Engineer" }
+  const paragraph = (text: string, factIds: readonly string[] = ["F3"]): CoverLetterContent => ({
+    kind: "cover_letter",
+    greeting: "Dear Hiring Team at Acme Payments,",
+    opening: null,
+    paragraphs: [{ text, factIds }],
+    closingLine: null,
+    closing: "Kind regards,",
+  })
+  const OPINION = "I work well in remote teams."
+  const FACT = "I mentored 6 junior developers."
+
+  it("drops only the refused sentence and keeps its judged neighbours", () => {
+    const text = `${OPINION} ${FACT}`
+    // The judge supported the fact sentence and refused the opinion one.
+    const judged = new Set([meaningKey(FACT, ["F3"])])
+    const result = dropUnsupportedSentences(paragraph(text), FACTS, TARGET, null, judged)
+    expect(result.letter.paragraphs.map((line) => line.text)).toEqual([FACT])
+    expect(result.dropped).toBe(1)
+    // The kept subset carries a carved verdict, so the letter validates without another judge call.
+    expect(validateDocument(result.letter, FACTS, TARGET, null, result.checked)).toEqual({ ok: true })
+  })
+
+  it("keeps a paragraph whose every sentence was judged, though it has no paragraph verdict", () => {
+    const text = `${FACT} I cut the release cycle from 2 weeks to 3 days.`
+    // Sentence lines cite their paragraph's facts, as `sentencesOfLine` builds them for the judge.
+    const judged = new Set([meaningKey(FACT, ["F3", "F4"]), meaningKey("I cut the release cycle from 2 weeks to 3 days.", ["F3", "F4"])])
+    const result = dropUnsupportedSentences(paragraph(text, ["F3", "F4"]), FACTS, TARGET, null, judged)
+    expect(result.letter.paragraphs.map((line) => line.text)).toEqual([text])
+    expect(result.dropped).toBe(0)
+    expect(validateDocument(result.letter, FACTS, TARGET, null, result.checked)).toEqual({ ok: true })
+  })
+
+  it("names the refused sentence, not the paragraph, when nothing survives", () => {
+    // Neither sentence is a fact's own wording, so neither passes without a verdict: nothing survives.
+    const text = "I work well in remote teams. I would bring energy to your team."
+    const result = dropUnsupportedSentences(paragraph(text), FACTS, TARGET, null, new Set())
+    // The letter never goes bodiless: the paragraph stays and the block names the sentence to act on.
+    expect(result.letter.paragraphs.map((line) => line.text)).toEqual([text])
+    expect(refusedSentence(result.letter, FACTS, TARGET, null, result.checked)).toBe(OPINION)
+    expect(validateDocument(result.letter, FACTS, TARGET, null, result.checked)).toMatchObject({ ok: false, claim: text })
+  })
+
+  it("never splits a paragraph that holds a quotation: the claim and its quote stay one unit", () => {
+    const text = "Your plan to “halve emissions by 2030” is clear. That target was met by my models."
+    const judged = new Set([meaningKey("That target was met by my models.", ["F3"])])
+    const result = dropUnsupportedSentences(paragraph(text), FACTS, TARGET, null, judged)
+    // The quotation fails on its own (it is in no cited fact), so the paragraph is not trimmed to the tie.
+    expect(result.letter.paragraphs.map((line) => line.text)).toEqual([text])
+    expect(validateDocument(result.letter, FACTS, TARGET, null, result.checked)).toMatchObject({ ok: false })
   })
 })

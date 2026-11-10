@@ -609,6 +609,34 @@ describe("Tailored Documents (AC 5.1 to 5.4)", () => {
     expect(JSON.stringify(stored.content)).not.toContain("15 engineers")
   })
 
+  it("a refused paragraph keeps its judged sentences: only the unsupported sentence goes, and the letter is stored", async () => {
+    await setup()
+    const paragraph = "I bring energy to every team. I guided six junior developers week to week."
+    anthropic.replyWithObject({ ...GOOD, coverLetter: { paragraphs: [{ text: paragraph, factIds: ["F3"] }] } })
+    // The paragraph verdict is refused, as it was for the owner's blocked Applications.
+    anthropic.replyWithObject({ results: [] })
+    // The sentence pass supports the second sentence only.
+    anthropic.replyWithObject({ results: [{ id: 0, supported: false }, { id: 1, supported: true }] })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_ready", blockedDocument: null })
+    expect(anthropic.requests).toHaveLength(3)
+    const row = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", application.id).where("kind", "=", "cover_letter").executeTakeFirstOrThrow()
+    const stored = row.content as CoverLetterContent
+    expect(stored.paragraphs).toEqual([{ text: "I guided six junior developers week to week.", factIds: ["6f1c0e8a-3333-4a6b-9a01-000000000003"] }])
+  })
+
+  it("a paragraph refused at both levels still blocks, and the claim names the refused sentence", async () => {
+    await setup()
+    const paragraph = "I bring energy to every team. I guided six junior developers week to week."
+    anthropic.replyWithObject({ ...GOOD, coverLetter: { paragraphs: [{ text: paragraph, factIds: ["F3"] }] } })
+    anthropic.replyWithObject({ results: [] })
+    anthropic.replyWithObject({ results: [] })
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const detail = await generate(application.id)
+    expect(detail).toMatchObject({ state: "documents_blocked", blockedDocument: "cover_letter", blockedClaim: "I bring energy to every team." })
+  })
+
   it("a cover letter whose every paragraph is unsourced is still blocked", async () => {
     await setup()
     anthropic.replyWithObject({ ...GOOD, coverLetter: { paragraphs: [{ text: "I led a team of 15 engineers.", factIds: ["F3"] }] } })

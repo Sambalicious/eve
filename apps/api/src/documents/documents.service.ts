@@ -33,9 +33,9 @@ import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { meaningKey } from "./line-text.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
-import { storedDirectionQuotes } from "./company-direction.js"
+import { sentencesOf, storedDirectionQuotes } from "./company-direction.js"
 import { storedTerms } from "./blocked-claim.js"
-import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, settleCappedLetter, validateDocument } from "./document-claims.js"
+import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, isWholeParagraph, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, refusedSentence, sentencesOfLine, settleCappedLetter, validateDocument } from "./document-claims.js"
 import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, meaningCheckSystemPrompt, supportedTexts } from "./meaning-check.js"
 import {
   GENERATION_EFFORT,
@@ -278,6 +278,56 @@ export class DocumentsService implements OnApplicationBootstrap {
     return { supported, failed: false }
   }
 
+  /**
+   * A paragraph the checker refused loses its good sentences with it: the verdict is about the paragraph, so
+   * nothing inside it can be rescued. This second pass asks the same judge about the sentences of those
+   * paragraphs only (they have two or more), and returns the paragraph verdicts plus the sentence ones. A
+   * sentence the judge supports then survives its neighbour's refusal, which is what a Candidate sees.
+   *
+   * Null when there is nothing to ask about or the call fails: the caller then keeps the paragraph verdicts
+   * alone and the letter blocks as it did before.
+   */
+  private async checkRefusedSentences(
+    applicationId: string,
+    letter: CoverLetterContent,
+    judged: ReadonlySet<string>,
+    facts: ReadonlyMap<string, string>,
+    wording: ReadonlyMap<string, string>,
+    letterTarget: LetterTarget,
+    contact: ContactHeader,
+    posting: PostingGuard
+  ): Promise<Set<string> | null> {
+    const refused = letter.paragraphs.filter(
+      (paragraph) =>
+        sentencesOf(paragraph.text).length > 1 &&
+        !judged.has(meaningKey(paragraph.text, paragraph.factIds)) &&
+        !isWholeParagraph(paragraph, posting) &&
+        needsMeaningCheck(paragraph, facts, letterTarget, contact, "letter_paragraph", posting, wording)
+    )
+    if (refused.length === 0) return null
+    const sentences = refused.flatMap((paragraph) => sentencesOfLine(paragraph)).filter((line) => needsMeaningCheck(line, facts, letterTarget, contact, "letter_paragraph", posting, wording))
+    if (sentences.length === 0) return null
+    const items: MeaningCheckItem[] = sentences.map((line) => ({ line, facts: line.factIds.map((factId) => facts.get(factId) ?? ""), postingTerms: postingTerms(line, facts, posting) }))
+    const result = await this.gateway.generateObject({
+      purpose: MEANING_CHECK_PURPOSE,
+      system: meaningCheckSystemPrompt(this.flags),
+      prompt: buildMeaningCheckPrompt(items, { bridges: this.flags.bridges }),
+      schema: meaningCheckSchema,
+      maxOutputTokens: MEANING_CHECK_MAX_OUTPUT_TOKENS,
+      effort: MEANING_CHECK_EFFORT,
+      timeoutMs: MEANING_CHECK_TIMEOUT_MS,
+      applicationId,
+      cost: { action: "document generation", haltOnGlobalPause: true },
+    })
+    if (!result.ok) {
+      this.logger.log(JSON.stringify({ event: "documents.sentence_check_failed", applicationId, failure: result.failure }))
+      return null
+    }
+    const supported = supportedTexts(items, result.object)
+    this.logger.log(JSON.stringify({ event: "documents.sentences_checked", applicationId, checked: items.length, supported: supported.size, refused: items.length - supported.size }))
+    return new Set([...judged, ...supported])
+  }
+
   /** Waits for generations started by this process. Used by tests. */
   async settled(): Promise<void> {
     await Promise.allSettled([...this.inFlight])
@@ -361,9 +411,14 @@ export class DocumentsService implements OnApplicationBootstrap {
     const hardFailTotal = Object.values(hardFails).reduce((sum, count) => sum + count, 0)
     if (hardFailTotal > 0) this.logger.log(JSON.stringify({ event: "documents.hard_fail", applicationId: id, total: hardFailTotal, reasons: hardFails }))
     const meaning = await this.checkMeaning(id, draftResume, draftLetter, facts, wording, letterTarget, contact, postingTermsGuard)
-    const meaningChecked = meaning.supported
-    const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaningChecked, postingTermsGuard)
+    // A refused paragraph is asked about sentence by sentence, so one unsupported sentence no longer takes its
+    // neighbours down with it. Null (nothing to ask, or that call failed) leaves the paragraph verdicts alone.
+    const sentenceVerdicts = meaning.failed ? null : await this.checkRefusedSentences(id, draftLetter, meaning.supported, facts, wording, letterTarget, contact, postingTermsGuard)
+    const meaningChecked = sentenceVerdicts ?? meaning.supported
+    const tailoredResume = fallBackToFactWording(draftResume, facts, wording, contact, meaning.supported, postingTermsGuard)
     const tailoredLetter = dropUnsupportedSentences(draftLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)
+    // The letter's verdicts after the trim: the judged sentences plus one carved verdict per kept subset.
+    const judgedLetter = tailoredLetter.checked
     // EPIC-0012 Revision 2 addendum, A6: a paragraph left holding only the quoted direction sentence says
     // nothing about the Candidate, so it is dropped unless it is the letter's last body paragraph.
     const orphaned = dropOrphanDirection(tailoredLetter.letter, postingTermsGuard)
@@ -386,7 +441,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     // fails its own claim check is dropped, or takes its untrimmed form back when it is all that is left, so
     // the cap never blocks and never waves text through.
     const cappedLetter = capLetterKeywords(orphaned.letter, keywords)
-    const settledLetter = settleCappedLetter(cappedLetter, facts, letterTarget, contact, meaningChecked, postingTermsGuard, wording)
+    const settledLetter = settleCappedLetter(cappedLetter, facts, letterTarget, contact, judgedLetter, postingTermsGuard, wording)
     if (cappedLetter.dropped > 0 || settledLetter.paragraphsDropped > 0 || cappedLetter.overCap || settledLetter.restored > 0) {
       this.logger.log(
         JSON.stringify({
@@ -435,7 +490,11 @@ export class DocumentsService implements OnApplicationBootstrap {
           await this.repository.markFailed(id, "provider_error", now())
           return "failed"
         }
-        await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation, now()))
+        // The claim a Candidate sees is the sentence that failed, not the paragraph that held it: a
+        // paragraph of three sentences with one unsupported line names that line alone.
+        const sentence = kind === "cover_letter" ? refusedSentence(settledLetter.letter, facts, letterTarget, contact, finalChecked, postingTermsGuard, wording) : null
+        const blocked = sentence === null ? validation : { ...validation, claim: sentence }
+        await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, blocked, now()))
         return "blocked"
       }
     }
