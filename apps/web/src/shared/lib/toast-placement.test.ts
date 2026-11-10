@@ -19,9 +19,9 @@ function trigger(centerY: number, ageMs = 0, connected = true) {
 }
 
 describe("decideToastPosition", () => {
-  it("is always bottom at 768px and up, whatever the trigger", () => {
+  it("is always top at 768px and up (the toaster is top right there), whatever the trigger", () => {
     for (const t of [null, trigger(100), trigger(700)]) {
-      expect(decideToastPosition({ isMobile: false, trigger: t, now: NOW, band: BAND_812 })).toBe("bottom")
+      expect(decideToastPosition({ isMobile: false, trigger: t, now: NOW, band: BAND_812 })).toBe("top")
     }
   })
 
@@ -162,11 +162,11 @@ describe("createToastPlacement", () => {
     expect(placement.positionFor("t1", true)).toBe("bottom")
   })
 
-  it("is bottom at 768px and up and does not cache that answer for mobile", () => {
+  it("is top at 768px and up and does not cache that answer for mobile", () => {
     const { placement, el, at } = setup()
     at("save", 796)
     el("save").click()
-    expect(placement.positionFor("t1", false)).toBe("bottom")
+    expect(placement.positionFor("t1", false)).toBe("top")
     expect(placement.positionFor("t1", true)).toBe("top")
   })
 

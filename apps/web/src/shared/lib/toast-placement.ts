@@ -4,8 +4,8 @@
  * Below 768px a toast goes to the half of the content area opposite the
  * control that triggered it, so it never covers the button just pressed or
  * that button's inline error. With no recent trigger it goes to the top. The
- * position is decided once per toast and never changes. From 768px every
- * toast stays at the bottom.
+ * position is decided once per toast and never changes. From 768px the
+ * toaster is top right, which this mobile rule does not decide.
  */
 
 export type ToastPosition = "top" | "bottom"
@@ -39,7 +39,7 @@ export function decideToastPosition({
   now: number
   band: ContentBand
 }): ToastPosition {
-  if (!isMobile) return "bottom"
+  if (!isMobile) return "top"
   if (!trigger || !trigger.connected || now - trigger.activatedAt > TRIGGER_MAX_AGE_MS) return "top"
   const mid = (band.top + band.bottom) / 2
   return trigger.centerY >= mid ? "top" : "bottom"
@@ -134,7 +134,7 @@ export function createToastPlacement({
     // never moves. Idempotent: the first decision per id is cached, and a discarded render only
     // leaves a cached entry that retain() prunes.
     positionFor(toastId, isMobile) {
-      if (!isMobile) return "bottom"
+      if (!isMobile) return "top"
       const known = decided.get(toastId)
       if (known) return known
       const position = decideToastPosition({ isMobile, trigger: snapshot(), now: now(), band: measureBand() })

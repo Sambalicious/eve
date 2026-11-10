@@ -58,12 +58,13 @@ export const TOAST_DURATION: Record<ToastTone, number> = {
  * the content area opposite the control that triggered it (capture-phase
  * trigger record, content band from the header bottom to the bottom safe
  * area), decided once when the toast is raised and never changed. From 768px
- * every app toast is bottom right, as before. Dialog toasters keep their own
- * position: the dialog reserves room for its toast, so it never covers Send.
+ * every app toast is top right (owner decision 2026-11-10, replacing the
+ * earlier bottom right). Dialog toasters keep their own position: the dialog
+ * reserves room for its toast, so it never covers Send.
  */
 const MOBILE_QUERY = "(max-width: 767px)"
-type AppPosition = "top-center" | "bottom-center" | "bottom-right"
-const DESKTOP_POSITION: AppPosition = "bottom-right"
+type AppPosition = "top-center" | "bottom-center" | "top-right" | "bottom-right"
+const DESKTOP_POSITION: AppPosition = "top-right"
 
 let placement: ToastPlacement | null = null
 function getPlacement(): ToastPlacement {
@@ -309,7 +310,7 @@ export type ToasterProps = {
 
 /** Dialog toasts swipe down only (design-spec r3 Motion). App toasts swipe toward their edge (F2). */
 const SWIPE: SonnerProps["swipeDirections"] = ["bottom"]
-/** From 768px: 16px from the bottom right, 384px wide (F2 "Desktop placement is unchanged"). */
+/** From 768px: 16px from the top right, under the sticky header, 384px wide (owner decision 2026-11-10). */
 const APP_STYLE = { "--width": "384px" } as React.CSSProperties
 const MOBILE_OFFSET = { bottom: "calc(16px + env(safe-area-inset-bottom))", left: "16px", right: "16px" }
 /** App toaster below 768px (F2 classes): top under the sticky header, bottom above the home indicator. */
@@ -322,15 +323,20 @@ const APP_OFFSET = {
 const APP_MOBILE_OFFSET = { ...APP_OFFSET }
 
 /**
- * Renders the toasts. The app root mounts one (bottom right from 600 px,
- * bottom centre below); a dialog that needs feedback mounts its own with an
- * `id`. Escape on a focused app toast dismisses it; inside a dialog toaster
- * Escape is left to the dialog, which closes and dismisses its toasts.
+ * Renders the toasts. The app root mounts one (top right from 768 px,
+ * centred between the gutters above and below that); a dialog that needs
+ * feedback mounts its own with an `id`. Escape on a focused app toast
+ * dismisses it; inside a dialog toaster Escape is left to the dialog, which
+ * closes and dismisses its toasts.
  */
 export function Toaster({
   theme = "light",
   id,
   label = toastCopy.regionLabel,
+  // Not the desktop position: every app toast passes its own (top right from
+  // 768px). This is the resting anchor of the toaster Sonner mounts first, and
+  // it must not sit on a mobile half, or that half's toast would inherit a
+  // right-edge x instead of centring (toast-mobile.test.tsx).
   position = "bottom-right",
   visibleToasts = 3,
   hotkey,
