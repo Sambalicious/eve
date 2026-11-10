@@ -258,6 +258,9 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
         <DocumentBlockedAlert
           document={app.blocked.document}
           claim={app.blocked.claim}
+          cause={app.blocked.cause}
+          terms={app.blocked.terms}
+          moreTerms={app.blocked.moreTerms}
         />
       )}
       {app.state === "documents_failed" ? (

@@ -1,5 +1,7 @@
 /** Application and its Tailored Documents as the dashboard uses them (CONTEXT.md: Application, Tailored Document). */
 
+import type { BlockedClaimCause } from "@eve/contracts"
+
 export type ApplicationState = "prepared" | "generating" | "documents_ready" | "documents_blocked" | "documents_failed"
 
 export type DocumentKind = "resume" | "cover_letter"
@@ -87,7 +89,16 @@ export interface Application {
   readonly manualOnly: boolean
   readonly state: ApplicationState
   readonly careerProfileVersion: number | null
-  readonly blocked: { readonly document: DocumentKind; readonly claim: string | null } | null
+  readonly blocked: {
+    readonly document: DocumentKind
+    readonly claim: string | null
+    /** v1.30.0 (EPIC-0009): why it was blocked; null on a row blocked before this release or an unknown cause. */
+    readonly cause: BlockedClaimCause | null
+    /** Only for a cause that shows a list, and only as written in the claim. Null for every other cause. */
+    readonly terms: readonly string[] | null
+    /** Flagged terms not listed, either past the cap or longer than the contract allows. */
+    readonly moreTerms: number | null
+  } | null
   readonly failure: DocumentFailure | null
   readonly coverLetterStatus: CoverLetterStatus
   readonly createdAt: string

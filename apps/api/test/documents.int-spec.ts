@@ -963,9 +963,42 @@ describe("repair wave 1 (slice 7): deleting details holds against a generation i
     await database.db.updateTable("application").set({ details_deleted_at: deletedAt, final_status: "generating" }).where("id", "=", application.id).execute()
     await asOwner(() => repository.markFailed(application.id, "provider_error", new Date()))
     await asOwner(() => repository.markPaused(application.id, new Date()))
-    expect(await asOwner(() => repository.markBlocked(application.id, 1, "resume", "Ten years of Kubernetes", new Date()))).toEqual([])
+    expect(await asOwner(() => repository.markBlocked(application.id, 1, "resume", { ok: false, reason: "unsupported_claim", claim: "Ten years of Kubernetes", unsupported: ["kubernetes"], hardFail: "claim_word" }, new Date()))).toEqual([])
     const row = await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()
     expect(row).toMatchObject({ state: "generating", failure: null, blocked_claim: null, blocked_document: null, details_deleted_at: deletedAt })
+  })
+
+  it("a blocked Application can generate again and keeps no stale block data (EPIC-0009 OD-2)", async () => {
+    await setup()
+    const application = createApplicationResponseSchema.parse((await createApplication(await posting("Acme Payments", "Senior Frontend Engineer"))).body).application
+    const repository = app.get(DocumentsRepository)
+    expect(await asOwner(() => repository.startGenerating(application.id, new Date()))).toBe(true)
+    await asOwner(() =>
+      repository.markBlocked(
+        application.id,
+        1,
+        "cover_letter",
+        { ok: false, reason: "unsupported_claim", claim: "I work well in remote teams.", unsupported: ["remote"], hardFail: "claim_word" },
+        new Date()
+      )
+    )
+    expect(await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()).toMatchObject({
+      state: "documents_blocked",
+      blocked_claim_cause: "unsupported_terms",
+      blocked_claim_terms: ["remote"],
+      blocked_claim_more_terms: 0,
+    })
+    // The check constraint `application_blocked_pair` refuses `generating` with a document still named, so this
+    // passing is the regression test for the fix: the one UPDATE clears every block column with the state.
+    expect(await asOwner(() => repository.startGenerating(application.id, new Date()))).toBe(true)
+    expect(await database.db.selectFrom("application").selectAll().where("id", "=", application.id).executeTakeFirstOrThrow()).toMatchObject({
+      state: "generating",
+      blocked_document: null,
+      blocked_claim: null,
+      blocked_claim_cause: null,
+      blocked_claim_terms: null,
+      blocked_claim_more_terms: null,
+    })
   })
 
   it("generation can't start on a record deleted after the request's check", async () => {

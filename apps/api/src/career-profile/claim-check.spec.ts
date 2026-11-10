@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { headingClaimsMissing, factClaimsMissing, unsupportedScopeVerbs } from "./claim-check.js"
+import { headingClaimsMissing, factClaimsMissing, numbersIn, unsupportedScopeVerbs, writtenClaims } from "./claim-check.js"
 
 const BRIGHTWAVE = "Led a team of 4 frontend engineers at Brightwave Ltd, 2021-2024"
 const HEADING_QUOTE = "Brightwave Ltd, Senior Frontend Engineer, 2021-2024"
@@ -261,5 +261,40 @@ describe("CR-02: Co-founded is an opener, and 'co' before a hyphen is not 'compa
 
   it("'Co-founded Acme' still needs Acme in the quote", () => {
     expect(factClaimsMissing("Co-founded Acme", "Started a payments startup")).toEqual(["acme"])
+  })
+})
+
+// EPIC-0009 repair: the fold map is indexed by UTF-16 unit, so an astral character (two units) must not shift later spans.
+describe("astral characters keep spans and number order aligned", () => {
+  const GRIN = "\u{1F600}"
+
+  it("keeps numbers in order after astral characters", () => {
+    expect(numbersIn(`${GRIN}${GRIN}${GRIN} 5 6 7 8`)).toEqual(["5", "6", "7", "8"])
+  })
+
+  it("keeps numbers in order with an astral character inside a number run", () => {
+    expect(numbersIn(`5 6 ${GRIN} 7 ${GRIN}${GRIN} 8 9`)).toEqual(["5", "6", "7", "8", "9"])
+  })
+
+  it("keeps non-astral order unchanged", () => {
+    expect(numbersIn("5 6 7 8")).toEqual(["5", "6", "7", "8"])
+  })
+
+  it("slices a term exactly when an astral character is adjacent to it", () => {
+    const line = `${GRIN}Zorvex${GRIN} shipped ${GRIN} Zorvex`
+    const zorvex = writtenClaims(line).filter((claim) => claim.value === "zorvex")
+    expect(zorvex.map((claim) => claim.text)).toEqual(["Zorvex", "Zorvex"])
+  })
+
+  it("slices correctly when the line starts with an astral character", () => {
+    const line = `${GRIN}${GRIN} Led 4 engineers at Zorvex`
+    const claims = writtenClaims(line)
+    for (const claim of claims) expect(line.slice(claim.start, claim.end)).toBe(claim.text)
+    expect(claims.map((claim) => claim.text)).toEqual(["Led", "4", "engineers", "at", "Zorvex"])
+  })
+
+  it("never ends a span in the middle of a surrogate pair", () => {
+    const line = "Shipped \u{1D400}\u{1D401} now"
+    for (const claim of writtenClaims(line)) expect(claim.text).toMatch(/^(?:[^\ud800-\udfff]|[\ud800-\udbff][\udc00-\udfff])+$/)
   })
 })

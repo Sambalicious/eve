@@ -4,7 +4,7 @@ import { migrations } from "./index.js"
 
 /** Architecture "Renumbering risk": keys have unique, strictly increasing four-digit prefixes (Kysely refuses unordered names). */
 describe("migration names", () => {
-  it("have strictly increasing, unique four-digit prefixes and end with 0038-lead-pipeline", () => {
+  it("have strictly increasing, unique four-digit prefixes and end with 0039-blocked-claim-cause", () => {
     const keys = Object.keys(migrations)
     const prefixes = keys.map((key) => {
       const match = /^(\d{4})-[a-z0-9-]+$/.exec(key)
@@ -13,6 +13,6 @@ describe("migration names", () => {
     })
     for (let i = 1; i < prefixes.length; i++) expect(prefixes[i]).toBeGreaterThan(prefixes[i - 1]!)
     expect([...keys].sort()).toEqual(keys)
-    expect(keys.at(-1)).toBe("0038-lead-pipeline")
+    expect(keys.at(-1)).toBe("0039-blocked-claim-cause")
   })
 })

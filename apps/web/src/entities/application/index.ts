@@ -9,6 +9,7 @@ export type {
   DocumentsListRow,
   TailoredDocument,
 } from "./model/application"
+export type { BlockedClaimCause } from "@eve/contracts"
 export { applicationName, documentDownloadUrl } from "./model/application"
 export { applicationCopy, coverLetterLine, failureCopy, overrideCopy, overrideReasonShort, type FailureAction, type FailureCopy, type OverrideReasonInput } from "./model/copy"
 export {

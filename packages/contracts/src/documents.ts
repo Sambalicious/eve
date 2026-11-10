@@ -75,6 +75,29 @@ export const tailoredDocumentSchema = z
   .strict()
 export type TailoredDocument = z.infer<typeof tailoredDocumentSchema>
 
+/**
+ * v1.30.0 (EPIC-0009 D2, OD-1): why a blocked paragraph was blocked. The seven stored causes.
+ * `fallback` is not a value: the web shows it for a null, absent or unrecognised cause.
+ * Used for api typing and for narrowing in the web. Never used as the wire type (see `blockedClaimCause`).
+ */
+export const BLOCKED_CLAIM_CAUSES = [
+  "unsupported_terms",
+  "number_order",
+  "no_fact",
+  "contact_detail",
+  "names_target",
+  "unknown_fact",
+  "not_confirmed",
+] as const
+export const blockedClaimCauseSchema = z.enum(BLOCKED_CLAIM_CAUSES)
+export type BlockedClaimCause = z.infer<typeof blockedClaimCauseSchema>
+/** v1.30.0 (EPIC-0009 D2a): the causes that carry `blockedClaimTerms` and `blockedClaimMoreTerms`. */
+export const BLOCKED_CLAIM_TERMS_CAUSES = ["unsupported_terms", "number_order", "no_fact"] as const satisfies readonly BlockedClaimCause[]
+/** v1.30.0 (EPIC-0009 D6): at most this many terms are stored and sent; the rest are counted. */
+export const BLOCKED_CLAIM_TERMS_LIMIT = 20
+/** v1.30.0 (EPIC-0009 D6, OD-4): longest term in UTF-16 code units (`.length`); a longer one is left out and counted. */
+export const BLOCKED_CLAIM_TERM_MAX = 120
+
 export const applicationSummarySchema = z
   .object({
     id: z.uuid(),
@@ -103,6 +126,25 @@ export const applicationSummarySchema = z
     blockedDocument: documentKindSchema.nullable(),
     /** Set with `documents_blocked`: the unsourced claim (C-DOC-3 optional line `Claim: "{claim}"`). */
     blockedClaim: z.string().nullable(),
+    /**
+     * v1.30.0 (EPIC-0009 D5): why the paragraph in `blockedClaim` was blocked. Today one of
+     * BLOCKED_CLAIM_CAUSES. A client must treat any other string as unknown and show the fallback.
+     * Absent or null: not blocked, blocked before v1.30.0, or the details were deleted. The api
+     * leaves the key out when null.
+     */
+    blockedClaimCause: z.string().regex(/^[a-z][a-z_]{0,39}$/).nullable().optional(),
+    /**
+     * v1.30.0 (EPIC-0009 D1, D2a): the flagged words or numbers, exactly as written in the paragraph,
+     * in paragraph order, de-duplicated case-insensitively. Sent only with a terms cause
+     * (BLOCKED_CLAIM_TERMS_CAUSES). It may be empty. The api leaves the key out when null.
+     */
+    blockedClaimTerms: z.array(z.string().min(1).max(BLOCKED_CLAIM_TERM_MAX)).max(BLOCKED_CLAIM_TERMS_LIMIT).nullable().optional(),
+    /**
+     * v1.30.0 (EPIC-0009 D6, OD-4): flagged terms found in the paragraph but not listed, either past the
+     * first 20 or longer than 120 units. Present exactly when `blockedClaimTerms` is present. The api
+     * leaves the key out when null.
+     */
+    blockedClaimMoreTerms: z.int().min(0).nullable().optional(),
     failure: documentFailureSchema.nullable(),
     /**
      * Cover letter upload status for C-DOC-1/C-DOC-2. Always `not_submitted` in v1.5.0:

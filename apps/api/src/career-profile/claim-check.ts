@@ -486,33 +486,47 @@ function supportOf(quote: string): ReadonlySet<string> {
 
 type Token = Claim & { fromWord?: boolean }
 
-/** Every claim-shaped token of `text`, with case information taken before lower-casing. */
-function tokenise(raw: string, options: { monthsAnyCase?: boolean } = {}): Token[] {
-  const tokens: Token[] = []
-  const spans: { start: number; token: Token }[] = []
-  let text = foldAccents(raw)
+/**
+ * EPIC-0009 D1: a claim as it is written in the source, with its UTF-16 span there. The blocked
+ * alert shows these to the Candidate (PRD 1.2), because the claim values are normalised ("June"
+ * is `6`, "1.5m" is `1500000`, "Ltd" is `limited`).
+ */
+export type WrittenClaim = Readonly<{ value: string; text: string; start: number; end: number }>
+
+/** Every claim token of `text`, in order, each with the span of `raw` it was read from. */
+function tokeniseSpans(raw: string, options: { monthsAnyCase?: boolean } = {}): { start: number; end: number; token: Token }[] {
+  const spans: { start: number; end: number; token: Token }[] = []
+  const folded = foldWithMap(raw)
+  /** Push a token read from `length` folded characters at `offset`, mapped back to the raw span. */
+  const push = (offset: number, length: number, token: Token) => {
+    if (length <= 0) return
+    const start = folded.toRaw[offset] ?? offset
+    const end = folded.toRawEnd[offset + length - 1] ?? offset + length
+    spans.push({ start, end, token })
+  }
+  let text = folded.text
 
   // Ongoing end dates first, so "Present" is not also read as a capitalised word.
-  text = text.replace(ONGOING, (match: string, year: string, _word: string, offset: number) => {
-    spans.push({ start: offset, token: number(year) })
-    spans.push({ start: offset + match.length - 1, token: { value: PRESENT, isWord: false, capitalised: false, acronymLike: false, sentenceStart: false } })
+  text = text.replace(ONGOING, (match: string, year: string, word: string, offset: number) => {
+    push(offset, year.length, number(year))
+    push(offset + match.length - word.length, word.length, { value: PRESENT, isWord: false, capitalised: false, acronymLike: false, sentenceStart: false })
     return " ".repeat(match.length)
   })
   // CR-01: read "month year" before DIGITS blanks the year, so "june 2021" is still a date.
   const beforeDigits = text
   text = text.replace(DIGITS, (match: string, whole: string, fraction: string | undefined, magnitude: string | undefined, offset: number) => {
     const value = Number(`${whole.replaceAll(",", "")}${fraction ?? ""}`) * (magnitude ? (MAGNITUDES[magnitude.toLowerCase()] ?? 1) : 1)
-    spans.push({ start: offset, token: number(formatNumber(value)) })
+    push(offset, match.length, number(formatNumber(value)))
     return " ".repeat(match.length)
   })
   // SEC-405: count words left after DIGITS ("400 thousand" is already a number there).
   text = text.replace(COUNT_WORD, (match: string, word: string, offset: number) => {
-    spans.push({ start: offset, token: number(COUNT_VALUE[word.toLowerCase()] ?? word.toLowerCase()) })
+    push(offset, match.length, number(COUNT_VALUE[word.toLowerCase()] ?? word.toLowerCase()))
     return " ".repeat(match.length)
   })
   text = text.replace(NUMBER_WORD, (match: string, tens: string | undefined, unit: string | undefined, single: string | undefined, offset: number) => {
     const value = tens ? (TENS[tens.toLowerCase()] ?? 0) + (unit ? (UNITS[unit.toLowerCase()] ?? 0) : 0) : (UNITS[(single ?? "").toLowerCase()] ?? 0)
-    spans.push({ start: offset, token: { ...number(String(value)), fromWord: true } })
+    push(offset, match.length, { ...number(String(value)), fromWord: true })
     return " ".repeat(match.length)
   })
 
@@ -524,22 +538,28 @@ function tokenise(raw: string, options: { monthsAnyCase?: boolean } = {}): Token
     const month = MONTHS[lower]
     const followedByYear = /^\s+(?:19|20)\d{2}\b/.test(beforeDigits.slice(offset + word.length))
     if (month !== undefined && (capitalised || followedByYear || options.monthsAnyCase)) {
-      spans.push({ start: offset, token: number(String(month)) })
+      push(offset, word.length, number(String(month)))
       continue
     }
-    spans.push({
-      start: offset,
-      token: {
-        value: ABBREVIATIONS[lower] ?? lower,
-        isWord: true,
-        capitalised,
-        acronymLike: /^.+\p{Lu}/u.test(word) && word.length >= 2,
-        sentenceStart: isSentenceStart(text, offset),
-      },
+    push(offset, word.length, {
+      value: ABBREVIATIONS[lower] ?? lower,
+      isWord: true,
+      capitalised,
+      acronymLike: /^.+\p{Lu}/u.test(word) && word.length >= 2,
+      sentenceStart: isSentenceStart(text, offset),
     })
   }
-  for (const span of spans.sort((a, b) => a.start - b.start)) tokens.push(span.token)
-  return tokens
+  return spans.sort((a, b) => a.start - b.start)
+}
+
+/** Every claim-shaped token of `text`, with case information taken before lower-casing. */
+function tokenise(raw: string, options: { monthsAnyCase?: boolean } = {}): Token[] {
+  return tokeniseSpans(raw, options).map((span) => span.token)
+}
+
+/** Every claim of `raw` as it is written there, in order (EPIC-0009 D1). Tokens equal `tokenise`'s. */
+export function writtenClaims(raw: string): WrittenClaim[] {
+  return tokeniseSpans(raw).map(({ start, end, token }) => ({ value: token.value, text: raw.slice(start, end), start, end }))
 }
 
 function number(value: string): Token {
@@ -561,14 +581,43 @@ function isSentenceStart(text: string, offset: number): boolean {
  * bidi controls, invisible operators, tag characters and the rest. They render
  * as nothing and split words (SEC-214, SEC-219).
  */
-const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
+/** For one code point at a time: a global regex would carry `lastIndex` between characters. */
+const INVISIBLE_ONE = /\p{Default_Ignorable_Code_Point}/u
+const MARK_ONE = /\p{M}/u
+const DASH_ONE = /[\u2010-\u2015\u2212]/u
+
+/**
+ * `foldAccents`, also recording where each folded character was read from. `toRaw` and `toRawEnd`
+ * are indexed by UTF-16 unit of the folded text (`toRaw.length === text.length`), the way the
+ * callers index them: an astral part, or one that folds to several units, takes one slot per unit.
+ */
+function foldWithMap(raw: string): { text: string; toRaw: readonly number[]; toRawEnd: readonly number[] } {
+  const text: string[] = []
+  const toRaw: number[] = []
+  const toRawEnd: number[] = []
+  for (let index = 0; index < raw.length; ) {
+    const char = String.fromCodePoint(raw.codePointAt(index) ?? 0)
+    const start = index
+    index += char.length
+    if (INVISIBLE_ONE.test(char)) continue
+    for (const part of (SMALL_CAPITALS[char] ?? char).normalize("NFKD")) {
+      if (MARK_ONE.test(part)) continue
+      const folded = asciiDigits(DASH_ONE.test(part) ? "-" : part)
+      text.push(folded)
+      for (let unit = 0; unit < folded.length; unit++) {
+        toRaw.push(start)
+        toRawEnd.push(index)
+      }
+    }
+  }
+  return { text: text.join(""), toRaw, toRawEnd }
+}
 
 /** Latin small capitals (U+1D00 block and a few in IPA Extensions) to the capital letters they look like (SEC-406). */
 const SMALL_CAPITALS: Readonly<Record<string, string>> = {
   ᴀ: "A", ʙ: "B", ᴄ: "C", ᴅ: "D", ᴇ: "E", ꜰ: "F", ɢ: "G", ʜ: "H", ɪ: "I", ᴊ: "J", ᴋ: "K", ʟ: "L", ᴍ: "M",
   ɴ: "N", ᴏ: "O", ᴘ: "P", ꞯ: "Q", ʀ: "R", ꜱ: "S", ᴛ: "T", ᴜ: "U", ᴠ: "V", ᴡ: "W", ʏ: "Y", ᴢ: "Z",
 }
-const SMALL_CAPITAL = new RegExp(`[${Object.keys(SMALL_CAPITALS).join("")}]`, "gu")
 
 /** Any Unicode decimal digit (Arabic-Indic ٤, Devanagari ४, ...) to its ASCII digit (SEC-405). */
 export function asciiDigits(text: string): string {
@@ -583,13 +632,3 @@ export function asciiDigits(text: string): string {
   })
 }
 
-function foldAccents(text: string): string {
-  return asciiDigits(
-    text
-      .replace(INVISIBLE, "")
-      .replace(SMALL_CAPITAL, (char) => SMALL_CAPITALS[char] ?? char)
-      .normalize("NFKD")
-      .replace(/\p{M}/gu, "")
-      .replace(/[\u2010-\u2015\u2212]/g, "-")
-  )
-}

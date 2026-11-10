@@ -1,5 +1,8 @@
 import type { CoverLetterStatus, DocumentFailure, DocumentKind } from "./application"
 
+/** The two words the blocked copy substitutes for `{document}` (copy deck: lower case, mid-sentence). */
+export type BlockedDocumentLabel = "resume" | "cover letter"
+
 /** Copy from design-spec.r4.md (F5, C-DOC-1 to C-DOC-31, status vocabulary). Exact strings. */
 export const applicationCopy = {
   documentsHeading: "Documents",
@@ -16,12 +19,37 @@ export const applicationCopy = {
   coverLetterNotUploaded: "Not uploaded. The form had no cover letter field. Stored here for your records.",
   /** Short forms for the Documents table. */
   coverLetterShort: { uploaded: "Uploaded", no_field: "Not uploaded" },
-  /** C-DOC-3. */
+  /** C-DOC-3 (EPIC-0009): the reason, the flagged terms and the blocked text. Copy: copy-deck.md. */
   blocked: {
     title: "Document blocked",
-    text: (document: DocumentKind) =>
-      `The ${document === "resume" ? "resume" : "cover letter"} included a claim with no matching Career Profile fact, so this Application didn't go ahead.`,
-    claim: (claim: string) => `Claim: "${claim}"`,
+    /** One message per cause (OD-1); `fallback` for a row blocked before this release or an unknown cause. */
+    reason: {
+      unsupportedTerms: (document: BlockedDocumentLabel) =>
+        `Part of the ${document} claims more than the facts it cites can back up, so the Application didn't go ahead.`,
+      numberOrder: (document: BlockedDocumentLabel) =>
+        `Part of the ${document} has numbers that don't all come from one cited fact, in that fact's order, so the Application didn't go ahead.`,
+      noFact: (document: BlockedDocumentLabel) =>
+        `Part of the ${document} cited no Career Profile fact, so nothing backs up what it says. The Application didn't go ahead.`,
+      contactDetail: (document: BlockedDocumentLabel) =>
+        `Part of the ${document} included contact details, and Eve adds those only in its header. The Application didn't go ahead.`,
+      namesTarget: (document: BlockedDocumentLabel) =>
+        `Part of the ${document} named the employer or the role, and Eve writes those names itself. The Application didn't go ahead.`,
+      unknownFact: (document: BlockedDocumentLabel) =>
+        `Part of the ${document} cited a fact that wasn't among the approved facts Eve wrote from. The Application didn't go ahead.`,
+      notConfirmed: (document: BlockedDocumentLabel) =>
+        `Eve couldn't confirm the meaning of this part of the ${document}, so the Application didn't go ahead. A new run can give a different result.`,
+      fallback: (document: BlockedDocumentLabel) =>
+        `The ${document} didn't pass one of Eve's checks, so the Application didn't go ahead. This page can't say which one.`,
+    },
+    /** Neutral: one label covers eight rules, and three of them may name a word the facts do contain. */
+    termsLabel: { one: "Flagged by Eve", other: "Flagged by Eve" },
+    /** Every number in the text is listed here, not only the out-of-order ones. */
+    numbersLabel: { one: "Number Eve checked", other: "Numbers Eve checked" },
+    overflow: {
+      one: (count: number) => `${count} flagged item isn't shown.`,
+      other: (count: number) => `${count} flagged items aren't shown.`,
+    },
+    claimLabel: "The part that was blocked",
   },
   /** C-DOC-4. */
   empty: {

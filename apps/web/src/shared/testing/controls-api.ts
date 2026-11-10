@@ -186,7 +186,11 @@ export function createControlsApi(initial: Partial<ControlsApiState> = {}) {
           finalStatus: latest?.type ?? app.state,
           deletedBy: "candidate",
         })
-        Object.assign(app, applicationDetailSchema.parse({ ...app, roleTitle: null, documents: [], detailsDeletedAt: NOW, expiresOn: null }))
+        // The api's deleteDetailsLocked clears the block fields; the keys are left out, not null (AC 8.4).
+        Object.assign(
+          app,
+          applicationDetailSchema.parse({ ...app, roleTitle: null, documents: [], detailsDeletedAt: NOW, expiresOn: null, blockedClaim: null, blockedClaimCause: undefined, blockedClaimTerms: undefined, blockedClaimMoreTerms: undefined }),
+        )
       }
       return respond(deleteDetailsResponseSchema, { deletedCount })
     }),

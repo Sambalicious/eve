@@ -423,6 +423,10 @@ export interface ApplicationTable {
   career_profile_version: number | null
   blocked_document: "resume" | "cover_letter" | null
   blocked_claim: string | null
+  // Migration 0039 (EPIC-0009): why the paragraph was blocked, and the terms as written.
+  blocked_claim_cause: Generated<string | null>
+  blocked_claim_terms: Generated<string[] | null>
+  blocked_claim_more_terms: Generated<number | null>
   failure: string | null
   created_at: Date
   updated_at: Date

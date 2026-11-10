@@ -77,22 +77,29 @@ Feature: Tailored Documents
 
   # ── Sad path ────────────────────────────────────────────────
 
+  # EPIC-0009 revised this outline: the alert now names the cause and lists the flagged terms
+  # (copy deck `application.blocked.reason.*`, `terms.label`, `claim.label`). The claim text is checked
+  # directly, because the generation flow drops an unsupported resume summary line before it can block;
+  # the end-to-end block cases are in EPIC-0009's own feature file.
   @sad @ac-5.3
   Scenario Outline: A document containing an unsourced claim is blocked
-    Given the generated resume contains the claim "<claim>"
-    And no Career Profile fact supports "<claim>"
+    Given the generated resume line "<claim>" cites only the facts "<cited>"
+    And no cited Career Profile fact states "<flagged>"
     When the validation step checks the resume
-    Then the resume is blocked
+    Then the resume is blocked with cause "unsupported_terms"
     And the Application does not proceed
-    And the Application shows the alert "Document blocked" with the text "The resume included a claim with no matching Career Profile fact, so this Application didn't go ahead."
+    And the Application shows the alert "Document blocked"
+    And the alert reads "Part of the resume claims more than the facts it cites can back up, so the Application didn't go ahead."
+    And the alert lists "<flagged>" under the label "Flagged by Eve"
+    And the alert shows "<claim>" under the label "The part that was blocked"
 
     Examples:
-      | claim                                  |
-      | 10 years of Kubernetes experience      |
-      | Increased revenue by 40%               |
-      | Senior Frontend Engineer, 2018–2024    |
-      | AWS Certified Solutions Architect      |
-      | Staff Engineer at Brightwave Ltd       |
+      | claim                               | cited      | flagged    |
+      | 10 years of Kubernetes experience   | F1         | Kubernetes |
+      | Increased revenue by 40%            | F1         | 40         |
+      | Senior Frontend Engineer, 2018–2024 | F1         | Senior     |
+      | AWS Certified Solutions Architect   | F1         | AWS        |
+      | Staff Engineer at Brightwave Ltd    | F1         | Staff      |
 
   @sad @ac-5.4
   Scenario: Emphasis is limited to what the Career Profile supports

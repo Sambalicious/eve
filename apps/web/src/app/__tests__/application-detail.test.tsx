@@ -201,34 +201,147 @@ describe("Application detail: Documents viewer (F5)", () => {
 })
 
 describe("Application detail: blocked document (C-DOC-3)", () => {
-  it("shows Document blocked with the claim, and offers no download for the blocked resume", async () => {
+  const REDDIT =
+    "I work well in remote teams. I acted as the main frontend partner to product, backend and testing teams and cut implementation rework by 50%. At another company, I cut production crashes by 25%."
+
+  it("the owner's reproduction: the flagged term is shown, and no download is offered", async () => {
     const app = readyApplication({
       state: "documents_blocked",
-      blockedDocument: "resume",
-      blockedClaim: "Led a team of 12 engineers at Brightwave Ltd",
+      blockedDocument: "cover_letter",
+      blockedClaim: REDDIT,
+      blockedClaimCause: "unsupported_terms",
+      blockedClaimTerms: ["remote"],
+      blockedClaimMoreTerms: 0,
       documents: [],
     })
     openDocuments(`/applications/${app.id}`, { applications: [app] })
 
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Document blocked")
-    expect(alert).toHaveTextContent(
-      "The resume included a claim with no matching Career Profile fact, so this Application didn't go ahead."
-    )
-    expect(alert).toHaveTextContent('Claim: "Led a team of 12 engineers at Brightwave Ltd"')
+    expect(alert).toHaveTextContent("Part of the cover letter claims more than the facts it cites can back up")
+    expect(within(alert).getByRole("list", { name: "Flagged by Eve" })).toHaveTextContent("remote")
+    expect(within(alert).getByText("The part that was blocked")).toBeVisible()
+    expect(alert).toHaveTextContent(REDDIT)
     const region = await documentsRegion()
     expect(within(region).queryByRole("link", { name: /Download/ })).not.toBeInTheDocument()
-    expect(within(region).queryByTitle(/Resume,/)).not.toBeInTheDocument()
     expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
-  it("a blocked cover letter names the cover letter and omits the claim line when there is none", async () => {
+  it.each([
+    ["unsupported_terms", "claims more than the facts it cites can back up"],
+    ["number_order", "don't all come from one cited fact"],
+    ["no_fact", "cited no Career Profile fact"],
+    ["contact_detail", "included contact details"],
+    ["names_target", "named the employer or the role"],
+    ["unknown_fact", "cited a fact that wasn't among the approved facts"],
+    ["not_confirmed", "couldn't confirm the meaning"],
+  ] as const)("cause %s shows its own message", async (cause, line) => {
+    const app = readyApplication({
+      state: "documents_blocked",
+      blockedDocument: "resume",
+      blockedClaim: "Led a team of 12 engineers",
+      blockedClaimCause: cause,
+      blockedClaimTerms: ["engineers"],
+      blockedClaimMoreTerms: 0,
+      documents: [],
+    })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(line)
+  })
+
+  it("a row blocked before this release shows the fallback and no list", async () => {
     const app = readyApplication({ state: "documents_blocked", blockedDocument: "cover_letter", blockedClaim: null, documents: [] })
     openDocuments(`/applications/${app.id}`, { applications: [app] })
 
     const alert = await screen.findByRole("alert")
-    expect(alert).toHaveTextContent("The cover letter included a claim")
-    expect(alert).not.toHaveTextContent("Claim:")
+    expect(alert).toHaveTextContent("The cover letter didn't pass one of Eve's checks")
+    expect(alert).toHaveTextContent("This page can't say which one.")
+    expect(within(alert).queryByRole("list")).not.toBeInTheDocument()
+    expect(alert).not.toHaveTextContent("The part that was blocked")
+  })
+
+  it("a cause this build does not know shows the fallback too", async () => {
+    const app = readyApplication({
+      state: "documents_blocked",
+      blockedDocument: "resume",
+      blockedClaim: "Some blocked line",
+      blockedClaimCause: "future_cause",
+      documents: [],
+    })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This page can't say which one.")
+  })
+
+  it.each(["contact_detail", "names_target", "unknown_fact", "not_confirmed"] as const)(
+    "cause %s never shows a list, whatever terms arrive",
+    async (cause) => {
+      const app = readyApplication({
+        state: "documents_blocked",
+        blockedDocument: "resume",
+        blockedClaim: "Led a team of 12 engineers",
+        blockedClaimCause: cause,
+        blockedClaimTerms: ["engineers"],
+        blockedClaimMoreTerms: 2,
+        documents: [],
+      })
+      openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+      const alert = await screen.findByRole("alert")
+      expect(within(alert).queryByRole("list")).not.toBeInTheDocument()
+      expect(alert).not.toHaveTextContent("flagged item")
+    }
+  )
+
+  it("number_order labels the list as numbers and keeps every number as written", async () => {
+    const app = readyApplication({
+      state: "documents_blocked",
+      blockedDocument: "cover_letter",
+      blockedClaim: "I cut our release cycle from 2 days to 3 weeks",
+      blockedClaimCause: "number_order",
+      blockedClaimTerms: ["2", "3"],
+      blockedClaimMoreTerms: 0,
+      documents: [],
+    })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const alert = await screen.findByRole("alert")
+    const list = within(alert).getByRole("list", { name: "Numbers Eve checked" })
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["2", "3"])
+  })
+
+  it("counts the terms it could not list", async () => {
+    const app = readyApplication({
+      state: "documents_blocked",
+      blockedDocument: "resume",
+      blockedClaim: "remote teams",
+      blockedClaimCause: "unsupported_terms",
+      blockedClaimTerms: ["remote"],
+      blockedClaimMoreTerms: 4,
+      documents: [],
+    })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("4 flagged items aren't shown.")
+  })
+
+  it("shows a model-written term as text, never as markup", async () => {
+    const app = readyApplication({
+      state: "documents_blocked",
+      blockedDocument: "resume",
+      blockedClaim: "<img src=x onerror=alert(1)> appeared",
+      blockedClaimCause: "unsupported_terms",
+      blockedClaimTerms: ['<img src=x onerror="alert(1)">'],
+      blockedClaimMoreTerms: 0,
+      documents: [],
+    })
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const alert = await screen.findByRole("alert")
+    expect(within(alert).getByRole("listitem")).toHaveTextContent('<img src=x onerror="alert(1)">')
+    expect(alert.querySelector("img")).toBeNull()
   })
 })
 

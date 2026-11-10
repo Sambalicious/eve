@@ -10,6 +10,8 @@ import { type VisibilityContext, visibilityContext, visibleSql } from "../discov
 import type { ApplicationState, JobPostingStatus } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
+import { describeBlock } from "./blocked-claim.js"
+import type { DocumentValidation } from "./document-claims.js"
 import type { DocumentContent, DocumentKind } from "./document-model.js"
 import { isMarkable } from "./override.js"
 import { postingState, postingStates } from "./override-reader.js"
@@ -349,7 +351,9 @@ export class DocumentsRepository {
     const result = await this.tenant.run((tx, candidateId) =>
       tx
         .updateTable("application")
-        .set({ state: "generating", failure: null, updated_at: at })
+        // EPIC-0009 OD-2: clearing the block columns here is what lets a blocked Application
+        // generate again without violating `application_blocked_pair` (0005).
+        .set({ state: "generating", blocked_document: null, blocked_claim: null, blocked_claim_cause: null, blocked_claim_terms: null, blocked_claim_more_terms: null, failure: null, updated_at: at })
         .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .where("details_deleted_at", "is", null)
@@ -411,8 +415,13 @@ export class DocumentsRepository {
   /**
    * A blocked document (AC 5.3): earlier documents are removed so nothing
    * stale can be downloaded, and the Application does not proceed.
+   *
+   * EPIC-0009 D3: the cause and the flagged terms are written in the same
+   * statement as the paragraph, so an alert can never show one block's
+   * paragraph with another block's reason (PRD 8.1).
    */
-  async markBlocked(id: string, version: number, kind: DocumentKind, claim: string, at: Date): Promise<string[]> {
+  async markBlocked(id: string, version: number, kind: DocumentKind, validation: Extract<DocumentValidation, { ok: false }>, at: Date): Promise<string[]> {
+    const blocked = describeBlock(validation)
     return this.tenant.run(async (trx, candidateId) => {
       if (!(await lockLive(trx, candidateId, id))) return []
       // SEC-408: return the removed rows' storage names so the caller deletes the files.
@@ -424,7 +433,17 @@ export class DocumentsRepository {
         .execute()
       await trx
         .updateTable("application")
-        .set({ state: "documents_blocked", career_profile_version: version, blocked_document: kind, blocked_claim: claim, failure: null, updated_at: at })
+        .set({
+          state: "documents_blocked",
+          career_profile_version: version,
+          blocked_document: kind,
+          blocked_claim: validation.claim,
+          blocked_claim_cause: blocked.cause,
+          blocked_claim_terms: blocked.terms === null ? null : [...blocked.terms],
+          blocked_claim_more_terms: blocked.moreTerms,
+          failure: null,
+          updated_at: at,
+        })
         .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()
@@ -474,7 +493,7 @@ export class DocumentsRepository {
       }
       await trx
         .updateTable("application")
-        .set({ state: "documents_ready", career_profile_version: version, blocked_document: null, blocked_claim: null, failure: null, updated_at: at })
+        .set({ state: "documents_ready", career_profile_version: version, blocked_document: null, blocked_claim: null, blocked_claim_cause: null, blocked_claim_terms: null, blocked_claim_more_terms: null, failure: null, updated_at: at })
         .where("candidate_id", "=", candidateId)
         .where("id", "=", id)
         .execute()

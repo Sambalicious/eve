@@ -13,8 +13,11 @@ export type BoardOutcomeType = z.infer<typeof boardOutcomeTypeSchema>
 
 /**
  * One row of `GET /v1/applications`: the unchanged `ApplicationSummary` plus the
- * read-only board fields. `ApplicationSummary` itself is unchanged, so the detail,
- * create, submissions and sample routes keep their v1.27.0 shapes.
+ * read-only board fields. v1.30.0 (EPIC-0009) adds the optional `blockedClaimCause`,
+ * `blockedClaimTerms` and `blockedClaimMoreTerms` to `ApplicationSummary`, so every
+ * route that embeds the summary (this list, the detail, create, submissions and
+ * sample routes) carries them. Apart from those three fields the summary is unchanged
+ * since v1.27.0.
  */
 export const applicationListItemSchema = applicationSummarySchema.extend({
   submissionState: submissionStateSchema.nullable(),

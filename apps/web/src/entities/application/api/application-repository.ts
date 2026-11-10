@@ -8,6 +8,8 @@ import {
   createApplicationResponseSchema,
   DOCUMENTS_PATH,
   documentsListResponseSchema,
+  blockedClaimCauseSchema,
+  BLOCKED_CLAIM_TERMS_CAUSES,
   type ApplicationDetail as ApplicationDetailBody,
   type ApplicationListItem,
   type ApplicationSummary,
@@ -81,6 +83,25 @@ function toListApplication(body: ApplicationListItem): Application {
   }
 }
 
+/**
+ * EPIC-0009: the blocked alert's data. The cause is narrowed to a known value; an older api, a row
+ * blocked before v1.30.0 and an unknown cause all become null, which shows the fallback message.
+ * Terms are kept only for a cause that shows a list, so the response cannot make the alert lie.
+ */
+function blockedOf(body: ApplicationSummary): Application["blocked"] {
+  if (body.state !== "documents_blocked" || !body.blockedDocument) return null
+  const cause = blockedClaimCauseSchema.safeParse(body.blockedClaimCause)
+  if (!cause.success) return { document: body.blockedDocument, claim: body.blockedClaim, cause: null, terms: null, moreTerms: null }
+  const showsTerms = (BLOCKED_CLAIM_TERMS_CAUSES as readonly string[]).includes(cause.data)
+  return {
+    document: body.blockedDocument,
+    claim: body.blockedClaim,
+    cause: cause.data,
+    terms: showsTerms ? (body.blockedClaimTerms ?? []) : null,
+    moreTerms: showsTerms ? (body.blockedClaimMoreTerms ?? 0) : null,
+  }
+}
+
 export function toApplication(body: ApplicationSummary): Application {
   return {
     id: body.id,
@@ -93,7 +114,7 @@ export function toApplication(body: ApplicationSummary): Application {
     manualOnly: body.manualOnly,
     state: body.state,
     careerProfileVersion: body.careerProfileVersion,
-    blocked: body.state === "documents_blocked" && body.blockedDocument ? { document: body.blockedDocument, claim: body.blockedClaim } : null,
+    blocked: blockedOf(body),
     failure: body.failure,
     coverLetterStatus: body.coverLetterStatus,
     createdAt: body.createdAt,

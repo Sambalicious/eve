@@ -34,6 +34,7 @@ import { CLOCK, type Clock } from "../shared/clock.js"
 import { meaningKey } from "./line-text.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
 import { storedDirectionQuotes } from "./company-direction.js"
+import { storedTerms } from "./blocked-claim.js"
 import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, settleCappedLetter, validateDocument } from "./document-claims.js"
 import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, meaningCheckSystemPrompt, supportedTexts } from "./meaning-check.js"
 import {
@@ -434,7 +435,7 @@ export class DocumentsService implements OnApplicationBootstrap {
           await this.repository.markFailed(id, "provider_error", now())
           return "failed"
         }
-        await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation.claim, now()))
+        await this.removeFiles(await this.repository.markBlocked(id, profile.version, kind, validation, now()))
         return "blocked"
       }
     }
@@ -587,6 +588,13 @@ export function isPastedRequisition(requisitionId: string): boolean {
  */
 export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate, override: ApplicationOverride | null, manualPostings: ReadonlySet<string> = new Set()): ApplicationSummary {
   const pastedDescription = isPastedRequisition(row.requisition_id)
+  // EPIC-0009 D5: the cause and terms are sent only while the Application is blocked, and a term the
+  // contract would refuse is dropped and counted instead (TM-0009-04). An old row has none of these,
+  // and a row whose details were deleted never sends them (TM-0009-07/16, AC 8.4).
+  const blocked =
+    row.state === "documents_blocked" && row.details_deleted_at === null
+      ? storedTerms(row.blocked_claim_cause, row.blocked_claim_terms, row.blocked_claim_more_terms)
+      : null
   return {
     id: row.id,
     jobPostingId: row.job_posting_id,
@@ -600,6 +608,8 @@ export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate
     careerProfileVersion: row.career_profile_version,
     blockedDocument: row.blocked_document,
     blockedClaim: row.blocked_claim,
+    ...(blocked !== null && row.blocked_claim_cause !== null ? { blockedClaimCause: row.blocked_claim_cause } : {}),
+    ...(blocked !== null && blocked.terms !== null ? { blockedClaimTerms: blocked.terms, blockedClaimMoreTerms: blocked.moreTerms } : {}),
     failure: row.failure as ApplicationSummary["failure"],
     coverLetterStatus: row.cover_letter_status,
     createdAt: row.created_at.toISOString(),

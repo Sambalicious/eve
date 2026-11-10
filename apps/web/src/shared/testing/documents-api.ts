@@ -102,7 +102,10 @@ export function tailoredDocument(id: string, kind: TailoredDocument["kind"], ver
   }
 }
 
-/** An Application with both documents ready, generated from Career Profile version 1. */
+/**
+ * An Application with both documents ready, generated from Career Profile version 1.
+ * Blocked fixtures add `blockedClaimCause`, `blockedClaimTerms` and `blockedClaimMoreTerms` via overrides (see blocked-claim-fixtures.ts).
+ */
 export function readyApplication(overrides: Partial<ApplicationDetail> = {}): ApplicationDetail {
   const id = overrides.id ?? applicationId()
   return {
@@ -286,7 +289,17 @@ export function createDocumentsApi(initial: Partial<DocumentsState> = {}) {
       if (!app) return apiErrorResponse("not_found")
       if (state.contact.fullName === "") return apiErrorResponse("contact_details_missing")
       if (app.state !== "generating") {
-        Object.assign(app, { state: "generating", documents: [], blockedDocument: null, blockedClaim: null, failure: null })
+        Object.assign(app, {
+          state: "generating",
+          documents: [],
+          blockedDocument: null,
+          blockedClaim: null,
+          // undefined, not null: the api leaves these keys out once a block is cleared (contract, fixtures).
+          blockedClaimCause: undefined,
+          blockedClaimTerms: undefined,
+          blockedClaimMoreTerms: undefined,
+          failure: null,
+        })
         pending.set(app.id, 0)
       }
       return respond(applicationSummarySchema, summaryOf(app), 202)
