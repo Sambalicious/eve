@@ -20,6 +20,7 @@ import { freshDiscoveryHandlers } from "./discovery-api"
 import { freshDocumentsHandlers } from "./documents-api"
 import { freshMeHandlers } from "./me-api"
 import { freshNotificationHandlers } from "./notifications-api"
+import { freshOutreachHandlers } from "./outreach-api"
 import { freshPreferencesHandlers } from "./preferences-api"
 import { freshSubmissionHandlers } from "./submission-api"
 
@@ -191,4 +192,4 @@ export const logoutEndpoint = http.post(LOGOUT_PATH, ({ request }) => {
  * Default handlers: an unauthenticated browser, as on first visit. Slice 2
  * reads answer as a new installation once a test signs in.
  */
-export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers, ...freshNotificationHandlers, ...freshControlsHandlers, ...freshPreferencesHandlers, ...freshMeHandlers]
+export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers, ...freshNotificationHandlers, ...freshControlsHandlers, ...freshPreferencesHandlers, ...freshMeHandlers, ...freshOutreachHandlers]
