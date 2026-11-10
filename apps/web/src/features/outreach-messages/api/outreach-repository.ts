@@ -1,4 +1,5 @@
 import { apiRequest } from "@/shared/api"
+// TODO(integration): import from @eve/contracts instead of the local shim.
 import {
   applicationOutreachPath,
   applicationOutreachReaderNamePath,

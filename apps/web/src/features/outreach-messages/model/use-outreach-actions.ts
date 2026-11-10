@@ -16,6 +16,7 @@ import { outreachQueryKey } from "./outreach-query"
 /**
  * LOCAL SHIM: `outreach_reader_name_invalid` joins `ApiErrorCode` in
  * `@eve/contracts` at integration (api-contract.md section 10).
+ * TODO(integration): import the code and its message from @eve/contracts.
  */
 const READER_NAME_INVALID_CODE = "outreach_reader_name_invalid"
 

@@ -193,9 +193,17 @@ export function createOutreachApi(options: OutreachApiOptions = {}) {
   const respondItem = (item: OutreachItem, status = 200) => respond((body) => parseOutreachItem(body), item, status)
   const respondResponse = (body: OutreachResponse) => respond((value) => parseOutreachResponse(value), body)
 
+  /** 2: every response, success or error, sends `cache-control: no-store`. */
+  const fail = (code: Parameters<typeof apiErrorResponse>[0]) => {
+    const response = apiErrorResponse(code)
+    response.headers.set("cache-control", "no-store")
+    return response
+  }
+
   const csrfRefused = (request: Request) => request.headers.get("x-csrf-token") !== TEST_CSRF_TOKEN
 
-  /** `outreach_reader_name_invalid` is not in this worktree's `ApiErrorCode` yet (LOCAL SHIM). */
+  /** `outreach_reader_name_invalid` is not in this worktree's `ApiErrorCode` yet.
+   * TODO(integration): use OUTREACH_ERROR_MESSAGES from @eve/contracts. */
   const readerNameInvalid = () =>
     HttpResponse.json(
       { error: { code: "outreach_reader_name_invalid", message: OUTREACH_ERROR_MESSAGES.outreach_reader_name_invalid } },
@@ -266,11 +274,11 @@ export function createOutreachApi(options: OutreachApiOptions = {}) {
       record(request)
       state.gets += 1
       const failure = state.failure
-      if (failure?.kind === "signed-out") return apiErrorResponse("unauthenticated")
-      if (failure?.kind === "not-found") return apiErrorResponse("not_found")
-      if (failure?.kind === "load-error") return apiErrorResponse("internal_error")
+      if (failure?.kind === "signed-out") return fail("unauthenticated")
+      if (failure?.kind === "not-found") return fail("not_found")
+      if (failure?.kind === "load-error") return fail("internal_error")
       if (failure?.kind === "poll-error" && state.gets === (failure.after ?? 1) + 1) {
-        return apiErrorResponse("internal_error")
+        return fail("internal_error")
       }
       advanceRuns()
       const body = { items: OUTREACH_KINDS.map(readItem), approvedProfileVersion: state.approvedProfileVersion }
@@ -282,12 +290,12 @@ export function createOutreachApi(options: OutreachApiOptions = {}) {
       const body = await request.json().catch(() => undefined)
       record(request, body)
       const failure = state.failure
-      if (failure?.kind === "csrf" || csrfRefused(request)) return apiErrorResponse("csrf_invalid")
-      if (failure?.kind === "not-found") return apiErrorResponse("not_found")
+      if (failure?.kind === "csrf" || csrfRefused(request)) return fail("csrf_invalid")
+      if (failure?.kind === "not-found") return fail("not_found")
       if (failure?.kind === "write-network-error") return HttpResponse.error()
-      if (failure?.kind === "write-server-error") return apiErrorResponse("internal_error")
+      if (failure?.kind === "write-server-error") return fail("internal_error")
       const kind = kindOf(params.kind)
-      if (kind === null) return apiErrorResponse("not_found")
+      if (kind === null) return fail("not_found")
       // A second request while a Run is in flight starts nothing and consumes no script (4.2).
       if (state.items[kind].status === "running" && !isStale(kind)) return respondItem(readItem(kind), 202)
       const claimed: OutreachItem = {
@@ -310,17 +318,17 @@ export function createOutreachApi(options: OutreachApiOptions = {}) {
       const raw = await request.json().catch(() => undefined)
       record(request, raw)
       const failure = state.failure
-      if (failure?.kind === "csrf" || csrfRefused(request)) return apiErrorResponse("csrf_invalid")
-      if (failure?.kind === "not-found") return apiErrorResponse("not_found")
+      if (failure?.kind === "csrf" || csrfRefused(request)) return fail("csrf_invalid")
+      if (failure?.kind === "not-found") return fail("not_found")
       if (failure?.kind === "name-network-error") return HttpResponse.error()
-      if (failure?.kind === "name-server-error") return apiErrorResponse("internal_error")
+      if (failure?.kind === "name-server-error") return fail("internal_error")
       const kind = kindOf(params.kind)
-      if (kind === null) return apiErrorResponse("not_found")
+      if (kind === null) return fail("not_found")
       let readerName: string | null
       try {
         readerName = parseReaderNameRequest(raw).readerName
       } catch {
-        return apiErrorResponse("bad_request")
+        return fail("bad_request")
       }
       const validated = validateReaderName(readerName)
       if (!validated.ok) return readerNameInvalid()

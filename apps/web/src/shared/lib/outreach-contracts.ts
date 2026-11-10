@@ -1,6 +1,7 @@
 /**
  * LOCAL SHIM, EPIC-0014 Outreach messages. Not a contract package export.
  *
+ * TODO(integration): import from @eve/contracts and delete this module.
  * The outreach schemas do not exist in this worktree's `@eve/contracts` yet
  * (another agent writes `packages/contracts/src/outreach.ts`). Every shape,
  * constant, parser and helper below copies `api-contract.md` v1.31.0, sections
@@ -178,6 +179,7 @@ export function usableTarget(value: string | null): string | null {
 }
 
 /** The copy deck's subject forms, `C-OM-44` to `C-OM-46`. Code picks the form, never a title's words. */
+// TODO(integration): the subject and greeting templates come from @eve/contracts.
 const SUBJECT_FORMS: Record<
   OutreachKind,
   { both: (role: string, company: string) => string; noRole: (company: string) => string; noCompany: (role: string) => string; neither: string }
