@@ -387,6 +387,7 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     expect(result).toHaveTextContent("Job Posting saved.")
     // v1.28.0 manual lane: Eve cannot submit here, so the posting is a manual lead, not a rejection.
     expect(within(result).getByText("Manual apply")).toBeVisible()
+    expect(discovery.state.postings[0].skipReason).toBe("unsupported_application_system")
   })
 
   it.each([
