@@ -1,0 +1,398 @@
+{
+  "runLabel": "f4-skill-gaps-heavy-keywords",
+  "fixture": "f4-skill-gaps-heavy-keywords",
+  "note": "Posting asks for CFA, Tableau, Bloomberg Terminal and repeats its keywords; candidate has none of those three.",
+  "outcome": "ready",
+  "blocked": null,
+  "failed": null,
+  "models": {
+    "default": "claude-haiku-5-5",
+    "documents": "claude-sonnet-5-5"
+  },
+  "calls": [
+    {
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4093,
+      "output": 608,
+      "ok": true
+    }
+  ],
+  "events": [
+    {
+      "event": "documents.lines_fell_back",
+      "applicationId": "app-1",
+      "count": 1
+    },
+    {
+      "event": "documents.headline_unsupported",
+      "applicationId": "app-1",
+      "missing": 1
+    },
+    {
+      "event": "documents.ats_scored",
+      "applicationId": "app-1",
+      "score": 29,
+      "total": 7,
+      "missing": 0,
+      "gaps": 5
+    }
+  ],
+  "forwardStatements": [],
+  "keywordList": [
+    "portfolio analytics",
+    "financial modelling",
+    "Bloomberg Terminal",
+    "Tableau",
+    "CFA",
+    "Excel",
+    "risk reporting"
+  ],
+  "gapKeywords": [
+    "portfolio analytics",
+    "Bloomberg Terminal",
+    "Tableau",
+    "CFA",
+    "risk reporting"
+  ],
+  "headline": null,
+  "atsRecorded": {
+    "score": 29,
+    "total": 7,
+    "matched": [
+      "financial modelling",
+      "Excel"
+    ],
+    "missing": [],
+    "gaps": [
+      "portfolio analytics",
+      "Bloomberg Terminal",
+      "Tableau",
+      "CFA",
+      "risk reporting"
+    ]
+  },
+  "keywordCounts": [
+    {
+      "keyword": "portfolio analytics",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "financial modelling",
+      "inProfile": true,
+      "draftResume": 2,
+      "draftResumeLines": 1,
+      "finalResume": 2,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "Bloomberg Terminal",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "Tableau",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "CFA",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "Excel",
+      "inProfile": true,
+      "draftResume": 4,
+      "draftResumeLines": 3,
+      "finalResume": 3,
+      "draftLetter": 1,
+      "finalLetter": 1
+    },
+    {
+      "keyword": "risk reporting",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    }
+  ],
+  "lineOutcomes": [
+    {
+      "where": "summary[0]",
+      "text": "Financial analyst who builds Excel models and produces portfolio and risk reports for senior finance readers.",
+      "cites": [
+        "Built financial models in Excel for the pricing of 5 insurance products.",
+        "Produced monthly portfolio reports for the finance director covering 2.1 billion in assets.",
+        "Prepared risk reports for the board each quarter."
+      ],
+      "fate": "replaced by fact wording",
+      "reason": "unsupported_claim: senior, readers",
+      "postingWords": []
+    },
+    {
+      "where": "summary[1]",
+      "text": "Skilled in financial modelling, Excel and SQL, with a BA in Accounting and Finance.",
+      "cites": [
+        "Excel, financial modelling, SQL",
+        "Graduated with an upper second class degree."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[0]",
+      "text": "Produced monthly portfolio reports for the finance director covering 2.1 billion in assets.",
+      "cites": [
+        "Produced monthly portfolio reports for the finance director covering 2.1 billion in assets."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[1]",
+      "text": "Prepared quarterly risk reports for the board.",
+      "cites": [
+        "Prepared risk reports for the board each quarter."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[2]",
+      "text": "Built Excel models used to price 5 insurance products.",
+      "cites": [
+        "Built financial models in Excel for the pricing of 5 insurance products."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[3]",
+      "text": "Cut month-end close time from 8 days to 5 days by redesigning the reporting steps.",
+      "cites": [
+        "Reduced month-end close time from 8 days to 5 days by redesigning the reporting steps."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "skills[0]",
+      "text": "Excel, financial modelling, SQL",
+      "cites": [
+        "Excel, financial modelling, SQL"
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[0]",
+      "text": "At Dunmore Insurance I produced monthly portfolio reports for the finance director covering 2.1 billion in assets. I also prepared risk reports for the board each quarter.",
+      "cites": [
+        "Produced monthly portfolio reports for the finance director covering 2.1 billion in assets.",
+        "Prepared risk reports for the board each quarter."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[1]",
+      "text": "I built financial models in Excel for the pricing of 5 insurance products. I also redesigned the reporting steps and cut month-end close time from 8 days to 5 days.",
+      "cites": [
+        "Built financial models in Excel for the pricing of 5 insurance products.",
+        "Reduced month-end close time from 8 days to 5 days by redesigning the reporting steps."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    }
+  ],
+  "rawDirectionSentences": [],
+  "finalDirectionSentences": [],
+  "meaningCheck": null,
+  "finalResume": {
+    "headline": null,
+    "summary": [
+      "Skilled in financial modelling, Excel and SQL, with a BA in Accounting and Finance."
+    ],
+    "experience": [
+      {
+        "role": {
+          "title": "Financial Analyst",
+          "organization": "Dunmore Insurance",
+          "period": "2019-2024"
+        },
+        "bullets": [
+          "Produced monthly portfolio reports for the finance director covering 2.1 billion in assets.",
+          "Prepared quarterly risk reports for the board.",
+          "Built Excel models used to price 5 insurance products.",
+          "Cut month-end close time from 8 days to 5 days by redesigning the reporting steps."
+        ]
+      }
+    ],
+    "skills": [
+      "Excel, financial modelling, SQL"
+    ],
+    "education": [
+      "BA Accounting and Finance, Linfield University, 2015-2019. Graduated with an upper second class degree."
+    ]
+  },
+  "finalLetter": {
+    "opening": "I am applying for the Investment Analyst role at Ashgrove Asset Management.",
+    "paragraphs": [
+      "At Dunmore Insurance I produced monthly portfolio reports for the finance director covering 2.1 billion in assets. I also prepared risk reports for the board each quarter.",
+      "I built financial models in Excel for the pricing of 5 insurance products. I also redesigned the reporting steps and cut month-end close time from 8 days to 5 days."
+    ],
+    "closingLine": "I would welcome the chance to discuss how I can contribute to Ashgrove Asset Management."
+  },
+  "rawDraft": {
+    "resume": {
+      "summary": [
+        {
+          "text": "Financial analyst who builds Excel models and produces portfolio and risk reports for senior finance readers.",
+          "factIds": [
+            "F1",
+            "F2",
+            "F4"
+          ]
+        },
+        {
+          "text": "Skilled in financial modelling, Excel and SQL, with a BA in Accounting and Finance.",
+          "factIds": [
+            "F6",
+            "F5"
+          ]
+        }
+      ],
+      "experience": [
+        {
+          "heading": {
+            "text": "Financial Analyst, Dunmore Insurance, 2019-2024",
+            "factIds": [
+              "F1",
+              "F2",
+              "F3",
+              "F4"
+            ]
+          },
+          "bullets": [
+            {
+              "text": "Produced monthly portfolio reports for the finance director covering 2.1 billion in assets.",
+              "factIds": [
+                "F2"
+              ]
+            },
+            {
+              "text": "Prepared quarterly risk reports for the board.",
+              "factIds": [
+                "F4"
+              ]
+            },
+            {
+              "text": "Built Excel models used to price 5 insurance products.",
+              "factIds": [
+                "F1"
+              ]
+            },
+            {
+              "text": "Cut month-end close time from 8 days to 5 days by redesigning the reporting steps.",
+              "factIds": [
+                "F3"
+              ]
+            }
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "text": "Excel, financial modelling, SQL",
+          "factIds": [
+            "F6"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "text": "BA Accounting and Finance, Linfield University, 2015-2019. Graduated with an upper second class degree.",
+          "factIds": [
+            "F5"
+          ]
+        }
+      ]
+    },
+    "coverLetter": {
+      "paragraphs": [
+        {
+          "text": "At Dunmore Insurance I produced monthly portfolio reports for the finance director covering 2.1 billion in assets. I also prepared risk reports for the board each quarter.",
+          "factIds": [
+            "F2",
+            "F4"
+          ]
+        },
+        {
+          "text": "I built financial models in Excel for the pricing of 5 insurance products. I also redesigned the reporting steps and cut month-end close time from 8 days to 5 days.",
+          "factIds": [
+            "F1",
+            "F3"
+          ]
+        }
+      ]
+    }
+  },
+  "facts": [
+    {
+      "title": "Financial Analyst",
+      "organization": "Dunmore Insurance",
+      "period": "2019-2024",
+      "facts": [
+        "Built financial models in Excel for the pricing of 5 insurance products.",
+        "Produced monthly portfolio reports for the finance director covering 2.1 billion in assets.",
+        "Reduced month-end close time from 8 days to 5 days by redesigning the reporting steps.",
+        "Prepared risk reports for the board each quarter."
+      ]
+    },
+    {
+      "title": "BA Accounting and Finance",
+      "organization": "Linfield University",
+      "period": "2015-2019",
+      "facts": [
+        "Graduated with an upper second class degree."
+      ]
+    },
+    {
+      "title": "Skills",
+      "organization": null,
+      "period": null,
+      "facts": [
+        "Excel, financial modelling, SQL"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+import {readFileSync} from "node:fs"
+const r=JSON.parse(readFileSync(process.argv[2],"utf8"))
+console.log("OUTCOME",r.outcome,JSON.stringify(r.blocked),r.failed,"HEADLINE",r.headline)
+console.log("CALLS",JSON.stringify(r.calls))
+console.log("EVENTS",JSON.stringify(r.events))
+console.log("FWD",JSON.stringify(r.forwardStatements))
+console.log("KW");for(const k of r.keywordCounts)console.log(" ",JSON.stringify(k))
+console.log("LINES");for(const l of r.lineOutcomes)console.log(` [${l.where}] ${l.fate} | ${l.reason} | posting words: ${JSON.stringify(l.postingWords)}\n    ${l.text}\n    cites: ${l.cites.join(" || ")}`)
+console.log("DIR raw",JSON.stringify(r.rawDirectionSentences),"final",JSON.stringify(r.finalDirectionSentences))
+console.log("FINAL RESUME",JSON.stringify(r.finalResume,null,1))
+console.log("FINAL LETTER",JSON.stringify(r.finalLetter,null,1))
+console.log("MEANING",r.meaningCheck?JSON.stringify(r.meaningCheck.raw):null)

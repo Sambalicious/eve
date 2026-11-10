@@ -1,0 +1,424 @@
+{
+  "runLabel": "f3-company-direction-r4",
+  "fixture": "f3-company-direction",
+  "note": "Posting states time-bound ambitions (net zero by 2035, 2030 agenda); company-direction path runs.",
+  "outcome": "ready",
+  "blocked": null,
+  "failed": null,
+  "models": {
+    "default": "claude-haiku-5-5",
+    "documents": "claude-sonnet-5-5"
+  },
+  "calls": [
+    {
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4097,
+      "output": 718,
+      "ok": true
+    },
+    {
+      "purpose": "document_meaning_check",
+      "model": "claude-haiku-5-5",
+      "input": 989,
+      "output": 442,
+      "ok": true
+    }
+  ],
+  "events": [
+    {
+      "event": "documents.meaning_checked",
+      "applicationId": "app-1",
+      "checked": 1,
+      "supported": 0
+    },
+    {
+      "event": "documents.letter_sentences_dropped",
+      "applicationId": "app-1",
+      "count": 1
+    },
+    {
+      "event": "documents.lines_fell_back",
+      "applicationId": "app-1",
+      "count": 2
+    },
+    {
+      "event": "documents.headline_unsupported",
+      "applicationId": "app-1",
+      "missing": 3
+    },
+    {
+      "event": "documents.ats_scored",
+      "applicationId": "app-1",
+      "score": 50,
+      "total": 4,
+      "missing": 0,
+      "gaps": 2
+    }
+  ],
+  "forwardStatements": [
+    "halve operational emissions by 2030 and reach net zero by 2035 across all operations"
+  ],
+  "keywordList": [
+    "carbon accounting",
+    "GHG Protocol",
+    "Excel",
+    "sustainability reporting"
+  ],
+  "gapKeywords": [
+    "carbon accounting",
+    "sustainability reporting"
+  ],
+  "headline": null,
+  "atsRecorded": {
+    "score": 50,
+    "total": 4,
+    "matched": [
+      "GHG Protocol",
+      "Excel"
+    ],
+    "missing": [],
+    "gaps": [
+      "carbon accounting",
+      "sustainability reporting"
+    ]
+  },
+  "keywordCounts": [
+    {
+      "keyword": "carbon accounting",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    },
+    {
+      "keyword": "GHG Protocol",
+      "inProfile": true,
+      "draftResume": 3,
+      "draftResumeLines": 2,
+      "finalResume": 3,
+      "draftLetter": 1,
+      "finalLetter": 1
+    },
+    {
+      "keyword": "Excel",
+      "inProfile": true,
+      "draftResume": 3,
+      "draftResumeLines": 2,
+      "finalResume": 3,
+      "draftLetter": 1,
+      "finalLetter": 1
+    },
+    {
+      "keyword": "sustainability reporting",
+      "inProfile": false,
+      "draftResume": 0,
+      "draftResumeLines": 0,
+      "finalResume": 0,
+      "draftLetter": 0,
+      "finalLetter": 0
+    }
+  ],
+  "lineOutcomes": [
+    {
+      "where": "summary[0]",
+      "text": "Environmental data analyst who calculated annual emissions from 22 treatment sites in Excel and reported scope 1 and scope 2 emissions under the GHG Protocol.",
+      "cites": [
+        "Collected energy and fuel data from 22 treatment sites and calculated annual emissions in Excel.",
+        "Applied the GHG Protocol to report scope 1 and scope 2 emissions for the company."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "summary[1]",
+      "text": "Wrote the annual sustainability section of a company report read by 1,200 customers, and cut data collection errors by 40%.",
+      "cites": [
+        "Wrote the annual sustainability section of the company report, read by 1,200 customers.",
+        "Cut data collection errors by 40% with a standard site template."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[0]",
+      "text": "Reported the company's scope 1 and scope 2 emissions by applying the GHG Protocol.",
+      "cites": [
+        "Applied the GHG Protocol to report scope 1 and scope 2 emissions for the company."
+      ],
+      "fate": "replaced by fact wording",
+      "reason": "unsupported_claim: reported",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[1]",
+      "text": "Gathered energy and fuel data from 22 treatment sites and calculated annual emissions in Excel.",
+      "cites": [
+        "Collected energy and fuel data from 22 treatment sites and calculated annual emissions in Excel."
+      ],
+      "fate": "replaced by fact wording",
+      "reason": "unsupported_claim: gathered",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[2]",
+      "text": "Wrote the annual sustainability section of the company report, which 1,200 customers read.",
+      "cites": [
+        "Wrote the annual sustainability section of the company report, read by 1,200 customers."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "experience[0].bullet[3]",
+      "text": "Cut data collection errors by 40% through a standard site template.",
+      "cites": [
+        "Cut data collection errors by 40% with a standard site template."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "skills[0]",
+      "text": "Excel, GHG Protocol, data analysis",
+      "cites": [
+        "Excel, GHG Protocol, data analysis"
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[0]",
+      "text": "I collected energy and fuel data from 22 treatment sites and calculated annual emissions in Excel. I applied the GHG Protocol to report scope 1 and scope 2 emissions for the company.",
+      "cites": [
+        "Collected energy and fuel data from 22 treatment sites and calculated annual emissions in Excel.",
+        "Applied the GHG Protocol to report scope 1 and scope 2 emissions for the company."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    },
+    {
+      "where": "letter.p[1]",
+      "text": "You aim to \"halve operational emissions by 2030\". My work on emissions reporting, where I cut data collection errors by 40% with a standard site template, gives you data you can trust to track that goal.",
+      "cites": [
+        "Cut data collection errors by 40% with a standard site template."
+      ],
+      "fate": "trimmed to 1/2 sentences",
+      "reason": "unsupported_claim: emissions, reporting",
+      "postingWords": [
+        "halve",
+        "operational",
+        "emissions",
+        "reporting"
+      ]
+    },
+    {
+      "where": "letter.p[2]",
+      "text": "I also wrote the annual sustainability section of the company report, read by 1,200 customers.",
+      "cites": [
+        "Wrote the annual sustainability section of the company report, read by 1,200 customers."
+      ],
+      "fate": "kept as written",
+      "reason": "passes the word check",
+      "postingWords": []
+    }
+  ],
+  "rawDirectionSentences": [
+    "You aim to \"halve operational emissions by 2030\"."
+  ],
+  "finalDirectionSentences": [
+    {
+      "sentence": "You aim to \"halve operational emissions by 2030\".",
+      "spans": [
+        "halve operational emissions by 2030"
+      ],
+      "exactFromQuote": [
+        true
+      ],
+      "firstPerson": false
+    }
+  ],
+  "meaningCheck": {
+    "prompt": "<item id=\"0\">\n<line>You aim to \"halve operational emissions by 2030\". My work on emissions reporting, where I cut data collection errors by 40% with a standard site template, gives you data you can trust to track that goal.</line>\n<facts>\n- Cut data collection errors by 40% with a standard site template.. Environmental Data Analyst, Hollin Water Services, 2019-2024\n</facts>\n<posting_terms>\n- halve\n- operational\n- emissions\n- reporting\n</posting_terms>\n</item>",
+    "raw": {
+      "results": [
+        {
+          "id": 0,
+          "supported": false
+        }
+      ]
+    }
+  },
+  "finalResume": {
+    "headline": null,
+    "summary": [
+      "Environmental data analyst who calculated annual emissions from 22 treatment sites in Excel and reported scope 1 and scope 2 emissions under the GHG Protocol.",
+      "Wrote the annual sustainability section of a company report read by 1,200 customers, and cut data collection errors by 40%."
+    ],
+    "experience": [
+      {
+        "role": {
+          "title": "Environmental Data Analyst",
+          "organization": "Hollin Water Services",
+          "period": "2019-2024"
+        },
+        "bullets": [
+          "Applied the GHG Protocol to report scope 1 and scope 2 emissions for the company.",
+          "Collected energy and fuel data from 22 treatment sites and calculated annual emissions in Excel.",
+          "Wrote the annual sustainability section of the company report, which 1,200 customers read.",
+          "Cut data collection errors by 40% through a standard site template."
+        ]
+      }
+    ],
+    "skills": [
+      "Excel, GHG Protocol, data analysis"
+    ],
+    "education": [
+      "BSc Environmental Science, Marlowe University, 2015-2019. Dissertation on river pollution monitoring."
+    ]
+  },
+  "finalLetter": {
+    "opening": "I am applying for the Emissions Reporting Specialist role at Verdant Grid.",
+    "paragraphs": [
+      "I collected energy and fuel data from 22 treatment sites and calculated annual emissions in Excel. I applied the GHG Protocol to report scope 1 and scope 2 emissions for the company.",
+      "You aim to \"halve operational emissions by 2030\".",
+      "I also wrote the annual sustainability section of the company report, read by 1,200 customers."
+    ],
+    "closingLine": "I would welcome the chance to discuss how I can contribute to Verdant Grid."
+  },
+  "rawDraft": {
+    "resume": {
+      "summary": [
+        {
+          "text": "Environmental data analyst who calculated annual emissions from 22 treatment sites in Excel and reported scope 1 and scope 2 emissions under the GHG Protocol.",
+          "factIds": [
+            "F1",
+            "F2"
+          ]
+        },
+        {
+          "text": "Wrote the annual sustainability section of a company report read by 1,200 customers, and cut data collection errors by 40%.",
+          "factIds": [
+            "F3",
+            "F4"
+          ]
+        }
+      ],
+      "experience": [
+        {
+          "heading": {
+            "text": "Environmental Data Analyst, Hollin Water Services, 2019-2024",
+            "factIds": [
+              "F1",
+              "F2",
+              "F3",
+              "F4"
+            ]
+          },
+          "bullets": [
+            {
+              "text": "Reported the company's scope 1 and scope 2 emissions by applying the GHG Protocol.",
+              "factIds": [
+                "F2"
+              ]
+            },
+            {
+              "text": "Gathered energy and fuel data from 22 treatment sites and calculated annual emissions in Excel.",
+              "factIds": [
+                "F1"
+              ]
+            },
+            {
+              "text": "Wrote the annual sustainability section of the company report, which 1,200 customers read.",
+              "factIds": [
+                "F3"
+              ]
+            },
+            {
+              "text": "Cut data collection errors by 40% through a standard site template.",
+              "factIds": [
+                "F4"
+              ]
+            }
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "text": "Excel, GHG Protocol, data analysis",
+          "factIds": [
+            "F6"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "text": "BSc Environmental Science, Marlowe University, 2015-2019. Dissertation on river pollution monitoring.",
+          "factIds": [
+            "F5"
+          ]
+        }
+      ]
+    },
+    "coverLetter": {
+      "paragraphs": [
+        {
+          "text": "I collected energy and fuel data from 22 treatment sites and calculated annual emissions in Excel. I applied the GHG Protocol to report scope 1 and scope 2 emissions for the company.",
+          "factIds": [
+            "F1",
+            "F2"
+          ]
+        },
+        {
+          "text": "You aim to \"halve operational emissions by 2030\". My work on emissions reporting, where I cut data collection errors by 40% with a standard site template, gives you data you can trust to track that goal.",
+          "factIds": [
+            "F4"
+          ]
+        },
+        {
+          "text": "I also wrote the annual sustainability section of the company report, read by 1,200 customers.",
+          "factIds": [
+            "F3"
+          ]
+        }
+      ]
+    }
+  },
+  "facts": [
+    {
+      "title": "Environmental Data Analyst",
+      "organization": "Hollin Water Services",
+      "period": "2019-2024",
+      "facts": [
+        "Collected energy and fuel data from 22 treatment sites and calculated annual emissions in Excel.",
+        "Applied the GHG Protocol to report scope 1 and scope 2 emissions for the company.",
+        "Wrote the annual sustainability section of the company report, read by 1,200 customers.",
+        "Cut data collection errors by 40% with a standard site template."
+      ]
+    },
+    {
+      "title": "BSc Environmental Science",
+      "organization": "Marlowe University",
+      "period": "2015-2019",
+      "facts": [
+        "Dissertation on river pollution monitoring."
+      ]
+    },
+    {
+      "title": "Skills",
+      "organization": null,
+      "period": null,
+      "facts": [
+        "Excel, GHG Protocol, data analysis"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "runs": 12,
+  "calls": 17,
+  "inputTokens": 54259,
+  "outputTokens": 9921,
+  "log": [
+    {
+      "run": "f1-sustainability-to-climate-finance",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4239,
+      "output": 946
+    },
+    {
+      "run": "f2-title-held",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4035,
+      "output": 700
+    },
+    {
+      "run": "f3-company-direction",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4097,
+      "output": 721
+    },
+    {
+      "run": "f3-company-direction",
+      "purpose": "document_meaning_check",
+      "model": "claude-haiku-5-5",
+      "input": 994,
+      "output": 334
+    },
+    {
+      "run": "f4-skill-gaps-heavy-keywords",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4093,
+      "output": 608
+    },
+    {
+      "run": "f5-health-and-safety-officer",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 3958,
+      "output": 573
+    },
+    {
+      "run": "f5-health-and-safety-officer",
+      "purpose": "document_meaning_check",
+      "model": "claude-haiku-5-5",
+      "input": 1108,
+      "output": 155
+    },
+    {
+      "run": "f1-sustainability-to-climate-finance-r2",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4239,
+      "output": 911
+    },
+    {
+      "run": "f1-sustainability-to-climate-finance-r3",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4239,
+      "output": 936
+    },
+    {
+      "run": "f3-company-direction-r2",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4097,
+      "output": 709
+    },
+    {
+      "run": "f3-company-direction-r2",
+      "purpose": "document_meaning_check",
+      "model": "claude-haiku-5-5",
+      "input": 932,
+      "output": 157
+    },
+    {
+      "run": "f3-company-direction-r3",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4097,
+      "output": 701
+    },
+    {
+      "run": "f4-skill-gaps-heavy-keywords-r2",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4093,
+      "output": 595
+    },
+    {
+      "run": "f5-health-and-safety-officer-r2",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 3958,
+      "output": 571
+    },
+    {
+      "run": "f5-health-and-safety-officer-r2",
+      "purpose": "document_meaning_check",
+      "model": "claude-haiku-5-5",
+      "input": 994,
+      "output": 144
+    },
+    {
+      "run": "f3-company-direction-r4",
+      "purpose": "tailored_documents",
+      "model": "claude-sonnet-5-5",
+      "input": 4097,
+      "output": 718
+    },
+    {
+      "run": "f3-company-direction-r4",
+      "purpose": "document_meaning_check",
+      "model": "claude-haiku-5-5",
+      "input": 989,
+      "output": 442
+    }
+  ]
+}
