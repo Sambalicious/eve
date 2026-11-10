@@ -33,6 +33,7 @@ import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { meaningKey } from "./line-text.js"
 import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
+import { storedDirectionQuotes } from "./company-direction.js"
 import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, settleCappedLetter, validateDocument } from "./document-claims.js"
 import { MEANING_CHECK_EFFORT, MEANING_CHECK_MAX_OUTPUT_TOKENS, MEANING_CHECK_PURPOSE, MEANING_CHECK_TIMEOUT_MS, type MeaningCheckItem, buildMeaningCheckPrompt, meaningCheckSchema, meaningCheckSystemPrompt, supportedTexts } from "./meaning-check.js"
 import {
@@ -307,8 +308,9 @@ export class DocumentsService implements OnApplicationBootstrap {
     // posting asks for and the profile does not state; a pasted posting has none until evaluated (risk R2).
     const normalisedProfile = normaliseForAts(profileText)
     // Direction off: no quotes reach the prompt or the guard, so a quoted span fails on its own words. The
-    // forward statements stay stored on the posting row either way.
-    const direction = this.flags.direction ? (posting?.forward_statements ?? []) : []
+    // forward statements stay stored on the posting row either way. Only a stored list of quotes is used:
+    // the column is jsonb, and a value in another shape lends nothing (a letter must never quote non-quotes).
+    const direction = this.flags.direction ? storedDirectionQuotes(posting?.forward_statements) : []
     const postingTermsGuard = postingGuard(
       posting?.posting_text ?? "",
       application.role_title,

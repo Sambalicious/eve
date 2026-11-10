@@ -8,6 +8,7 @@ import {
   directionAllowance,
   isQuoteLike,
   sentencesOf,
+  storedDirectionQuotes,
   unsourcedQuotationIn,
   withoutDirectionQuote,
 } from "./company-direction.js"
@@ -785,5 +786,28 @@ describe("EPIC-0012 Revision 8, R26: U0 on one sentence (QA8-B2)", () => {
     ['Q17 an abbreviation-led source quotation left open over an invented sentence', `Thanked by Dr. Lee for the "Q3. Your plan to double revenue within the decade is clear.`, `Thanked by Dr. Lee for the "Q3. Close" playbook`],
   ])("residual (v) %s is refused", (_name, text, fact) => {
     expect(unsourcedQuotationIn(text, [source(fact)])).not.toBeNull()
+  })
+})
+
+// Review fix (post-R26): `forward_statements` is jsonb, so a row can hold a value the extraction never writes.
+// Only a stored list of up to three quotes of at most 200 characters lends a letter anything.
+describe("EPIC-0012 rule 4: the stored forward statements", () => {
+  it("keeps a list the extraction could have written", () => {
+    const quotes = ["Our aim is to halve operational emissions by 2030", "We will cut water use by 40% across the group"]
+    expect(storedDirectionQuotes(quotes)).toEqual(quotes)
+    expect(storedDirectionQuotes(["x".repeat(200)])).toEqual(["x".repeat(200)])
+  })
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["an object", { quote: "We will cut water use by 40% across the group" }],
+    ["a bare string", "We will cut water use by 40% across the group"],
+    ["numbers", [1, 2, 3]],
+    ["a null inside the list", ["We will cut water use by 40%", null]],
+    ["a quote past 200 characters", ["y".repeat(201)]],
+    ["four quotes", ["a", "b", "c", "d"]],
+  ])("%s lends nothing", (_name, value) => {
+    expect(storedDirectionQuotes(value)).toEqual([])
   })
 })

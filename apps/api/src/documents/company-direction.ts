@@ -10,6 +10,8 @@
  * unquoted or altered quote stays in, so "your 2030 agenda" still fails on "2030". The resume and the
  * summary never get the allowance (design 2c).
  */
+import { z } from "zod"
+
 import { stem } from "../career-profile/claim-check.js"
 
 /**
@@ -21,6 +23,23 @@ export type DirectionAllowance = { used: boolean }
 
 export function directionAllowance(): DirectionAllowance {
   return { used: false }
+}
+
+/**
+ * What the posting row may hold in `forward_statements` (rule 4, design 2a and 2b): the extraction keeps up
+ * to three verbatim quotes of 20 to 200 characters, so this is its shape. The column is jsonb, so a row can
+ * hold anything else too (an older shape, a dry-run value, a hand edit), and nothing else may reach the
+ * prompt, the guard or a letter.
+ */
+const STORED_FORWARD_STATEMENTS = z.array(z.string().max(200)).max(3)
+
+/**
+ * The stored forward statements a letter may quote, or none. A value that does not parse lends nothing,
+ * rather than making the generation fail or letting non-quote data become a "source" for a quoted span.
+ */
+export function storedDirectionQuotes(value: unknown): string[] {
+  const parsed = STORED_FORWARD_STATEMENTS.safeParse(value)
+  return parsed.success ? parsed.data : []
 }
 
 /** First person words (design 2d): the direction sentence speaks about the employer, not the Candidate. */
