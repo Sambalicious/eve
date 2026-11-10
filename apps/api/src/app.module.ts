@@ -17,6 +17,7 @@ import { JobCriteriaModule } from "./job-criteria/job-criteria.module.js"
 import { LeadsModule } from "./leads/leads.module.js"
 import { PreferencesModule } from "./preferences/preferences.module.js"
 import { NotificationModule } from "./notification/notification.module.js"
+import { OutreachModule } from "./outreach/outreach.module.js"
 import { ApiExceptionFilter } from "./http/api-exception.filter.js"
 import { ClockModule } from "./shared/clock.js"
 import { RecordsModule } from "./records/records.module.js"
@@ -45,6 +46,7 @@ export class AppModule {
         LeadsModule,
         PreferencesModule,
         DocumentsModule,
+        OutreachModule,
         SubmissionModule,
         NotificationModule,
         AccessRequestModule,

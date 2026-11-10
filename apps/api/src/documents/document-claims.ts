@@ -194,8 +194,15 @@ export function postingGuard(
   }
 }
 
-/** Where a line sits: the bridge allowance differs by section (design 1b, 1c). */
-export type LineKind = "summary" | "experience_heading" | "experience_bullet" | "skills" | "education" | "letter_paragraph"
+/**
+ * Where a line sits: the bridge allowance differs by section (design 1b, 1c).
+ * EPIC-0014 D5 adds `outreach_ask`: one Ask sentence of an Outreach text, which
+ * cites no facts, names the target on purpose and is decided by the meaning
+ * check. It is treated like `education` for `judgedKind` (the claim check alone;
+ * it never demands a judge verdict on its own). No documents line uses it, so
+ * every existing decision is unchanged (AC 13.1).
+ */
+export type LineKind = "summary" | "experience_heading" | "experience_bullet" | "skills" | "education" | "letter_paragraph" | "outreach_ask"
 
 /** Only prose lines may lend a posting term; a skills, education or heading line may not. */
 const POSTING_TERM_KINDS: ReadonlySet<LineKind> = new Set(["summary", "experience_bullet", "letter_paragraph"])
@@ -338,6 +345,26 @@ export function needsMeaningCheck(
 }
 
 /**
+ * EPIC-0014 D5: the same claim check for one sentence. `validateDocument` takes
+ * a whole document; an Outreach line is checked alone, exactly as the cover
+ * letter's sentences are repaired. Additive: it changes no documents decision.
+ * Returns `ok: true` when the sentence passes, or the failure itself, so the
+ * outreach pipeline can record the part's position and show nothing about it.
+ */
+export function checkSentence(
+  line: DocumentLine,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget | null = null,
+  contact: ContactHeader | null = null,
+  meaningChecked: ReadonlySet<string> = new Set(),
+  kind: LineKind = "outreach_ask",
+  posting: PostingGuard | null = null,
+  wording: FactWording = null
+): DocumentValidation {
+  return checkLine(line, facts, target, contact, meaningChecked, kind, posting, null, wording) ?? { ok: true }
+}
+
+/**
  * Cover letters: a paragraph that fails the claim check keeps only its sentences that pass on their own
  * (an added "Leadership is a skill I rely on." goes, the facts around it stay). A paragraph with no
  * passing sentence is dropped while at least one paragraph remains; otherwise it is kept and
@@ -455,6 +482,11 @@ function checkLine(
     const unsourced = unsourcedQuotationIn(line.text, quotationSources(line, facts, posting))
     if (unsourced !== null) return unsupportedClaim(line, [unsourced], "unsourced_quote")
   }
+  // EPIC-0014 D5: an Ask cites no facts, names the target on purpose ("the Senior Frontend Engineer role
+  // at Northwind Labs") and states nothing about the Candidate, so code refuses only a contact detail or
+  // an unsourced quotation (both above). Its wording is the meaning check's decision, made by the outreach
+  // pipeline, which always sends it. Reached only for outreach lines: no documents line passes this kind.
+  if (kind === "outreach_ask") return null
   // EPIC-0012 rule 4 (design 2e): names_target ran on the full line first. Then one exactly quoted
   // direction span is removed before the claim and number checks, so the employer's goal is not read as a
   // claim about the Candidate. An unquoted or altered quote stays in and fails as before.

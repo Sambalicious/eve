@@ -11,5 +11,8 @@ import { DocumentsService } from "./documents.service.js"
   imports: [AiModule],
   controllers: [ApplicationsController, DocumentsListController, CandidateContactController, AtsMinimumController],
   providers: [DocumentsRepository, DocumentsService, DocumentSweep],
+  // EPIC-0014 architecture r1 finding 7: Outreach reads the Application, posting, approved profile and
+  // contact row through these four read-only queries instead of copying them.
+  exports: [DocumentsRepository],
 })
 export class DocumentsModule {}

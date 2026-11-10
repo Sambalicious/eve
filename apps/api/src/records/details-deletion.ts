@@ -3,6 +3,15 @@ import type { CandidateTx } from "../db/tenant-database.js"
 
 export type { DeletedBy } from "../db/schema.js"
 
+/**
+ * EPIC-0014 (architecture r1 D3, D10): a `running` Outreach row this old or
+ * older is stale. The claim may take it over, it no longer makes the Application
+ * busy, and the GET reports it as `idle` with `interrupted`. One value for all
+ * three, well above the 90 s write call plus the 60 s judge, so a live Run is
+ * never freed.
+ */
+export const OUTREACH_STALE_RUN_MS = 10 * 60 * 1_000
+
 /** Submission states during which a browser attempt may be running; details can't be deleted under it. */
 export const IN_FLIGHT = ["submit_claimed", "submitting"] as const
 /** SEC-701: a document generation is running; its files and rows would land after the delete. */
@@ -24,14 +33,40 @@ export function isBusy(row: Pick<LockedRow, "state" | "submission_state">): bool
 }
 
 /**
+ * EPIC-0014 D3: the Applications with an Outreach Run in flight. A Run makes its
+ * Application busy without touching the Application row (AC 9.4), so the signal
+ * is the `outreach_message` row: `running`, and started under ten minutes ago.
+ * An older row is stale (its Run is gone or superseded), so it neither blocks a
+ * deletion nor makes the Application busy, and its late finisher writes nothing.
+ */
+export async function outreachRunningIds(trx: CandidateTx, candidateId: string, applicationIds: readonly string[], now: Date): Promise<Set<string>> {
+  if (applicationIds.length === 0) return new Set()
+  const rows = await trx
+    .selectFrom("outreach_message")
+    .select("application_id")
+    .where("candidate_id", "=", candidateId)
+    .where("application_id", "in", [...applicationIds])
+    .where("run_status", "=", "running")
+    .where("run_started_at", ">", new Date(now.getTime() - OUTREACH_STALE_RUN_MS))
+    .execute()
+  return new Set(rows.map((row) => row.application_id))
+}
+
+/** Whether any of these Applications has an Outreach Run in flight (the manual 409, and the expiry skip). */
+export async function outreachRunning(trx: CandidateTx, candidateId: string, applicationIds: readonly string[], now: Date): Promise<boolean> {
+  return (await outreachRunningIds(trx, candidateId, applicationIds, now)).size > 0
+}
+
+/**
  * The one deletion of detailed records (AC 10.3, PRD E2.1 to E2.3), shared by
  * the manual endpoint and automatic expiry so the two cannot drift.
  *
  * The caller MUST already hold every row FOR UPDATE in `trx`, and pass only
  * rows whose details still exist and that are not busy; a violation throws and
  * the caller's transaction rolls back. It deletes the Tailored Documents, the
- * stored form read, Outcomes (with any excerpt), notification rows and
- * submission events, clears the detailed columns, sets `final_status` (latest
+ * stored form read, Outcomes (with any excerpt), notification rows, submission
+ * events and (EPIC-0014) Outreach messages, clears the detailed columns, sets
+ * `final_status` (latest
  * Outcome type, else submission state, else state), `details_deleted_at` and
  * `details_deleted_by`. Files are not touched here: the storage names are
  * returned for the caller to unlink (api) or count as released (worker).
@@ -43,6 +78,8 @@ export async function deleteDetailsLocked(trx: CandidateTx, candidateId: string,
   if (rows.some((row) => row.details_deleted_at !== null || isBusy(row))) throw new Error("deleteDetailsLocked: a row is already deleted or busy")
   const targets = rows.map((row) => row.id)
   if (targets.length === 0) return { deletedIds: [], fileNames: [] }
+  // EPIC-0014 D3: the check is repeated here, so a caller that forgets cannot delete under an Outreach Run.
+  if (await outreachRunning(trx, candidateId, targets, now)) throw new Error("deleteDetailsLocked: an Outreach Run is in flight")
   const latest = await trx
     .selectFrom("outcome")
     .select(["application_id", "type"])
@@ -53,7 +90,8 @@ export async function deleteDetailsLocked(trx: CandidateTx, candidateId: string,
     .orderBy("created_at", "desc")
     .execute()
   const documents = await trx.selectFrom("tailored_document").select(["pdf_storage_name", "docx_storage_name"]).where("candidate_id", "=", candidateId).where("application_id", "in", targets).execute()
-  for (const table of ["tailored_document", "application_form_read", "outcome", "notification_outbox", "submission_event"] as const) {
+  // EPIC-0014 D3: `outreach_message` holds the Outreach texts, names, causes and the first failed sentence.
+  for (const table of ["tailored_document", "application_form_read", "outcome", "notification_outbox", "submission_event", "outreach_message"] as const) {
     await trx.deleteFrom(table).where("candidate_id", "=", candidateId).where("application_id", "in", targets).execute()
   }
   for (const row of rows) {

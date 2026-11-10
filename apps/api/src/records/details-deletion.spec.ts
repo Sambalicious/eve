@@ -11,7 +11,7 @@ describe("shared deletion of detailed records (PRD E2.1, E3.5, E3.6)", () => {
 
   it.each(["records.service.ts", "retention-runner.ts"])("%s deletes no detail table and clears no detail column itself", (file) => {
     const source = read(file)
-    expect(source).not.toMatch(/deleteFrom\("(tailored_document|application_form_read|outcome|notification_outbox|submission_event)"\)/)
+    expect(source).not.toMatch(/deleteFrom\("(tailored_document|application_form_read|outcome|notification_outbox|submission_event|outreach_message)"\)/)
     expect(source).not.toMatch(/role_title:\s*null/)
     expect(source).toMatch(/deleteDetailsLocked\(/)
   })

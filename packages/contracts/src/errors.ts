@@ -90,6 +90,8 @@ export const apiErrorCodeSchema = z.enum([
   "manual_application_only",
   // v1.28.0: EPIC-0011 PUT /v1/me/advanced (409)
   "advanced_locked",
+  // v1.31.0: EPIC-0014 outreach (422)
+  "outreach_reader_name_invalid",
 ])
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>
 

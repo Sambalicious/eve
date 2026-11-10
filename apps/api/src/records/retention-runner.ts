@@ -7,7 +7,7 @@ import type { RetentionRunOutcome } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { GENERATING, IN_FLIGHT, PENDING_DECISION, PENDING_SAMPLE, deleteDetailsLocked, isBusy } from "./details-deletion.js"
+import { GENERATING, IN_FLIGHT, OUTREACH_STALE_RUN_MS, PENDING_DECISION, PENDING_SAMPLE, deleteDetailsLocked, isBusy, outreachRunningIds } from "./details-deletion.js"
 import { dueCreatedBefore, graceEndFrom, watDate } from "./expiry-date.js"
 import { isWaiting } from "./retention-view.js"
 
@@ -95,7 +95,7 @@ export class RetentionRunner {
       counts.due = await this.dueCount(candidateId, bound)
       const result = await this.deleteInBatches(candidateId, bound, startedAt, counts)
       if (result.failedIds.length > 0 || result.capReached || result.unknownFailure) outcome = "failed"
-      if (!result.pausedMidRun) await this.countSkipped(candidateId, bound, result.failedIds, counts)
+      if (!result.pausedMidRun) await this.countSkipped(candidateId, bound, startedAt, result.failedIds, counts)
     } catch (error) {
       outcome = "failed"
       this.logger.warn(`Retention ${runDate}: run stopped by an error: ${errorCode(error)}`)
@@ -143,6 +143,20 @@ export class RetentionRunner {
             .where("state", "<>", GENERATING)
             .where((eb) => eb.or([eb("submission_state", "is", null), eb("submission_state", "not in", [...IN_FLIGHT, ...PENDING_DECISION])]))
             .where((eb) => eb.or([eb("sample_state", "is", null), eb("sample_state", "<>", PENDING_SAMPLE)]))
+            // EPIC-0014 D3: an Application with an Outreach Run in flight is skipped, like a busy row.
+            .where((eb) =>
+              eb.not(
+                eb.exists(
+                  eb
+                    .selectFrom("outreach_message as om")
+                    .select("om.id")
+                    .whereRef("om.application_id", "=", "application.id")
+                    .where("om.candidate_id", "=", candidateId)
+                    .where("om.run_status", "=", "running")
+                    .where("om.run_started_at", ">", new Date(now.getTime() - OUTREACH_STALE_RUN_MS))
+                )
+              )
+            )
           if (failedIds.length > 0) query = query.where("id", "not in", failedIds)
           const rows = await query.orderBy("created_at").orderBy("id").limit(RETENTION_BATCH_SIZE).forUpdate().skipLocked().execute()
           selected = rows.map((row) => row.id)
@@ -168,20 +182,22 @@ export class RetentionRunner {
   }
 
   /** E3.5, E3.6, E4.2: what is still live and due after the loop, by reason. A row deleted by the Candidate meanwhile is not live, so not counted. */
-  private async countSkipped(candidateId: string, bound: Date, failedIds: readonly string[], counts: Counts): Promise<void> {
+  private async countSkipped(candidateId: string, bound: Date, now: Date, failedIds: readonly string[], counts: Counts): Promise<void> {
     const failed = new Set(failedIds)
-    const rows = await this.tenant.forCandidate(candidateId, (tx) =>
-      tx
+    const { rows, running } = await this.tenant.forCandidate(candidateId, async (tx) => {
+      const rows = await tx
         .selectFrom("application")
         .select(["id", "state", "submission_state", "sample_state"])
         .where("candidate_id", "=", candidateId)
         .where("details_deleted_at", "is", null)
         .where("created_at", "<", bound)
         .execute()
-    )
+      // EPIC-0014 D3: an Outreach Run in flight is counted as in flight, the existing busy counter.
+      return { rows, running: await outreachRunningIds(tx, candidateId, rows.map((row) => row.id), now) }
+    })
     for (const row of rows) {
       if (failed.has(row.id)) continue
-      if (isBusy(row)) counts.skippedInFlight++
+      if (isBusy(row) || running.has(row.id)) counts.skippedInFlight++
       else if (isWaiting(row)) counts.skippedPendingDecision++
       else counts.skippedLocked++
     }
