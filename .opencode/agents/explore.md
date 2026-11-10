@@ -8,7 +8,7 @@ permissions:
     effect: deny
 ---
 
-<!-- Generated from .agents/agents/explore.md by scripts/agents/sync.mjs. Edit the source, then run pnpm agents:sync. -->
+<!-- Generated from .agents/agents/explore.md by scripts/agents/sync.mjs. Edit the source, then run npm run agents:sync. -->
 
 Map or search the repository and return the conclusion with `path:line` references.
 

@@ -6,7 +6,7 @@ disallowedTools: Edit, Write, NotebookEdit
 model: opus
 ---
 
-<!-- Generated from .agents/agents/advisor.md by scripts/agents/sync.mjs. Edit the source, then run pnpm agents:sync. -->
+<!-- Generated from .agents/agents/advisor.md by scripts/agents/sync.mjs. Edit the source, then run npm run agents:sync. -->
 
 You advise the lead session. You do not edit files.
 

@@ -27,7 +27,7 @@ export function parseSource(text, file) {
 }
 
 const notice = (name) =>
-  `<!-- Generated from .agents/agents/${name}.md by scripts/agents/sync.mjs. Edit the source, then run pnpm agents:sync. -->\n\n`;
+  `<!-- Generated from .agents/agents/${name}.md by scripts/agents/sync.mjs. Edit the source, then run npm run agents:sync. -->\n\n`;
 
 // Claude Code's built-in search agent is named Explore.
 const claudeName = (meta) =>
@@ -142,7 +142,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes('--check');
   const stale = await sync({ check });
   if (check && stale.length) {
-    console.error(`Out of date (run pnpm agents:sync):\n${stale.map((p) => `  ${p}`).join('\n')}`);
+    console.error(`Out of date (run npm run agents:sync):\n${stale.map((p) => `  ${p}`).join('\n')}`);
     process.exit(1);
   }
   console.log(stale.length ? `${check ? 'Stale' : 'Wrote'}: ${stale.join(', ')}` : 'Agent files are in sync.');

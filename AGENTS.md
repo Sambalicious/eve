@@ -13,28 +13,31 @@ Existing installed usage is described in the external entry.
 
 ## Run start: verify the rules before dispatching
 
-A target checkout can vendor an old `.agents/` and an old copy of this file. A stale
-copy silently overrides the current policy — it is the one failure no later step can
-catch, so check it first, every run, before any role is dispatched.
+A target project can vendor an old `.agents/` and an old copy of this file. A stale
+copy silently overrides the current policy — no later step can catch it, so check it
+first, every run, before any role is dispatched.
 
-1. Resolve `FACTORY_ROOT` to an absolute path and record it, with
-   `git -C "$FACTORY_ROOT" rev-parse HEAD` and `git -C "$FACTORY_ROOT" status --short`,
-   in the run brief. A branch or repository URL is not a pin.
-2. Read these from `FACTORY_ROOT`, not from this checkout: `factory/EXTERNAL.md`,
-   `.agents/models.json`, and `.agents/skills/dispatch-worker/SKILL.md`.
-3. Compare this checkout's `.agents/` with `FACTORY_ROOT`'s. When they differ, the
-   factory's copy wins and the run brief says so. When the tier table has no `worker`
-   row, the copy is stale: stop and report it rather than dispatching.
+1. Resolve `FACTORY_ROOT` to an absolute path and record it in the run brief with
+   `git -C "$FACTORY_ROOT" rev-parse HEAD` and `git -C "$FACTORY_ROOT" status --short`.
+   Inside the factory checkout itself, that commit is this file's. A branch or a
+   repository URL is not a pin.
+2. Read `factory/EXTERNAL.md`, `.agents/models.json` and
+   `.agents/skills/dispatch-worker/SKILL.md` from `FACTORY_ROOT`, never from a target's
+   copy when the two differ.
+3. When the target is not the factory, compare its `.agents/` with `FACTORY_ROOT`'s.
+   `.agents/factory-version`, written by `install.sh`, records the commit it was
+   installed from; when that differs from `FACTORY_ROOT`'s commit, the factory wins and
+   the run brief says so. When the target's tier table has no `worker` row, the copy is
+   stale: stop and report it rather than dispatching.
 4. Quote the `worker` row from `models.json` in the run brief, so the tier in use is
    visible in the artifact rather than only in a prompt.
 5. After any delegate reports failure, timeout or a rate limit, check the artifact it
    was writing on disk before reporting it as missing. A provider error can arrive
    after the file landed.
 6. Before accepting a worker result, run `pnpm agents:boundary` (or
-   `node scripts/agents/worker-guard.mjs --base <ref>`) and send anything it lists
-   back to the lead or the advisor. It checks the real diff, including untracked
-   files, against the worker boundary, so a brief that quietly widens scope still
-   fails.
+   `node scripts/agents/worker-guard.mjs --base <ref>`) and send anything it lists back
+   to the lead or the advisor. It checks the real diff, including untracked files,
+   against the worker boundary, so a brief that quietly widens scope still fails.
 
 ## Role
 
@@ -110,7 +113,7 @@ model names. `.agents/models.json` maps each tier to a model per client; when yo
 dispatch a role, pass the model that file gives your client for the role's tier,
 since a subagent otherwise inherits the lead model.
 
-<!-- tier-table:start (generated from .agents/models.json by pnpm agents:sync; edit models.json) -->
+<!-- tier-table:start (generated from .agents/models.json by npm run agents:sync; edit models.json) -->
 | Tier | claude-code | opencode |
 |---|---|---|
 | lead | sonnet | anthropic/claude-sonnet-5-5 |
@@ -119,12 +122,12 @@ since a subagent otherwise inherits the lead model.
 | worker | opencode-go/deepseek-v4.1-flash | opencode-go/deepseek-v4.1-flash |
 <!-- tier-table:end -->
 
-- **Lead** (main session): orchestration, Backend and Frontend implementation, QA
-  test authoring [5e], DevOps, Copywriter, SEO, Designer preview, and repair-wave
-  fixes.
-- **Advisor**: PM, Gherkin, Architect, Designer spec and review, and the API
-  contract. QA, Security, and independent code review always run on the advisor
-  tier; these gates are never optional consults.
+- **Lead** (main session): orchestration, Product Manager, Gherkin, Architect,
+  Designer spec, Backend and Frontend implementation, QA test authoring [5e],
+  DevOps, Copywriter, SEO, Designer preview, and repair-wave fixes.
+- **Advisor**: Designer review and the API contract.
+  QA, Security, and independent code review always run on the advisor tier; these
+  gates are never optional consults.
 - **Swarm**: repo maps and searches (`explore`), file inventories, log and
   test-output triage, and check runs (`audit`). Swarm output is a lead; the lead or
   advisor tier confirms it before it becomes a finding or evidence. Run a single
@@ -194,7 +197,7 @@ reports, not limits, and never justify skipping a gate.
 
 Shared agents live in `.agents/agents/`; each client's agent files and model
 settings are generated from them and `.agents/models.json` by
-`pnpm agents:sync`. Edit the sources, never the generated files. To add a client,
+`npm run agents:sync`. Edit the sources, never the generated files. To add a client,
 add its tier models to `.agents/models.json` and an adapter in
 `scripts/agents/sync.mjs`.
 

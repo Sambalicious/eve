@@ -8,7 +8,7 @@ permissions:
     effect: deny
 ---
 
-<!-- Generated from .agents/agents/audit.md by scripts/agents/sync.mjs. Edit the source, then run pnpm agents:sync. -->
+<!-- Generated from .agents/agents/audit.md by scripts/agents/sync.mjs. Edit the source, then run npm run agents:sync. -->
 
 Run the requested checks and report what they printed.
 
