@@ -56,3 +56,56 @@ scripts/ci/api-image-smoke.sh           # job "api image smoke (node:22)"
 - [Monitoring](docs/ops/monitoring.md): the log lines to alert on, such as scheduled feed reads with failed Candidates.
 - [Architecture decisions](docs/adr/): one ADR per decision.
 - [Agent policy](AGENTS.md): the team's roles, cost reporting policy, and pipeline rules.
+
+## The team's skills
+
+Each skill's body loads on demand. The description is what the agent sees until it does.
+
+- [`.agents/skills/animate/SKILL.md`](.agents/skills/animate/SKILL.md)
+- [`.agents/skills/animation-performance/SKILL.md`](.agents/skills/animation-performance/SKILL.md)
+- [`.agents/skills/animation-vocabulary/SKILL.md`](.agents/skills/animation-vocabulary/SKILL.md)
+- [`.agents/skills/apple-design/SKILL.md`](.agents/skills/apple-design/SKILL.md)
+- [`.agents/skills/ask-sonner/SKILL.md`](.agents/skills/ask-sonner/SKILL.md)
+- [`.agents/skills/blast-radius/SKILL.md`](.agents/skills/blast-radius/SKILL.md)
+- [`.agents/skills/break-ui/SKILL.md`](.agents/skills/break-ui/SKILL.md)
+- [`.agents/skills/clean-code/SKILL.md`](.agents/skills/clean-code/SKILL.md)
+- [`.agents/skills/clean-code-principles/SKILL.md`](.agents/skills/clean-code-principles/SKILL.md)
+- [`.agents/skills/code-review/SKILL.md`](.agents/skills/code-review/SKILL.md)
+- [`.agents/skills/codebase-design/SKILL.md`](.agents/skills/codebase-design/SKILL.md)
+- [`.agents/skills/company-brain/SKILL.md`](.agents/skills/company-brain/SKILL.md)
+- [`.agents/skills/diagnosing-bugs/SKILL.md`](.agents/skills/diagnosing-bugs/SKILL.md)
+- [`.agents/skills/dispatch-worker/SKILL.md`](.agents/skills/dispatch-worker/SKILL.md)
+- [`.agents/skills/domain-modeling/SKILL.md`](.agents/skills/domain-modeling/SKILL.md)
+- [`.agents/skills/emil-design-eng/SKILL.md`](.agents/skills/emil-design-eng/SKILL.md)
+- [`.agents/skills/factory-loop/SKILL.md`](.agents/skills/factory-loop/SKILL.md)
+- [`.agents/skills/find-animation-opportunities/SKILL.md`](.agents/skills/find-animation-opportunities/SKILL.md)
+- [`.agents/skills/grill-with-docs/SKILL.md`](.agents/skills/grill-with-docs/SKILL.md)
+- [`.agents/skills/grilling/SKILL.md`](.agents/skills/grilling/SKILL.md)
+- [`.agents/skills/hand-off/SKILL.md`](.agents/skills/hand-off/SKILL.md)
+- [`.agents/skills/impeccable/SKILL.md`](.agents/skills/impeccable/SKILL.md)
+- [`.agents/skills/improve-animations/SKILL.md`](.agents/skills/improve-animations/SKILL.md)
+- [`.agents/skills/mobile-native/SKILL.md`](.agents/skills/mobile-native/SKILL.md)
+- [`.agents/skills/nestjs-best-practices/SKILL.md`](.agents/skills/nestjs-best-practices/SKILL.md)
+- [`.agents/skills/pick-ui-library/SKILL.md`](.agents/skills/pick-ui-library/SKILL.md)
+- [`.agents/skills/principle-build-the-lever/SKILL.md`](.agents/skills/principle-build-the-lever/SKILL.md)
+- [`.agents/skills/principle-guard-the-context-window/SKILL.md`](.agents/skills/principle-guard-the-context-window/SKILL.md)
+- [`.agents/skills/principle-prove-it-works/SKILL.md`](.agents/skills/principle-prove-it-works/SKILL.md)
+- [`.agents/skills/principle-separate-before-serializing-shared-state/SKILL.md`](.agents/skills/principle-separate-before-serializing-shared-state/SKILL.md)
+- [`.agents/skills/principle-sequence-verifiable-units/SKILL.md`](.agents/skills/principle-sequence-verifiable-units/SKILL.md)
+- [`.agents/skills/principle-type-system-discipline/SKILL.md`](.agents/skills/principle-type-system-discipline/SKILL.md)
+- [`.agents/skills/prototype/SKILL.md`](.agents/skills/prototype/SKILL.md)
+- [`.agents/skills/resolving-merge-conflicts/SKILL.md`](.agents/skills/resolving-merge-conflicts/SKILL.md)
+- [`.agents/skills/review-animations/SKILL.md`](.agents/skills/review-animations/SKILL.md)
+- [`.agents/skills/show-me-your-work/SKILL.md`](.agents/skills/show-me-your-work/SKILL.md)
+- [`.agents/skills/simplify-code/SKILL.md`](.agents/skills/simplify-code/SKILL.md)
+- [`.agents/skills/tdd/SKILL.md`](.agents/skills/tdd/SKILL.md)
+- [`.agents/skills/technical-writing/SKILL.md`](.agents/skills/technical-writing/SKILL.md)
+- [`.agents/skills/triage/SKILL.md`](.agents/skills/triage/SKILL.md)
+- [`.agents/skills/typescript-best-practices/SKILL.md`](.agents/skills/typescript-best-practices/SKILL.md)
+- [`.agents/skills/unslop/SKILL.md`](.agents/skills/unslop/SKILL.md)
+- [`.agents/skills/wizard/SKILL.md`](.agents/skills/wizard/SKILL.md)
+- [`.agents/skills/writing-for-agents/SKILL.md`](.agents/skills/writing-for-agents/SKILL.md)
+
+The orchestrator's rules, including the [role activation policy](AGENTS.md#role-activation-policy),
+live in [AGENTS.md](AGENTS.md), with the procedure in
+[`.agents/reference/orchestrator.md`](.agents/reference/orchestrator.md).

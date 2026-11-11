@@ -52,7 +52,10 @@ test('factory integration references executable roles and controller', async () 
   const packageJson = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
   assert.ok(packageJson.files.includes('factory/'));
   assert.ok(packageJson.files.includes('AGENTS.md'));
-  const orchestrator = await readFile(new URL('AGENTS.md', root), 'utf8');
+  // The pipeline procedure moved out of AGENTS.md into the reference file. Read both, so this
+  // assertion holds in the factory layout and in a consumer that split them.
+  const reference = await readFile(new URL('.agents/reference/orchestrator.md', root), 'utf8').catch(() => '');
+  const orchestrator = `${await readFile(new URL('AGENTS.md', root), 'utf8')}\n${reference}`;
   assert.match(orchestrator, /\.agents\/skills\/factory-loop\/SKILL\.md/);
   assert.match(orchestrator, /dispatch a fresh independent reviewer/);
   const protocol = await readFile(new URL('factory/PROTOCOL.md', root), 'utf8');
@@ -85,7 +88,8 @@ test('factory policy keeps assessments opt-in without weakening verification or 
     const source = await readFile(new URL(path, root), 'utf8');
     assert.match(source, /role activation policy/, `${path} must reference the policy`);
   }
-  const prompt = orchestrator.split('## Invoking the full pipeline')[1].split('```')[1];
+  const reference = await readFile(new URL('.agents/reference/orchestrator.md', root), 'utf8');
+  const prompt = reference.split('## Invoking the full pipeline')[1].split('```')[1];
   assert.match(prompt, /Use AGENTS.md role defaults/);
   assert.doesNotMatch(prompt, /Invoke.*(?:Growth|Data Analyst|Pentester|Release Manager)/);
   assert.match(policy, /`copywriter` and `seo` are default pipeline roles/);
