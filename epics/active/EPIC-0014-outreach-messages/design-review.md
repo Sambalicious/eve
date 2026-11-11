@@ -1,8 +1,168 @@
-# EPIC-0014 Outreach messages: design review (candidate f9bfe6c2)
+# EPIC-0014 Outreach messages: design review
 
 Reviewer: Product Designer, review mode. Inputs: `design-spec.r1.md`, `copy-deck.md`, `DESIGN.md`, `CURRENT.md`, the rendered candidate.
 
-## Verdict: BLOCKER
+Two passes in this file. The **re-review of commit 1ec59c92** comes first and carries the current verdict. The **original review of candidate f9bfe6c2** follows unchanged below it, so each finding can be read as raised.
+
+---
+
+# Re-review (commit 1ec59c92, branch `epic-0014/design-rereview`)
+
+## Verdict now: PASS. F1 to F4 resolved; G1, G4, G5, G6 resolved; no new blocker
+
+Every blocker I raised renders fixed in a real browser at 320, 375 and 1280. I found five small polish items (N1 to N5 below). None stops the gate. One of them (N5) is a documentation conflict that I record but did not edit, because I was told not to change specs.
+
+## How it was re-rendered
+
+- Worktree created from 1ec59c92 with the command given. The relative path resolved against `epic-0014-backend`, so it sits at `…/epic-0014-backend/epic-0014-design-rereview`, not beside it. I ran no other git command, so I did not move it.
+- Stack started through the e2e harness's own `global-setup.ts` (build contracts and api, Docker Postgres 17, built api, Vite). `E2E_WEB_PORT=5231`, because 5199 was held by another worktree's Vite.
+- Driven with `playwright-core` Chromium, signed in with the harness's synthetic session, states seeded with `apps/e2e/support/outreach-db.ts` plus direct SQL (running Runs, blocked quotes, `control_state` pauses, deleted details), as in the first review. No Anthropic key, so no real Run can succeed.
+- 320 and 375 use touch and mobile emulation (`pointer: coarse` matched, 2x scale). 1280 is a desktop viewport.
+- Evidence: 74 screenshots in `design-rereview/*.png`; raw measurements in `design-rereview/data/*.json`; the driver in `design-rereview/driver/` (`rereview.mts` is the one script; `stack.mts` starts the stack). The first review's `design-review/` images and drivers are not in this commit, so I did not diff pixels against them.
+- The stack and its container were torn down at the end (SIGTERM to the harness; no e2e Postgres is left).
+
+## Status of each finding
+
+| # | Raised as | Status | Evidence |
+|---|---|---|---|
+| F1 | tabs overflow with 2+ icons and at 320px | **Resolved** | See F1 below |
+| F2 | `aria-disabled` buttons look enabled | **Resolved** | See F2 below |
+| F3 | focus on `<body>` after details deleted | **Resolved** | See F3 below |
+| F4 | `C-OM-26` missing "A new run can differ." | **Resolved** | See F4 below |
+| G1 | `C-OM-47` shown with no Ready text | **Resolved** | See G1 below |
+| G4 | notice links 18px | **Resolved** | See G4 below |
+| G5 | dangling separator in the meta line | **Resolved** (with a nit, N2). The "Copy , referral request" name spacing is **not fixed** (N3) | See G5 below |
+| G6 | quote rule nearly invisible, token conflict | **Resolved** for contrast; Designer decision recorded | See G6 below |
+| G2, G3, G7, G8, G9 | not in this pass | Not re-reviewed as asked. Seen in passing: G3 (tabs not equal cells) is fixed by the F1 grid; G2 (tight spacing in the blocked notice) is still tight in `f4-*` | |
+
+### F1: tabs (resolved)
+
+Measured at 320, 375 and 1280 with zero icons, two icons (Writing plus Needs a look), three icons (Writing plus two Needs a look) and three icons from a global pause. `data/f1.json`.
+
+- **Equal cells.** The tablist is a three-column grid. Widths are 90.7 / 90.7 / 90.7 at 320, 109 / 109 / 109 at 375, 108.8 each at 1280. Spread 0 in all 12 cases.
+- **No overflow.** `tablist.scrollWidth == clientWidth` and the document `scrollWidth == innerWidth` in all 12 cases (320, 375, 1280). The first tab starts at x=16 and the last ends at x=304 / 359 / 1248, inside the list. The old failure (x=-3 to 378) is gone.
+- **Labels whole.** No label rect leaves its cell (`labelClipped=false` everywhere), no `text-overflow`, no hidden tab. With no icon, "Referral request" and "Application note" wrap to two lines at 320, "Application note" wraps at 1280 (a 342px column), and all three labels fit on one line at 375. Wrapping never clips.
+- **Icons.** Every status svg is `aria-hidden="true"` and inside its cell. The sr-only suffix is ", Writing" or ", Needs a look". The accessibility tree reads `tab "Referral request , Writing"`, `tab "Introduction , Needs a look"`, and plain `tab "Application note"` with no icon.
+- **Keyboard still works** after the layout change (`data/kbd.json`): Arrow Right and Left wrap, Home and End jump, selection follows focus, roving `tabindex` is right.
+- Screenshots: `f1-zero-{320,375,1280}.png`, `f1-two-…`, `f1-three-mixed-…`, `f1-three-paused-…`.
+
+### F2: disabled look (resolved)
+
+`data/f2.json`, controls measured at 320, 375 and 1280.
+
+| Control, state | `aria-disabled` | `data-disabled` | opacity | pointer-events | Tab stop | Accessibility tree |
+|---|---|---|---|---|---|---|
+| Save name, name not dirty | true | yes | 0.5 | none | yes (no native `disabled`) | `button "Save name" [disabled]` |
+| Copy, name unsaved | true | yes | 0.5 | none | yes (reached by Tab, focus ring shown, `:focus-visible` true) | `button "Copy , referral request" [disabled]`, described by the "Name not saved…" line |
+| Open in email, name unsaved | true | n/a (link) | 0.5 | none | no (no `href`) | `link "Open in email , referral request" [disabled]` |
+| Write / Write again, global pause | true | yes | 0.5 | none | yes (focus lands on it) | `button "Write again , referral request" [disabled]` |
+
+- Enabled siblings stay at opacity 1 (Copy at rest, Copy under a pause), so the dimmed controls read as disabled next to them. The Copy and Open in email pair is now consistent.
+- Pressing the inert controls does nothing: no "Copied", no alert, and no non-GET request after pressing Write under a pause (`requestsAfterPress: []`).
+- Screenshots: `f2-rest-…`, `f2-unsaved-…`, `f2-unsaved-focus-…` (inert Copy with its focus ring), `f2-paused-text-…`, `f2-paused-empty-…` at 320, 375 and 1280.
+- I did not press Tab onto Save name at rest. It has no native `disabled` and no negative `tabindex`, so it is in the order by markup.
+
+### F3: details deleted inside the section (resolved)
+
+`data/f3.json`. Three ways in (name field plus Enter, Write again, Referral tab focused then Write again), each at 320, 375 and 1280, sampled four times over two seconds.
+
+- `document.activeElement` is the `h1` ("Northwind Labs", `tabindex="-1"`) in all 36 samples. It was `BODY` on load, so the focus move is the app's doing.
+- The Outreach `h2` and region are gone and there are no tabs. No horizontal scroll; scrollY stays 0. Nothing is announced.
+- On the keyboard path the `h1` is `:focus-visible` with `outline: none`, so the heading takes focus without a drawn ring. That matches how the first review read the spec (focus moves; no ring is called for). I did not judge whether a ring is wanted.
+- Screenshots: `f3-details-deleted-{320,375,1280}.png`.
+
+### F4: blocked cause line (resolved)
+
+`data/f4.json`. Introduction with a quote, Referral request with an earlier text and a quote, Application note with no sentence, each at three widths.
+
+- The cause line equals the deck row `C-OM-26` with `{kind}` filled, exactly, and ends "A new run can differ." in all 9 cases. It is 33 to 34 words. `copy-deck.md` already has the 36-word row at this commit.
+- Quote shown when a sentence is stored, no quote or label when none is. No horizontal scroll.
+- Screenshots: `f4-introduction-quote-…`, `f4-referral-earlier-text-…`, `f4-note-no-sentence-…`.
+
+### G1: unsaved-name hint only with a Ready text (resolved)
+
+`data/g1.json`. After typing a new name:
+
+| State | Hint shown | Copy present |
+|---|---|---|
+| Ready text, name edited | yes, and the input is described by it | yes |
+| Ready text, name unchanged | no | yes |
+| No text (empty) | **no** | no |
+| Blocked, no text | **no** | no |
+
+Same at 320, 375 and 1280. Screenshots: `g1-text-dirty-…`, `g1-text-clean-…`, `g1-empty-dirty-…`, `g1-blocked-no-text-dirty-…`.
+
+### G4: notice links (resolved)
+
+`data/g4.json`. "Review and approve", "Go to Career Profile" and "Review cost ceiling" are all 40px tall (`min-height: 40px`) at 320 and 375 (`pointer: coarse` matched) and at 1280. Earlier I had only measured "Review cost ceiling" (18px) and had not rendered the other two. Screenshots: `g4-review-and-approve-…`, `g4-career-profile-…`, `g4-cost-ceiling-…`.
+
+### G5: meta line separator (resolved, with nits N2 and N3)
+
+`data/g5.json`, measured at 320, 360, 375, 414, 1100 and 1280.
+
+- Where the line wraps (320, 360, 375, 1280) it reads "281 of 600 characters · Profile version 1" then "· Written 11 Nov 2026". **No line ends with a separator.** The dot travels with the next item, which is one of the two fixes I suggested. At 414 and 1100 the line fits on one row.
+- Screenshots: `g5-ready-…` at 320, 360, 375, 414, 1100, 1280.
+- **Not fixed:** accessible names still compute with a space before the comma: `button "Copy , referral request"`, `tab "Introduction , Needs a look"`. The label-in-name rule holds (the name starts with the visible label). This was the second half of G5. See N3.
+
+### G6: quote rule (resolved for contrast; token decision recorded)
+
+`data/g6.json`. The rule is now `border-muted-foreground`, 2px, solid.
+
+| | vs the notice | vs the page |
+|---|---|---|
+| Light | **5.59:1** (was 1.18) | 5.98 |
+| Dark | **6.74:1** (was 1.27) | 7.37 |
+
+- Forced colours: 2px solid system colour. Label and quote text are 16.9:1 light and 15.0:1 dark.
+- **Designer decision (my own G6 ask):** keep the neutral muted-foreground rule for EPIC-0014. A cobalt-tinted rule at the EPIC-0009 strength (`border-primary/30`) computes to 1.53:1 light and 1.65:1 dark on the notice, which is the faintness I flagged. The neutral rule is easy to see in `g6-quote-light-…` and `g6-quote-dark-…`.
+- This conflicts with the `DESIGN.md` Type line ("a thin cobalt-tinted rule") and with `design-spec.r1` section 3 ("`border-border`, cobalt appears nowhere in this section"). I did not edit either. See N5.
+- Screenshots: `g6-quote-light-{375,1280}.png`, `g6-quote-dark-{375,1280}.png`, `g6-quote-forced-375.png`.
+
+### Regression sweep
+
+Long quote with a 200-character unbroken token at 320, 375 and 1280: no horizontal scroll, no overflow in the quote (`data/sweep.json`, `sweep-long-quote-…`). No horizontal scroll in any state rendered in this pass (every case above reports `scrollWidth == innerWidth`).
+
+## New findings (none block the gate)
+
+| # | Owner tag | Stops gate | Finding |
+|---|---|---|---|
+| N1 | `BLOCKER[frontend-engineer]` | no | Tab labels do not share a baseline when only some icons fit beside their label. At 375 with a status icon, "Introduction ⚠" has its icon beside the label and sits vertically centred, while "Referral request" and "Application note" put the icon on a second line and sit at the top (`f1-two-375.png`, `f1-three-paused-375.png`). Cells and labels are whole and equal; this is alignment only. Aligning labels to the top (or always putting the icon on the second line) would settle it. |
+| N2 | `BLOCKER[frontend-engineer]` | no | The meta line now begins its second line with "·" ("· Written 11 Nov 2026"). No line ends with a dot, which was the finding, but a leading dot is the mirror image. Dropping the dot on wrap would be cleaner. |
+| N3 | `BLOCKER[frontend-engineer]` | no | Computed names carry a space before the comma on tabs and buttons (second half of G5, unchanged). Screen readers usually do not voice that space; I could not check one. |
+| N4 | `BLOCKER[frontend-engineer]` | no | While the name is unsaved, Open in email is not a tab stop (an `<a>` without `href`), but Copy is. Both announce as disabled, so a keyboard user hears the guard on one and skips the other. Unchanged since the first review. |
+| N5 | `BLOCKER[designer]` | no | `DESIGN.md` and `design-spec.r1` section 3 still describe the quote rule differently from each other and from the build (see G6). The build follows my decision above. The two documents need one line each from their owners; I was told not to edit specs. |
+
+## What I could and could not judge (re-review)
+
+**Judged from measurement:** tab cell widths, positions and overflow at three widths; clipping per label; icon hiding and sr-only text; the accessibility tree for disabled state; opacity, pointer events and focus of inert controls; focus target after deletion; cause-line text against the deck; hint conditions; link heights; separator placement; rule and text contrast; keyboard on the tabs.
+
+**Judged by looking at screenshots only:** whether the muted controls read as disabled beside the enabled ones, the tab alignment (N1), the leading dot (N2), balance and rhythm of the notice. One reviewer, static images.
+
+**Not judged or not possible:**
+- Real screen readers (VoiceOver, NVDA, TalkBack). Announcements are inferred from the accessibility tree and live-region text. I did not drive live announcements again in this pass.
+- iOS Safari data detectors on the quote, real touch hardware, hover and press transitions, the focus ring's 3:1 contrast (not computed), and whether the disabled controls' 0.5 opacity is enough on a low-quality display. Disabled controls are exempt from the text contrast rule, so I did not hold them to it.
+- 200% zoom and increased text spacing (only 320px reflow).
+- A real model Run; Eligibility and Match sections; the Documents PDF preview; Open in email launching a mail client; right-to-left names; the 40-character name; Save name's pending state.
+- G2, G3, G7, G8 and G9 were not re-reviewed (see the table).
+
+**Side effects:** the harness cleared `apps/web/node_modules/.vite` and rewrote ignored artefacts under `apps/e2e/test-results/` in this worktree. I changed no product code, tests or specs. New files are this report's re-review section and `design-rereview/` (screenshots, data, driver).
+
+## TL;DR (re-review)
+
+- **F1 resolved:** equal three-cell grid, no clipping or horizontal scroll at 320, 375 and 1280 with 0, 2 and 3 icons; icons `aria-hidden` with their sr-only suffix.
+- **F2 resolved:** Save name, Copy (unsaved name) and Write under a pause are at opacity 0.5, still focusable, announced as disabled, and do nothing when pressed.
+- **F3 resolved:** after deletion focus is on the minimal record `h1` and the Outreach region is gone, in 36 of 36 samples.
+- **F4 resolved:** the cause line equals `C-OM-26` and ends "A new run can differ." for three kinds at three widths.
+- **G1, G4, G5, G6 resolved:** hint only with a Ready text; links 40px; no line ends with a separator; quote rule 5.59:1 light and 6.74:1 dark. Not fixed: the space before the comma in computed names (N3).
+- **No new blocker.** Polish only: N1 tab alignment, N2 leading dot, N3 name spacing, N4 Open in email not a tab stop while unsaved, N5 `DESIGN.md` and spec wording on the quote rule (not edited).
+- **Could not judge:** real screen readers, iOS data detectors, real hardware, 200% zoom, a real model Run, G2/G3/G7/G8/G9 (not re-reviewed).
+- **Verdict: PASS.**
+
+---
+
+# Original review (candidate f9bfe6c2), kept as raised
+
+## Verdict at f9bfe6c2: BLOCKER (superseded by the re-review above)
 
 Four findings stop the gate (F1 to F4). Nine more are non-blocking gaps. Everything else I could measure matched the spec, including the whole blocked-notice model (order, quote presentation, no announcement of the quote).
 
