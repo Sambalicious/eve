@@ -87,6 +87,27 @@ BACKUP_DIR=/home/ubuntu/eve-backups
 cookies and the OAuth redirect match. The API and Postgres already bind to `127.0.0.1`, so nothing is
 listening publicly even before the firewall.
 
+## 3b. A stable public URL with Tailscale Funnel
+
+Optional, and the cheapest way to have a real HTTPS address before buying a domain.
+
+What you do once in the Tailscale admin console: enable **HTTPS certificates** on the DNS page, and
+allow **Funnel** in the access rules. Then, on the server:
+
+```sh
+# either join interactively, or pass a key from Settings, Keys
+sudo tailscale up
+TS_AUTHKEY=tskey-auth-... scripts/ops/enable-funnel.sh
+```
+
+The script installs Tailscale if missing, joins the tailnet, runs `tailscale funnel --bg 3000`, writes
+`PUBLIC_ORIGIN=https://<host>.<tailnet>.ts.net` into `.env`, restarts the api, and prints the exact
+OAuth redirect to add. `--status` shows the current Funnel, `--off` turns it off.
+
+The URL survives restarts, so the OAuth redirect stays valid. Funnel publishes on 443 only; the
+container ports stay bound to `127.0.0.1`. Anyone with the link can load the landing and sign-in
+pages, and the dashboard still requires the one Google account named in `CANDIDATE_GOOGLE_SUB`.
+
 ## 4. Google OAuth
 
 In the OAuth client, add an authorised redirect URI:
