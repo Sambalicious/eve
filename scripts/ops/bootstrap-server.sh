@@ -41,6 +41,17 @@ if command -v ufw >/dev/null; then
   sudo ufw status | sed -n '1,12p'
 fi
 
+say "First run: seed the Operator account"
+if [ -n "${FIRST_GOOGLE_SUB:-}" ]; then
+  if grep -q '^CANDIDATE_GOOGLE_SUB=..*' .env; then
+    echo "Refusing: CANDIDATE_GOOGLE_SUB is set in .env. The api refuses to start while it is present." >&2
+    echo "Remove it and pass --google-sub to deploy.sh instead." >&2
+    exit 2
+  fi
+  # The key is retired: it is valid for the migration process only, never for the api.
+  sudo docker compose run --rm -e CANDIDATE_GOOGLE_SUB="$FIRST_GOOGLE_SUB" migrate
+fi
+
 say "Build and start the stack"
 # sudo for the first run: the docker group applies to the next login, not this shell.
 sudo docker compose up -d --build
