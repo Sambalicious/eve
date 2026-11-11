@@ -166,3 +166,17 @@ reaches Anthropic; a `{...}` token withholds the quote; copy and mailto send not
 After the two fixes, verification is the full api unit suite, the AC 3.4 spec, the outreach integration
 suite, the web suite and the Playwright journey. A further independent gate is not planned unless one of
 those fails; if the owner wants the protocol's fresh gate on the final commit, it is one dispatch.
+
+## Verification after the gate fixes (2026-11-11, b94132ba)
+
+- api unit: 8542 passed, 9 expected-fail, 1 skipped.
+- api integration, whole project: 5151 passed, 7 failed, 1 expected-fail. All 7 are the inherited `lead`
+  failures (RLS catalogue 4, `/v1/leads` registry 2, simplify-eve-migration 1), reproduced on `latest-main`.
+- web: 3424 passed, 2 failed. Both are in `stack-feeds-per-candidate.test.tsx`, which is unrelated to
+  Outreach. Evidence they are races and not a regression: the same file at the same commit passes 72/72 in
+  the gate worktree, and in the backend worktree a *different* single test fails on each run with the
+  machine under load. The prior gate reached the same conclusion.
+- Playwright outreach journey: 2/2 after the locator fix.
+- The AC 3.4 gate spec: 4/4 after adding the English instruction to `OUTREACH_SYSTEM_PROMPT`.
+
+Gates now running: Designer review at 375 and 1280, Security candidate review. Code review follows.
