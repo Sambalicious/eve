@@ -12,14 +12,18 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "factory": "node factory/cli.mjs",
-    "factory:test": "node --test factory/*.test.mjs factory/adapters/*/*.test.mjs .agents/skills/skills.test.mjs scripts/agents/sync.test.mjs scripts/agents/which-model.test.mjs scripts/agents/ledger.test.mjs scripts/agents/preflight.test.mjs scripts/agents/worker-guard.test.mjs scripts/agents/policy.test.mjs",
+    "factory:test": "node --test factory/*.test.mjs factory/adapters/*/*.test.mjs .agents/skills/skills.test.mjs scripts/agents/sync.test.mjs scripts/test-file.test.mjs scripts/agents/known-failures.test.mjs scripts/agents/artifacts.test.mjs scripts/agents/stale.test.mjs scripts/agents/which-model.test.mjs scripts/agents/ledger.test.mjs scripts/agents/preflight.test.mjs scripts/agents/worker-guard.test.mjs scripts/agents/policy.test.mjs",
     "agents:sync": "node scripts/agents/sync.mjs",
     "agents:check": "node scripts/agents/sync.mjs --check && node scripts/agents/policy.mjs --check",
-    "agents:test": "node --test scripts/agents/sync.test.mjs scripts/agents/which-model.test.mjs scripts/agents/ledger.test.mjs scripts/agents/preflight.test.mjs scripts/agents/worker-guard.test.mjs scripts/agents/policy.test.mjs .agents/skills/cost-discipline.test.mjs",
+    "agents:test": "node --test scripts/agents/sync.test.mjs scripts/test-file.test.mjs scripts/agents/known-failures.test.mjs scripts/agents/artifacts.test.mjs scripts/agents/stale.test.mjs scripts/agents/which-model.test.mjs scripts/agents/ledger.test.mjs scripts/agents/preflight.test.mjs scripts/agents/worker-guard.test.mjs scripts/agents/policy.test.mjs .agents/skills/cost-discipline.test.mjs",
     "agents:boundary": "node scripts/agents/worker-guard.mjs --base origin/main",
     "agents:model": "node scripts/agents/which-model.mjs",
     "agents:preflight": "node scripts/agents/preflight.mjs",
-    "agents:ledger": "node scripts/agents/ledger.mjs"
+    "agents:ledger": "node scripts/agents/ledger.mjs",
+    "agents:stale": "node scripts/agents/stale.mjs",
+    "agents:artifacts": "node scripts/agents/artifacts.mjs",
+    "agents:known-failures": "node scripts/agents/known-failures.mjs",
+    "test:file": "node scripts/test-file.mjs"
   },
   "devDependencies": {
     "turbo": "^2.11.8"

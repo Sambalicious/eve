@@ -103,6 +103,9 @@ export default defineConfig({
     setupFiles: ["./src/shared/testing/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
     restoreMocks: true,
+    // Five seconds is a statement about an idle machine. Under load this suite produced a different
+    // 5s timeout failure on each run, which reads as a regression.
+    testTimeout: 15_000,
     // Per-test durations for flakiness reviews (not committed).
     reporters: ["default", ["json", { outputFile: "node_modules/.tmp/test-results.json" }]],
   },

@@ -367,4 +367,10 @@ export default defineConfig([
       "no-new-func": "error",
     },
   },
+  // A live, manual check against a real provider. It is outside the api surface, and its `any`
+  // usage against provider responses added 20 errors to every gate report in EPIC-0014.
+  {
+    files: ["scripts/live-check/**/*.ts"],
+    rules: { "@typescript-eslint/no-explicit-any": "off" },
+  },
 ])
