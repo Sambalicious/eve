@@ -362,8 +362,14 @@ export function OutreachPanel({
         )
       )}
 
+      {/*
+        The pause note sits above a stored notice, never in place of it
+        (`outreach-pause-and-cost.feature`, D13): a Write refused by a pause claims
+        no row, so an earlier blocked cause and its quote are still stored and
+        still shown.
+      */}
       {!writing && pause !== null && <OutreachPauseNote pause={pause} kind={kind} />}
-      {!writing && pause === null && notice !== null && <OutreachNotice notice={notice} />}
+      {!writing && notice !== null && <OutreachNotice notice={notice} />}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button

@@ -109,9 +109,9 @@ export function splitParts(
         position: parts.length,
         original,
         kind: sentence.kind,
-        factIds: sentence.factIds.map(realId),
+        factIds: sentence.kind === "ask" ? [] : sentence.factIds.map(realId),
         text,
-        checkText: checkForm(text, target),
+        checkText: checkForm(text, target, sentence.kind),
         removed: null,
         needsJudge: false,
       })
@@ -128,7 +128,7 @@ export function splitParts(
 /**
  * `{role_phrase}` and `{company_phrase}` filled by code (D5, "Role and company
  * fill-in"). `fallback` forces "the role" and "the company": the budget retry
- * uses it once (D6), and `checkForm` builds on it.
+ * uses it once (D6), and `checkForm` uses it for an Ask.
  */
 export function fillTokens(text: string, target: TargetNames, fallback = false): string {
   const role = !fallback && usableTarget(target.roleTitle) ? `the ${target.roleTitle} role` : "the role"
@@ -137,18 +137,29 @@ export function fillTokens(text: string, target: TargetNames, fallback = false):
 }
 
 /**
- * The form of a sentence the checks and the judge read (D5 step 4). The tokens
- * become "the role" and "the company", and so does the Application's own company
- * and role title when written exactly as shown ("the Senior Frontend Engineer
- * role"): PRD AC 2.6 says they are not claims, and no proper name then reaches the
- * claim check or the judge. Only the exact whole name counts. A shortened or
- * altered name ("Northwind", "Northwind Labs Inc", "Sr Frontend Engineer") stays
- * and fails as an unsupported capitalised word. The stored text is never this form.
+ * The form of a sentence the checks and the judge read (D5 step 4).
+ *
+ * An Ask addresses the reader, so the tokens become "the role" and "the company",
+ * and so does the Application's own company and role title when written exactly
+ * as shown ("the Senior Frontend Engineer role"): PRD AC 2.6 says they are not
+ * claims in an Ask, which cites no facts. Only the whole name counts (the title in
+ * any case, with or without "role"; the company exactly). A
+ * shortened or altered name ("Northwind", "Northwind Labs Inc", "Sr Frontend
+ * Engineer") stays and fails as an unsupported capitalised word.
+ *
+ * A Statement is never neutralised (CR-1). Its tokens are filled with the real
+ * names, as the stored text will be, and its literal names stay as written, so
+ * "I worked at Northwind Labs" is an unsupported capitalised name to the claim
+ * check and the judge reads the employer it would be storing. A name passes in a
+ * Statement only where a cited fact states it.
+ *
+ * The stored text is never this form.
  */
-export function checkForm(text: string, target: TargetNames): string {
+export function checkForm(text: string, target: TargetNames, kind: "statement" | "ask"): string {
+  if (kind === "statement") return fillTokens(text, target)
   let form = fillTokens(text, target, true)
   const role = usableTarget(target.roleTitle) ? target.roleTitle.trim() : null
-  if (role !== null) form = form.replace(new RegExp(`(?:\\bthe\\s+)?${exactly(role)}\\s+role\\b`, "gu"), "the role")
+  if (role !== null) form = form.replace(new RegExp(`(?:\\b(?:the|an?)\\s+)?${exactly(role)}(?:\\s+role\\b)?`, "giu"), "the role")
   const company = usableTarget(target.company) ? target.company.trim() : null
   if (company !== null) form = form.replace(new RegExp(exactly(company), "gu"), "the company")
   return form
@@ -316,10 +327,14 @@ export type CheckContext = Readonly<{
  * check assumes the Ask's own verdict and a sentence that survives is marked for
  * the judge. An Ask is never released by code alone.
  *
- * Neither passes a `LetterTarget`: the exact company and role title are already
- * neutral in the check form (`checkForm`, AC 2.6), so `names_target` could only
- * misfire on a Candidate's own title that equals the posting's, and any other
- * use of a name fails as an unsupported claim.
+ * An Ask is checked with no cited facts whatever the model sent (`splitParts`
+ * empties its `factIds`), so it cannot borrow a number or a name from a fact (CR-2).
+ *
+ * Neither passes a `LetterTarget`: an Ask's exact company and role title are
+ * neutral in the check form (`checkForm`, AC 2.6), and a Statement keeps them, so
+ * they fail there as unsupported capitalised words unless a cited fact states
+ * them. `names_target` would only misfire on a Candidate's own title that equals
+ * the posting's.
  */
 export function checkParts(parts: readonly Part[], context: CheckContext): Readonly<Record<string, number>> {
   const counts: Record<string, number> = {}

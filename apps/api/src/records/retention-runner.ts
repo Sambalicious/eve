@@ -7,7 +7,7 @@ import type { RetentionRunOutcome } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { GENERATING, IN_FLIGHT, OUTREACH_STALE_RUN_MS, PENDING_DECISION, PENDING_SAMPLE, deleteDetailsLocked, isBusy, outreachRunningIds } from "./details-deletion.js"
+import { GENERATING, IN_FLIGHT, OUTREACH_STALE_RUN_MS, OutreachRunInFlightError, PENDING_DECISION, PENDING_SAMPLE, deleteDetailsLocked, isBusy, outreachRunningIds } from "./details-deletion.js"
 import { dueCreatedBefore, graceEndFrom, watDate } from "./expiry-date.js"
 import { isWaiting } from "./retention-view.js"
 
@@ -123,9 +123,15 @@ export class RetentionRunner {
     return summary
   }
 
-  /** E4.1 to E4.3: one transaction per batch; a failed batch rolls back alone and the loop goes on. */
+  /**
+   * E4.1 to E4.3: one transaction per batch; a failed batch rolls back alone and
+   * the loop goes on. A row that gained an Outreach Run in flight after the
+   * batch's snapshot is skipped, not failed (CR-9): `countSkipped` counts it as
+   * in flight from the later read, and it is excluded from the next batch.
+   */
   private async deleteInBatches(candidateId: string, bound: Date, now: Date, counts: Counts): Promise<{ failedIds: string[]; capReached: boolean; unknownFailure: boolean; pausedMidRun: boolean }> {
     const failedIds: string[] = []
+    const skippedInFlightIds: string[] = []
     for (let batch = 0; batch < RETENTION_MAX_BATCHES; batch++) {
       // E3.3: a global pause turned on during the run stops the later batches.
       if (batch > 0 && (await this.globalPaused())) return { failedIds, capReached: false, unknownFailure: false, pausedMidRun: true }
@@ -157,7 +163,8 @@ export class RetentionRunner {
                 )
               )
             )
-          if (failedIds.length > 0) query = query.where("id", "not in", failedIds)
+          const excluded = [...failedIds, ...skippedInFlightIds]
+          if (excluded.length > 0) query = query.where("id", "not in", excluded)
           const rows = await query.orderBy("created_at").orderBy("id").limit(RETENTION_BATCH_SIZE).forUpdate().skipLocked().execute()
           selected = rows.map((row) => row.id)
           const deleted = await deleteDetailsLocked(trx, candidateId, rows, now, "expiry")
@@ -171,6 +178,13 @@ export class RetentionRunner {
         if (selected.length === 0) {
           this.logger.warn(`Retention: a batch failed before selecting rows: ${errorCode(error)}`)
           return { failedIds, capReached: false, unknownFailure: true, pausedMidRun: false }
+        }
+        // CR-9: a Run claimed the row after this batch read its snapshot, so the
+        // repeated check refused the delete. The batch rolled back and nothing was
+        // lost; the row is in flight, not broken, and `countSkipped` explains it.
+        if (error instanceof OutreachRunInFlightError) {
+          skippedInFlightIds.push(...selected)
+          continue
         }
         failedIds.push(...selected)
         counts.failed += selected.length

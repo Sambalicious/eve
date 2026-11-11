@@ -98,10 +98,12 @@ revision loop rather than an edit to make a test pass.
 1. **The Ask is claim-checked.** The earlier Ask path returned before the claim check, so an Ask could carry
    "15 minutes" or "Angular". It now runs the shared check, so numbers, dates, capitalised names, listed
    skills and titles in an Ask fail. Mutation check: restoring the old shortcut fails 8 tests.
-2. **`names_target` is not applied to outreach.** Outreach passes no `LetterTarget`; the exact company and
-   "the {title} role" are neutral in the check form only. Literal names pass (PRD AC 2.6, the Gherkin "usual
-   reply" and QA fixtures all require it). Shortened or altered names still fail as unsupported capitalised
-   words. This is a deliberate departure from architecture D5 and is the one to revert if the owner disagrees.
+2. **`names_target` is not applied to outreach.** Outreach passes no `LetterTarget`; in an Ask the exact company
+   and "the {title} role" are neutral in the check form only. Literal target names pass **in an Ask** (PRD AC 2.6,
+   the Gherkin "usual reply" and QA fixtures all require it). A Statement keeps the names it writes, so it fails
+   unless a cited fact states them (CR-1). Shortened or altered names still fail as unsupported capitalised words
+   in either kind. This is a deliberate departure from architecture D5 and is the one to revert if the owner
+   disagrees.
 3. **Em dash.** Gherkin expects an em-dash sentence to be removed; the code converts it to a comma, as
    architecture r1 says. The Gherkin row is corrected at the next revision, not the code.
 4. **"Sr" abbreviation.** The Gherkin row that removes "Sr Frontend Engineer" cannot hold: the shared check
@@ -190,9 +192,10 @@ it adds no independent assurance, and the review's own section 0 still says it w
 
 Owner-visible decisions, recorded:
 
-- **`names_target` stays off for outreach.** Confirmed by the product spec: PRD AC 2.6 and the Gherkin require
-  literal company and role names in an outreach message ("the role at <company>"). Shortened or altered names
-  still fail as unsupported words.
+- **`names_target` stays off for outreach, and literal target names are allowed in an Ask only.** Confirmed by the
+  product spec (PRD AC 2.6), and narrowed by the code review: a Statement keeps the names it writes and fails
+  unless a cited fact states them, so a claim of employment at the target cannot slip through. The prompt says
+  the `{role_phrase}` and `{company_phrase}` tokens belong in the ask, not a statement.
 - **A per-Candidate run cap (residual risk R4) is a follow-up, not part of this epic.** The shared spend
   ceiling bounds cost; what it does not bound is fairness, since one session can loop writes across many
   Applications. Needs a product decision on the limit and the UX, so it belongs in its own change.

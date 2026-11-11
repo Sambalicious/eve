@@ -19,9 +19,12 @@ const ELLIPSIS = "\u2026"
  * it"): null stays null, whitespace is trimmed, and a sentence of at most
  * `OUTREACH_FIRST_FAILED_SENTENCE_MAX` (400) code points is returned unchanged.
  * Above the cap it is cut at the last whole word, so the kept words plus one
- * `…` total at most the cap: never inside a character, never mid-word, and no
- * em dash is introduced by the cut. A single unbroken token longer than the cap
- * has no whole word to cut at, so it returns null and the sentence is withheld.
+ * `…` total at most the cap: never inside a character and never mid-word. The
+ * cut adds no em dash, but it can leave one the sentence already had as the last
+ * kept character before the `…`; that cannot happen today, because the write
+ * schema's 400 UTF-16 unit limit refuses an over-long element first. A single
+ * unbroken token longer than the cap has no whole word to cut at, so it returns
+ * null and the sentence is withheld.
  *
  * In practice the write schema's 400 UTF-16 unit limit already refuses an
  * over-long element, so this is defence in depth for a later schema change.

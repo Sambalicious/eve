@@ -389,6 +389,27 @@ describe("Outreach section: Run states and notices (AC 7.3, 7.9, 7.10, 10.2, 11.
     expect(clipboardWrite).toHaveBeenCalledWith(`Hi Amara Okafor,\n\n${OUTREACH_BODIES.referral_request}`)
   })
 
+  it("a pause keeps the stored blocked cause and its quote, shown with the pause note above them (CR-3)", async () => {
+    const sentence = "I built the merchant dashboard in Angular."
+    await openPanel(
+      { items: { referral_request: blockedItem("referral_request", sentence) } },
+      { controls: { controls: controls({ globalPaused: true }) } }
+    )
+    const referral = await panel()
+
+    // outreach-pause-and-cost.feature: no Run starts, and the earlier blocked
+    // cause and its quote are still shown, beside the pause line.
+    expect(within(referral).getByText(/Eve is paused, so the referral request wasn't written/)).toBeVisible()
+    expect(within(referral).getByText(/The referral request wasn't kept/)).toBeVisible()
+    expect(within(referral).getByText("The first sentence that failed Eve's checks:")).toBeVisible()
+    expect(within(referral).getByRole("blockquote")).toHaveTextContent(sentence)
+
+    const pauseNote = within(referral).getByText(/Eve is paused, so the referral request wasn't written/).closest("[data-slot=alert]")
+    const cause = within(referral).getByText(/The referral request wasn't kept/).closest("[data-slot=alert]")
+    expect(pauseNote).not.toBe(cause)
+    expect(pauseNote!.compareDocumentPosition(cause!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it("the cost pause shows C-OM-32 with its cost link", async () => {
     await openPanel(
       { items: { referral_request: readyItem("referral_request") } },

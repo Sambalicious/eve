@@ -58,6 +58,20 @@ export async function outreachRunning(trx: CandidateTx, candidateId: string, app
 }
 
 /**
+ * EPIC-0014 D3 (CR-9): the row gained an Outreach Run in flight between the
+ * batch that selected it and the lock this deletion takes. The caller's
+ * transaction rolls back and nothing is deleted, so the row is not a failure:
+ * expiry counts it as skipped in flight, through the same read it already uses
+ * to explain every other skip.
+ */
+export class OutreachRunInFlightError extends Error {
+  constructor() {
+    super("deleteDetailsLocked: an Outreach Run is in flight")
+    this.name = "OutreachRunInFlightError"
+  }
+}
+
+/**
  * The one deletion of detailed records (AC 10.3, PRD E2.1 to E2.3), shared by
  * the manual endpoint and automatic expiry so the two cannot drift.
  *
@@ -79,7 +93,7 @@ export async function deleteDetailsLocked(trx: CandidateTx, candidateId: string,
   const targets = rows.map((row) => row.id)
   if (targets.length === 0) return { deletedIds: [], fileNames: [] }
   // EPIC-0014 D3: the check is repeated here, so a caller that forgets cannot delete under an Outreach Run.
-  if (await outreachRunning(trx, candidateId, targets, now)) throw new Error("deleteDetailsLocked: an Outreach Run is in flight")
+  if (await outreachRunning(trx, candidateId, targets, now)) throw new OutreachRunInFlightError()
   const latest = await trx
     .selectFrom("outcome")
     .select(["application_id", "type"])

@@ -394,12 +394,12 @@ export function buildOutreachPrompt(input: Readonly<{
   ].join("\n")
 }
 
+/** CR-1: the two fill-in tokens are the Ask's device. A Statement may name only what a cited fact states. */
+const STATEMENT_TOKENS = "A statement must not use {role_phrase} or {company_phrase}: those tokens belong in the ask only."
+
 /** What each Kind asks for (D5, D7). Wording is guidance only: code decides validity. */
 const KIND_GUIDANCE: Readonly<Record<OutreachKind, string>> = {
-  referral_request:
-    "A referral request: one or two statements that show the work this role needs, then exactly one ask. The ask asks the reader whether they would be open to referring the candidate for {role_phrase} at {company_phrase}, and says there is no pressure if the answer is no.",
-  introduction:
-    "A short introduction: one or two statements that show the work this role needs, then exactly one ask. The ask asks for a short conversation, or to be pointed to the right person, about {role_phrase} at {company_phrase}.",
-  application_note:
-    "An application note: two or three statements only. Write no ask, no greeting and no sign-off.",
+  referral_request: `A referral request: one or two statements that show the work this role needs, then exactly one ask. The ask asks the reader whether they would be open to referring the candidate for {role_phrase} at {company_phrase}, and says there is no pressure if the answer is no. ${STATEMENT_TOKENS}`,
+  introduction: `A short introduction: one or two statements that show the work this role needs, then exactly one ask. The ask asks for a short conversation, or to be pointed to the right person, about {role_phrase} at {company_phrase}. ${STATEMENT_TOKENS}`,
+  application_note: `An application note: two or three statements only. Write no ask, no greeting and no sign-off. ${STATEMENT_TOKENS}`,
 }

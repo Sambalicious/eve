@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { OUTREACH_BUDGETS, OUTREACH_GREETING_RESERVE, OUTREACH_KINDS, READER_NAME_MAX, type OutreachKind, composeOutreachText, outreachLength } from "@eve/contracts"
 
 import type { StoredSection } from "../db/schema.js"
-import { postingGuard } from "../documents/document-claims.js"
+import { postingGuard, validateDocument } from "../documents/document-claims.js"
 import { factsOf } from "../documents/document-generation.js"
 import { meaningKey } from "../documents/line-text.js"
 import {
@@ -234,15 +234,97 @@ describe("the Ask goes through the shared claim check with nothing to cite (D5, 
   })
 })
 
-describe("the Application's own company and role are not claims, and no other name is (AC 2.6)", () => {
-  it("checks a statement that names the role and company exactly as shown, citing a fact", () => {
+describe("the Application's own company and role are exempt in an Ask only (AC 2.6, CR-1)", () => {
+  it("removes a statement that names the role and company exactly as shown, when no cited fact states them", () => {
     const { parts } = run([
       F1,
       statement("I am interested in the Senior Frontend Engineer role at Northwind Labs, and I was a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024.", "F2"),
       REFERRAL_ASK,
     ])
-    expect(parts[1]!.removed).not.toBe("claim")
-    expect(parts[1]!.removed).not.toBe("outreach_rules")
+    expect(parts[1]!.removed).toBe("claim")
+  })
+
+  it.each([
+    ["a claim of employment at the target company", "I worked at Northwind Labs for 5 years."],
+    ["a claim of employment at the target company written with the company token", "I worked at {company_phrase} for 5 years."],
+    ["a claim of the target role at the target company", "I was a Senior Frontend Engineer at Northwind Labs for 5 years."],
+  ])("ends blocked for %s in a Statement", (_case, text) => {
+    // F6 states "5 years" at another employer: only the target's name is unsupported, as in the reviewer's probe.
+    const section: StoredSection = { ...SECTION, facts: [...SECTION.facts, { id: "F6", text: "Frontend Engineer for 5 years at Brightwave Ltd", sourceQuote: null }] }
+    const context: CheckContext = { ...CONTEXT, facts: new Map(factsOf(section)), wording: new Map(section.facts.map((fact) => [fact.id, fact.text] as const)) }
+    const parts = splitParts([statement(text, "F6"), REFERRAL_ASK], (alias) => alias, TARGET)
+    checkParts(parts, context)
+    const items = judgeItems(parts, context.facts)
+    expect(parts[0]!.removed).toBe("claim")
+    expect(items.every((item) => item.line.factIds.length === 0)).toBe(true)
+    const supported = new Set(items.map((item) => meaningKey(item.line.text, item.line.factIds)))
+    applyVerdicts(parts, context, supported)
+    const result = finishPipeline(parts, "referral_request", TARGET, 1)
+    expect(result.outcome).toBe("blocked")
+    expect(firstFailedQuote(parts)).toBe(text)
+  })
+
+  it("keeps the target name in the text the checks and the judge read for a Statement", () => {
+    const parts = splitParts([statement("I worked at Northwind Labs for 5 years.", "F1"), statement("I like {company_phrase}.", "F1")], (alias) => alias, TARGET)
+    expect(parts[0]!.checkText).toBe("I worked at Northwind Labs for 5 years.")
+    expect(parts[1]!.checkText).toBe("I like Northwind Labs.")
+  })
+
+  it.each([
+    ["the company and the role title in any case", "I'd love to join Northwind Labs as a senior frontend engineer."],
+    ["the company and the role title as shown", "I'd love to join Northwind Labs as a Senior Frontend Engineer."],
+    ["the exact title with the word role", "Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs?"],
+  ])("passes an Ask that names %s when its wording is otherwise supported", (_case, text) => {
+    const { parts, result } = run([F1, ask(text)])
+    expect(parts[1]!.removed).toBeNull()
+    expect(result.outcome).toBe("ready")
+  })
+
+  it("still removes an Ask that names the target and adds a number or another name", () => {
+    expect(run([F1, ask("I'd love to join Northwind Labs, where I could speak for 15 minutes.")]).parts[1]!.removed).toBe("claim")
+    expect(run([F1, ask("I'd love to join Northwind Labs and work with Contoso.")]).parts[1]!.removed).toBe("claim")
+  })
+
+  it("leaves a Tailored Document line that names its target exactly as before: names_target", () => {
+    const content = {
+      kind: "cover_letter",
+      greeting: "Dear Hiring Team,",
+      opening: null,
+      paragraphs: [{ text: "I worked at Northwind Labs for 5 years.", factIds: ["F1"] }],
+      closingLine: null,
+      closing: "Kind regards,",
+    } as const
+    const target = { employer: TARGET.company, roleTitle: TARGET.roleTitle }
+    expect(validateDocument(content, CONTEXT.facts, target)).toMatchObject({ ok: false, reason: "names_target" })
+    expect(validateDocument(content, CONTEXT.facts, null)).toMatchObject({ ok: false, reason: "unsupported_claim" })
+  })
+
+  it("an Ask cites no facts, whatever the model sent", () => {
+    const parts = splitParts([{ kind: "ask", text: "Would you be open to a short chat?", factIds: ["F1", "F3"] }], (alias) => alias, TARGET)
+    expect(parts[0]!.factIds).toEqual([])
+  })
+
+  it("does not let an Ask borrow a number or a name from the facts it claims to cite (CR-2)", () => {
+    const text = "Would you refer me for {role_phrase}, given my 5 years building React dashboards at Brightwave Ltd?"
+    const cited = { kind: "ask", text, factIds: ["F1"] } as const
+    const { parts, items, result } = run([F3, cited], "referral_request")
+    expect(parts[1]!.removed).toBe("claim")
+    expect(items).toEqual([])
+    expect(result.outcome).toBe("blocked")
+    const numbered = run([F3, { kind: "ask", text: "Could we talk for 6 minutes about {role_phrase}?", factIds: ["F3"] }], "introduction")
+    expect(numbered.parts[1]!.removed).toBe("claim")
+    expect(numbered.result.outcome).toBe("blocked")
+  })
+
+  it("sends an Ask that cites facts to the judge as a line with no facts", () => {
+    const { items } = run([F1, { kind: "ask", text: "Would you be open to a short chat?", factIds: ["F1"] }])
+    expect(items.map((item) => item.line.factIds)).toEqual([[]])
+    expect(items[0]!.facts).toEqual([])
+  })
+
+  it("an Ask citing a fact cannot use that fact's currency figure to pass the pay rule", () => {
+    const { parts } = run([F1, { kind: "ask", text: "Would you refer me, as I saved $40k a year?", factIds: ["F5"] }])
+    expect(parts[1]!.removed).toBe("outreach_rules")
   })
 
   it.each([
@@ -268,18 +350,20 @@ describe("the Application's own company and role are not claims, and no other na
     expect(parts[1]!.removed).toBe("claim")
   })
 
-  it("never lets a proper name reach the checks or the judge", () => {
+  it("never lets the exact name reach the checks or the judge from an Ask", () => {
     const { parts, items } = run([F1, REFERRAL_ASK])
-    for (const part of parts) expect(part.checkText).not.toMatch(/Northwind|Senior Frontend Engineer role/)
+    expect(parts[1]!.checkText).not.toMatch(/Northwind|Senior Frontend Engineer/)
     for (const item of items) expect(item.line.text).not.toMatch(/Northwind|Senior Frontend/)
   })
 
-  it("fills the tokens in the output and neutralises the exact names only in the check form", () => {
+  it("fills the tokens in the output and neutralises the exact names only in an Ask's check form", () => {
     expect(fillTokens("Refer me for {role_phrase} at {company_phrase}.", TARGET)).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
-    expect(checkForm("Refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET)).toBe("Refer me for the role at the company.")
-    expect(checkForm("Refer me for {role_phrase} at {company_phrase}.", TARGET)).toBe("Refer me for the role at the company.")
-    expect(checkForm("I like Northwind.", TARGET)).toBe("I like Northwind.")
-    expect(checkForm("I like Northwind Labs Inc.", TARGET)).toBe("I like the company Inc.")
+    expect(checkForm("Refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET, "ask")).toBe("Refer me for the role at the company.")
+    expect(checkForm("Refer me for {role_phrase} at {company_phrase}.", TARGET, "ask")).toBe("Refer me for the role at the company.")
+    expect(checkForm("I like Northwind.", TARGET, "ask")).toBe("I like Northwind.")
+    expect(checkForm("I like Northwind Labs Inc.", TARGET, "ask")).toBe("I like the company Inc.")
+    expect(checkForm("Refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET, "statement")).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
+    expect(checkForm("Refer me for {role_phrase} at {company_phrase}.", TARGET, "statement")).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
   })
 
   it("falls back to the role and the company for a null, over-long or unusable name", () => {

@@ -22,9 +22,9 @@ import { OutreachService } from "./outreach.service.js"
  *
  * A malformed id, an unknown kind, a missing or another Candidate's Application
  * and an Application whose details are deleted are all the same `404 not_found`
- * (section 2, "The 404 rule"). No Outreach route answers 409: 500 while the
- * details are being deleted waits on the Application row lock and then answers
- * normally or 404.
+ * (section 2, "The 404 rule"). No Outreach route answers 409. A request that
+ * arrives while the details are being deleted waits on the Application row lock
+ * and then answers normally, or 404 once the deletion has committed.
  */
 @Controller("v1/applications")
 export class OutreachController {
@@ -48,9 +48,13 @@ export class OutreachController {
   @Put(":id/outreach/:kind/reader-name")
   @Header("cache-control", "no-store")
   setReaderName(@Param("id") id: string, @Param("kind") kind: string, @Body() body: unknown): Promise<OutreachItem> {
+    // The path is read before the body (section 2, step 3 before step 4), so a malformed id or an unknown
+    // kind answers `404 not_found` even when the body is malformed too, rather than relying on the body's 400.
+    const applicationId = uuid(id)
+    const parsedKind = outreachKind(kind)
     // A malformed body, a non-object, a missing key, an unknown extra key or a non-string is `400 bad_request`.
     const request = parseRequest(readerNameRequestSchema, body)
-    return this.service.setReaderName(uuid(id), outreachKind(kind), request.readerName)
+    return this.service.setReaderName(applicationId, parsedKind, request.readerName)
   }
 }
 

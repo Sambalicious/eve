@@ -78,7 +78,10 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     constraint outreach_message_text_all_or_none check (
       (body is null) = (sentences is null) and (body is null) = (profile_version is null) and (body is null) = (written_at is null)),
     constraint outreach_message_run_pair check ((run_status = 'running') = (run_id is not null and run_started_at is not null)),
-    constraint outreach_message_failed_sentence_blocked check (first_failed_sentence is null or (last_failure = 'blocked' and run_status = 'idle')),
+    -- A sentence exists only with the blocked cause on an idle row (D13). "is not
+    -- distinct from", not "=": with a null cause last_failure = 'blocked' is null,
+    -- which makes the whole check null, and a CHECK passes on null.
+    constraint outreach_message_failed_sentence_blocked check (first_failed_sentence is null or (last_failure is not distinct from 'blocked' and run_status is not distinct from 'idle')),
     constraint outreach_message_failed_sentence_form check (first_failed_sentence is null or (
       char_length(first_failed_sentence) between 1 and 400
       and first_failed_sentence !~ '^\\s'
