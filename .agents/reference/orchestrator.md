@@ -5,6 +5,11 @@ policies that must never be missed.
 
 ## Pipeline
 
+The diagram and the step numbering live in [pipeline.md](pipeline.md). This file carries the rules
+that sit around it; the pipeline file carries the shape.
+
+## Pipeline steps
+
 ### Bounded implementation runs
 
 For an explicitly requested implementation or repair run, use
@@ -124,7 +129,8 @@ If 3 rounds end with blockers left, stop and surface them to the user.
 ## Artifacts live in the epic, not in a worktree
 
 Every review writes under `epics/active/<EPIC>/reviews/` inside the branch that will ship:
-`design-review.md`, `security-review.md`, `code-review.md`, `test-plan.md`. Screenshots and captured
+`design-review.md`, `security-review.md`, `code-review.md`, `test-plan.md`.
+The tree in [output-files.md](output-files.md) shows the same folder. Screenshots and captured
 reports go beside them in the same folder, named for the state they show. A review written into a
 throwaway worktree is evidence that disappears with `worktree remove`, which happened on EPIC-0014:
 the security re-check and 58 screenshots existed only there.

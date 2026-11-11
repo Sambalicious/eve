@@ -28,3 +28,9 @@ test("the allowance is inclusive", () => {
     true
   )
 })
+
+test('a non-numeric allowance fails instead of disabling the check', () => {
+  const report = staleReport({ behind: 1, modelsDiffer: false, maxBehind: Number('abc') });
+  assert.equal(report.ok, false);
+  assert.match(report.problems.join(' '), /--max-behind must be a number/);
+});
