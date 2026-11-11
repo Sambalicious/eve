@@ -142,3 +142,27 @@ Recorded so the next gate report does not rediscover them as gaps.
 **Inherited red tests, not this branch:** `lead` in the RLS catalog (4), `cross-candidate` (2, plus the 3
 outreach registry entries this branch adds), `simplify-eve-migration` (1). They fail identically on
 `origin/main`.
+
+## Final gate on f9bfe6c2 (2026-11-11)
+
+Verdict: **FAIL**, on two findings, with everything else resolved, waived or inherited.
+
+1. **Product defect, AC 3.4.** `OUTREACH_SYSTEM_PROMPT` never tells the model to write in English. The
+   gate spec asserts it, so the test is right and the prompt is wrong. Fixing in the prompt, not the test.
+2. **Fixture defect.** The Playwright journey's `getByText("Copied")` matches the button and the live
+   region at once. Scoping it to the button.
+
+Resolved since the earlier gate: the three route registry entries, the AC 11.2 conflict (by the feature
+correction), the six coverage ACs (now tested), and all five waivers stand with their reasons.
+
+Inherited and unrelated (reproduced on `latest-main`): `lead` in the RLS catalogue (4), the three
+`/v1/leads` registry entries (2), `simplify-eve-migration` (1). They belong to the separate `lead` fix.
+
+Invariants the gate verified by reading code and schema, all holding: forced RLS and catalogue membership;
+the table named only by the repository plus the two allowed deletion paths; `first_failed_sentence` only
+with blocked and cleared on the next Run; the Ask cannot carry a number or a name; the Reader name never
+reaches Anthropic; a `{...}` token withholds the quote; copy and mailto send nothing.
+
+After the two fixes, verification is the full api unit suite, the AC 3.4 spec, the outreach integration
+suite, the web suite and the Playwright journey. A further independent gate is not planned unless one of
+those fails; if the owner wants the protocol's fresh gate on the final commit, it is one dispatch.

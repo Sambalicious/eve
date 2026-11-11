@@ -62,7 +62,8 @@ test("OM14-E2E-01 the three kinds are readable, one copies exactly and one opens
   // Copy puts exactly the Ready text on the clipboard, with its greeting and line break (AC 6.1, AC 6.2).
   await section.getByRole("button", { name: /^Copy/ }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(referralText)
-  await expect(section.getByText(OUTREACH.copied)).toBeVisible()
+  // The button and the live region both say "… copied", so read the button by role.
+  await expect(section.getByRole("button", { name: /^Copied/ })).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain("Eve")
 
   // Open in email is an ordinary mailto link with no recipient whose body is the text (AC 6.3).
