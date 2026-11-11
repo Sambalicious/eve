@@ -280,6 +280,15 @@ export function outreachMailtoHref(input: { kind: OutreachKind; text: string; ro
 const UNFILLED_TOKEN = /\{[^{}\s]*\}/u
 
 /**
+ * Whether a sentence holds an unfilled `{...}` placeholder token. The api stores
+ * a blocked Run's sentence as the model wrote it, token included; this is the one
+ * test that keeps such a sentence off the page (CURRENT.md decision 8).
+ */
+export function hasUnfilledPlaceholder(text: string): boolean {
+  return UNFILLED_TOKEN.test(text)
+}
+
+/**
  * The quote to render, or null (section 5.2; AC 11.3 and CURRENT.md decision 8).
  * Returns the sentence only with `lastFailure: "blocked"`, when it is non-null,
  * and when it holds no unfilled `{...}` placeholder. Otherwise the cause line
@@ -288,7 +297,7 @@ const UNFILLED_TOKEN = /\{[^{}\s]*\}/u
 export function quotableFailedSentence(item: OutreachItem): string | null {
   if (item.lastFailure !== "blocked") return null
   if (item.firstFailedSentence === null) return null
-  if (UNFILLED_TOKEN.test(item.firstFailedSentence)) return null
+  if (hasUnfilledPlaceholder(item.firstFailedSentence)) return null
   return item.firstFailedSentence
 }
 

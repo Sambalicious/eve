@@ -536,6 +536,27 @@ describe("outreach-write-again.feature: the 202 write and polling", () => {
     await settle("referral_request")
     expect(await countAiCalls("outreach_message")).toBe(1)
   })
+
+  // outreach-blocked-quote.feature: "Starting the next Run hides and clears the quote" (AC 7.4, 7.10).
+  // The claim is the only writer that may clear the sentence, and it must do so before the new Run can fail,
+  // so the stored cause and sentence are gone while the Run is still in flight.
+  it("clears the stored blocked cause and first failed sentence in the claim (AC 7.4, 7.10)", async () => {
+    await readyToWrite()
+    await seedOutreach(APPLICATION_ID, "referral_request", { readerName: "Amara Okafor", body: BODY_REFERRAL, lastFailure: "blocked", firstFailedSentence: BLOCKED_SENTENCE })
+    anthropic.replyWithObjectWhenReleased(USUAL_REFERRAL)
+    anthropic.replyWithObject(SUPPORTS_ALL)
+    const started = await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(202)
+    await anthropic.waitForHeld(1)
+    expect(started.body).toMatchObject({ status: "running", lastFailure: null, firstFailedSentence: null })
+    const stored = await sql<{ last_failure: string | null; first_failed_sentence: string | null }>`
+      select last_failure, first_failed_sentence from outreach_message
+      where application_id = ${APPLICATION_ID} and kind = 'referral_request'
+    `.execute(database.db)
+    expect(stored.rows[0]).toEqual({ last_failure: null, first_failed_sentence: null })
+    expect(itemOf((await readOutreach()).items, "referral_request")).toMatchObject({ status: "running", lastFailure: null, firstFailedSentence: null })
+    anthropic.releaseHeld()
+    await settle("referral_request")
+  })
 })
 
 describe("outreach-reader-name.feature: the Reader name", () => {

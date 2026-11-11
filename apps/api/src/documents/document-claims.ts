@@ -197,10 +197,10 @@ export function postingGuard(
 /**
  * Where a line sits: the bridge allowance differs by section (design 1b, 1c).
  * EPIC-0014 D5 adds `outreach_ask`: one Ask sentence of an Outreach text, which
- * cites no facts, names the target on purpose and is decided by the meaning
- * check. It is treated like `education` for `judgedKind` (the claim check alone;
- * it never demands a judge verdict on its own). No documents line uses it, so
- * every existing decision is unchanged (AC 13.1).
+ * cites no facts. It is treated like `education` for `judgedKind` (the claim
+ * check alone; it never demands a judge verdict on its own), so any number, date,
+ * capitalised name, listed skill, title or qualification in it still fails. No
+ * documents line uses it, so every existing decision is unchanged (AC 13.1).
  */
 export type LineKind = "summary" | "experience_heading" | "experience_bullet" | "skills" | "education" | "letter_paragraph" | "outreach_ask"
 
@@ -359,9 +359,10 @@ export function checkSentence(
   meaningChecked: ReadonlySet<string> = new Set(),
   kind: LineKind = "outreach_ask",
   posting: PostingGuard | null = null,
-  wording: FactWording = null
+  wording: FactWording = null,
+  extraOpeners: ReadonlySet<string> | null = null
 ): DocumentValidation {
-  return checkLine(line, facts, target, contact, meaningChecked, kind, posting, null, wording) ?? { ok: true }
+  return checkLine(line, facts, target, contact, meaningChecked, kind, posting, null, wording, extraOpeners) ?? { ok: true }
 }
 
 /**
@@ -470,7 +471,8 @@ function checkLine(
   kind: LineKind = "experience_bullet",
   posting: PostingGuard | null = null,
   allowance: DirectionAllowance | null = null,
-  wording: FactWording = null
+  wording: FactWording = null,
+  extraOpeners: ReadonlySet<string> | null = null
 ): DocumentValidation | null {
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
@@ -482,11 +484,6 @@ function checkLine(
     const unsourced = unsourcedQuotationIn(line.text, quotationSources(line, facts, posting))
     if (unsourced !== null) return unsupportedClaim(line, [unsourced], "unsourced_quote")
   }
-  // EPIC-0014 D5: an Ask cites no facts, names the target on purpose ("the Senior Frontend Engineer role
-  // at Northwind Labs") and states nothing about the Candidate, so code refuses only a contact detail or
-  // an unsourced quotation (both above). Its wording is the meaning check's decision, made by the outreach
-  // pipeline, which always sends it. Reached only for outreach lines: no documents line passes this kind.
-  if (kind === "outreach_ask") return null
   // EPIC-0012 rule 4 (design 2e): names_target ran on the full line first. Then one exactly quoted
   // direction span is removed before the claim and number checks, so the employer's goal is not read as a
   // claim about the Candidate. An unquoted or altered quote stays in and fails as before.
@@ -524,8 +521,13 @@ function checkLine(
   // meaning check can see needs an explicit supported: true. Headings and education are not sent to the
   // judge, so they keep the claim check alone (the backend writes headings; education is claim-checked).
   const mechanical = !directionUsed && isMechanicalLine(checked, line.factIds, facts, wording, kind)
-  const judgedKind = kind !== "experience_heading" && kind !== "education"
-  const unsupported = factClaimsMissing(checked, support, { documentWords: true, meaningChecked: alreadyJudged })
+  // EPIC-0014 D5: an Ask is claim-checked with nothing to cite and, like education, never demands a judge verdict here.
+  const judgedKind = kind !== "experience_heading" && kind !== "education" && kind !== "outreach_ask"
+  const unsupported = factClaimsMissing(checked, support, {
+    documentWords: true,
+    meaningChecked: alreadyJudged,
+    ...(extraOpeners === null ? {} : { extraOpeners }),
+  })
   if (unsupported.length === 0) {
     // EPIC-0012 rule 2 (Revision 2, R8): an added scope verb only passes unjudged inside a mechanical line.
     const cited = line.factIds.map((id) => facts.get(id) ?? "")
