@@ -1,4 +1,5 @@
 # r1: blocked runs quote the first failed sentence; gaps G1 to G12 closed
+# r5: notice is not an alert
 # Source: EPIC-0014 prd.r1.md, user story 7 (and 4); AC 2.10, AC 7.1 to 7.9, the AC 8 states Writing, Ready with
 #         notice, Not written with notice and Stale, AC 11.1 to 11.3 (the C-OM-14 and C-OM-20 to C-OM-38 failure
 #         copy), and the orchestrator decisions G2 (tabs) and G8 (no confirmation before Write again). Pause and
@@ -20,8 +21,9 @@
 # - "the usual reply" for the Referral request: the F1 statement, the F3 statement and the ask "Would you be open
 #   to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer
 #   is no?"
-# - "notice <C-OM-n>": the cause notice for that copy ID, shown beside the block as an alert. "plus C-OM-30" means
-#   "Your earlier {kind} is unchanged" is appended to it.
+# - "notice <C-OM-n>": the cause notice for that copy ID, shown beside the block as a static notice with no alert role (design-spec.r1.md section 12). The section's
+#   single polite live region speaks its cause line when a Run ends during the visit; a notice already stored when
+#   the page opens is not announced. "plus C-OM-30" means "Your earlier {kind} is unchanged" is appended to it.
 # - <copy:C-OM-n> and "the writing line": the Copywriter's final string. "the Run's own action" is the action
 #   column of PRD section 11 for that notice.
 # - "block": the panel of one Kind in the Outreach section. The section is a tablist (decision G2); a step that names
@@ -168,11 +170,25 @@ Feature: Write again and keep the last good text
     And notice C-OM-22 is not shown
 
   @happy @ac-11.2
-  Scenario: A cause notice is an alert beside the block
+  # r5: this follows design-spec.r1.md section 12. The notice is a static panel with its role removed, so it is not an
+  # alert and is not announced a second time. The section's single polite live region (role=status, aria-live=polite)
+  # speaks the cause line once, when the Run ends during the visit.
+  Scenario: A cause notice is a static notice beside the block and its cause line is announced by the section live region
+    Given the "Referral request" has no Ready text
+    And the next Referral request reply is not in the shape the api expects
+    When the Candidate writes the "Referral request" and the Run ends "invalid_output"
+    Then the section live region announces notice C-OM-24 once
+    And the notice has no alert role and no live role of its own
+    And no page-level alert is raised for the notice
+    And it is shown beside the "Referral request" block and not as a toast
+
+  @happy @ac-11.2 @ac-7.4
+  Scenario: A cause notice already stored when the page opens is shown but not announced
     Given the "Referral request" has no Ready text and a Run that ended "invalid_output"
     When the Candidate opens the Northwind Labs Application detail page
-    Then notice C-OM-24 is announced as an alert
-    And it is shown beside the "Referral request" block and not as a toast
+    Then the "Referral request" block shows notice C-OM-24 beside the block
+    And the section live region announces nothing about it
+    And the notice has no alert role
 
   # ══════════════════════════════════════════════════════════════
   Rule: While a Run is in flight the block says so and the old text stays usable
@@ -312,7 +328,7 @@ Feature: Write again and keep the last good text
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1 (7 Rules)
-# Total scenarios:   24  (outlines counted once; 24 automated, 0 @manual)
+# Total scenarios:   25  (outlines counted once; 25 automated, 0 @manual)
 # Path coverage:     happy, sad, boundary, duplicate (double click, second tab) and concurrent (two Kinds), both tagged @sad or @happy
 # Gaps:              None for AC 2.10, 7.1 to 7.9, 11.2, 11.3 and decisions G2, G8. Pause endings (AC 7.2, 10.3) are in
 #                    outreach-pause-and-cost.feature. The blocked ending and AC 11.1 are in

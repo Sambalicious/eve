@@ -466,22 +466,33 @@ describe("QA EPIC-0009: read rule, deletion and isolation (@ac-8.4, @ac-8.5, TM-
   })
 })
 
-describe("QA EPIC-0009: migration 0039 on this database (@ac-6.3, marker)", () => {
+describe("QA EPIC-0009: migration 0039 on this database and the newest migration after it (@ac-6.3, marker)", () => {
   it("0039 is applied: its marker is recorded and the three columns exist", async () => {
     expect((await sql`select 1 from migration_marker where name = '0039-blocked-claim-cause'`.execute(database.db)).rows).toHaveLength(1)
     const columns = await sql<{ column_name: string }>`select column_name from information_schema.columns where table_name = 'application' and column_name like 'blocked_claim%' order by column_name`.execute(database.db)
     expect(columns.rows.map((c) => c.column_name)).toEqual(["blocked_claim", "blocked_claim_cause", "blocked_claim_more_terms", "blocked_claim_terms"])
   })
 
-  it("@ac-6.3: re-running 0039 (down, then up) leaves a pre-release blocked row as it was, with no cause", async () => {
+  it("@ac-6.3: rolling back the newest migration and re-applying it restores its marker and leaves a pre-release blocked row as it was, with no cause", async () => {
     const id = await blockedRow()
     const before = await row(id)
-    const migrator = new Migrator({ db: database.db as never, provider: { getMigrations: async () => migrationsFor({ operatorGoogleSub: "unused-at-0039" }) } })
+    // The newest migration is read from the list, never hard-coded: a later epic may add one.
+    const context = { operatorGoogleSub: "unused-at-0039" }
+    const names = Object.keys(migrationsFor(context)).sort((a, b) => a.localeCompare(b))
+    const newest = names[names.length - 1]!
+    const previous = names[names.length - 2]!
+    const markerCount = async (name: string) => (await sql`select 1 from migration_marker where name = ${name}`.execute(database.db)).rows.length
+    const migrator = new Migrator({ db: database.db as never, provider: { getMigrations: async () => migrationsFor(context) } })
+    expect(await markerCount(newest)).toBe(1)
     const down = await migrator.migrateDown()
     expect(down.error).toBeUndefined()
-    expect(down.results?.[0]).toMatchObject({ migrationName: "0039-blocked-claim-cause", direction: "Down", status: "Success" })
+    expect(down.results?.[0]).toMatchObject({ migrationName: newest, direction: "Down", status: "Success" })
+    // Rolling back the newest migration removes its marker and leaves the previous one in place.
+    expect(await markerCount(newest)).toBe(0)
+    expect(await markerCount(previous)).toBe(1)
     const up = await migrator.migrateToLatest()
     expect(up.error).toBeUndefined()
+    expect(await markerCount(newest)).toBe(1)
     const after = await row(id)
     expect(after).toEqual(before)
     expect(after).toMatchObject({ state: "documents_blocked", blocked_document: "cover_letter", blocked_claim: ZORVEX, blocked_claim_cause: null, blocked_claim_terms: null, blocked_claim_more_terms: null })

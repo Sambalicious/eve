@@ -55,7 +55,9 @@ test("OM14-E2E-01 the three kinds are readable, one copies exactly and one opens
   const textbox = section.getByRole("textbox", { name: /^Text of the referral request/ })
   await expect(textbox).toHaveValue(referralText)
   await expect(section.getByText(OUTREACH.count(codePoints(referralText), 600))).toBeVisible()
-  await expect(section.getByText("Profile version 1")).toBeVisible()
+  // The three panels stay mounted, so scope the profile version to the selected tabpanel.
+  const referralPanel = section.getByRole("tabpanel", { name: new RegExp(`^${OUTREACH.referralLabel}`) })
+  await expect(referralPanel.getByText("Profile version 1")).toBeVisible()
 
   // Copy puts exactly the Ready text on the clipboard, with its greeting and line break (AC 6.1, AC 6.2).
   await section.getByRole("button", { name: /^Copy/ }).click()

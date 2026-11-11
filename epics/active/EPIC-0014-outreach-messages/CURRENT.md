@@ -88,3 +88,57 @@ It should be fixed in its own change before QA can report a clean run.
 
 - `prd.r1.md`: the quote label is `C-OM-53`, not `C-OM-39` (that id is the character count in the deck). The PM's document was corrected in place with a note at the top rather than re-issued as r2; the Gherkin features and the deck were already on `C-OM-53`.
 - AC 4.4 (`over_budget`) can no longer fire for an Application note: with the 400-code-point per-sentence limit, a single statement fits the 450 body budget and a second is dropped before the budget check fails. The AC still holds for the Referral request and the Introduction. Accepted as a property of the limits, not a gap; QA should not assert `over_budget` on the note kind.
+
+## Late lead handoff and its deviations (2026-11-11)
+
+A lead agent from the earlier dispatch finished after integration and changed four behaviours. They are
+recorded here because three of them contradict Gherkin rows, and Gherkin corrections must go through the
+revision loop rather than an edit to make a test pass.
+
+1. **The Ask is claim-checked.** The earlier Ask path returned before the claim check, so an Ask could carry
+   "15 minutes" or "Angular". It now runs the shared check, so numbers, dates, capitalised names, listed
+   skills and titles in an Ask fail. Mutation check: restoring the old shortcut fails 8 tests.
+2. **`names_target` is not applied to outreach.** Outreach passes no `LetterTarget`; the exact company and
+   "the {title} role" are neutral in the check form only. Literal names pass (PRD AC 2.6, the Gherkin "usual
+   reply" and QA fixtures all require it). Shortened or altered names still fail as unsupported capitalised
+   words. This is a deliberate departure from architecture D5 and is the one to revert if the owner disagrees.
+3. **Em dash.** Gherkin expects an em-dash sentence to be removed; the code converts it to a comma, as
+   architecture r1 says. The Gherkin row is corrected at the next revision, not the code.
+4. **"Sr" abbreviation.** The Gherkin row that removes "Sr Frontend Engineer" cannot hold: the shared check
+   folds `sr` to `senior` deliberately. The Gherkin row is corrected.
+
+Rule exemptions kept, each only when a cited fact states the same text: domain-shaped technology names, an
+all-caps pair such as REST API, and a currency figure. "High availability" and an employer named Visa also pass.
+
+### Concurrency note
+
+This handoff landed while the Flash smoke gate was running in the same worktree. Its result is therefore
+stale and is not used as evidence. The authoritative gate runs on the commit after this one.
+
+## Gate tolerances and waivers (2026-11-11)
+
+Recorded so the next gate report does not rediscover them as gaps.
+
+**Waived, with the reason:**
+
+- **AC 10.5, outreach spend shown separately in Settings.** Reuses the `"document generation"` cost action,
+  by the orchestrator decision in this file. A separate ledger purpose needs a new label and a web-first
+  deploy order, which the architecture rejected to avoid a mixed-version window. Settings therefore shows
+  outreach spend under document generation.
+- **AC 10.1, reserve and settle as their own ledger row.** Same mechanism and the same reason as 10.5.
+- **AC 12.5 and 11.6, the email, daily-summary and analytics halves.** No code path reads an outreach row
+  from notification, summary or analytics code; the log half is tested instead. If one is ever added, the
+  test comes with it.
+- **AC 11.2, the quote announced in the alert.** `design-spec.r1` G13 decides the cause line is announced
+  and the quote is read in place, never announced. The feature file is corrected to the design, not the code.
+
+**To be covered by tests, not waived:**
+
+- AC 6.5 (copy and open-in-email make no request), AC 12.3 (a run finishing after deletion writes nothing),
+  AC 13.2 (no outreach field in the Application summary), AC 2.2 (approved answers, salary, outcomes and
+  other Applications never reach Anthropic), AC 9.4 to 9.6 (two Applications, missing posting), and the log
+  half of AC 12.5.
+
+**Inherited red tests, not this branch:** `lead` in the RLS catalog (4), `cross-candidate` (2, plus the 3
+outreach registry entries this branch adds), `simplify-eve-migration` (1). They fail identically on
+`origin/main`.

@@ -1,6 +1,7 @@
 # r1: blocked runs quote the first failed sentence; gaps G1 to G12 closed
 # r2: quote cap 400, paused-write notice, cause line without a quote
 # r3: per-sentence 400 limit in budget scenarios, C-OM-53 for the quote label
+# r4: AC 11.2 announcement, em dash, Sr
 # Source: EPIC-0014 prd.r1.md, architecture.r1.md D13 (the 400 code point cap), copy-deck.md (C-OM-26), user story 10 (and 4, 7); AC 1.4, 1.5, 2.2, 2.3, 2.4, 2.9, 2.11, 3.1, 4.4, 5.8, 6.6, 7.1
 #         to 7.4, 7.10, 11.1 to 11.6, 12.5, Edge cases (new in r1), Risk R11. New in r1: this file holds everything
 #         about the first failed sentence of a blocked Run that is not specified where its neighbours live. Neighbours:
@@ -96,13 +97,18 @@ Feature: A blocked Run quotes the first sentence that had no fact behind it
     And the stored outreach row holds no other sentence of the reply, no count, no rule name, no fact id, no greeting and no part of the prompt
 
   @sad @ac-11.2 @ac-11.4
-  Scenario: The cause alert is announced together with its label and the quote
+  # This follows design-spec.r1.md section 12 and gap G13: the section live region speaks the cause line only. The quote
+  # is never announced on its own; it is read in place, once, when the reader moves to it, in DOM order after the
+  # cause line and the label.
+  Scenario: The cause line is announced, the quote is not, and the quote is readable in place after the label
     Given the "Referral request" has no Ready text
     And the next Referral request reply is the blocked reply
     When the Candidate writes the "Referral request" and the Run ends "blocked"
-    Then the cause line is announced as an alert
-    And the announcement includes the label <copy:C-OM-53> and the sentence "I built the merchant dashboard in Angular."
-    And the alert is shown beside the "Referral request" block and not as a toast
+    Then the cause line is announced
+    And the announcement does not include the label <copy:C-OM-53> and does not include the sentence "I built the merchant dashboard in Angular."
+    And the quote is not announced separately: no live region and no alert speaks the sentence
+    And the quote is present and readable immediately after the label <copy:C-OM-53>, and a reader reaches the sentence once, by moving to it
+    And the cause line is shown beside the "Referral request" block and not as a toast
 
   @sad @ac-11.4
   Scenario: The quote is set apart from the cause line, carries its meaning without colour and offers no action

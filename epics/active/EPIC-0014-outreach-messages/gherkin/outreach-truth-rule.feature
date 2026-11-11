@@ -1,4 +1,5 @@
 # r1: blocked runs quote the first failed sentence; gaps G1 to G12 closed
+# r4: AC 11.2 announcement, em dash, Sr
 # Source: EPIC-0014 prd.r1.md, user stories 1 to 4, 10; AC 2.1 to 2.8, AC 2.9 and 7.10 (the first failed sentence of
 #         a blocked Run), AC 3 (every table row except the Greeting composition and the Sign-off/Ask shape, which
 #         are also in outreach-kinds-and-budgets.feature), AC 3.1 to 3.4, Risks R2 and R3, and the orchestrator
@@ -216,7 +217,17 @@ Feature: Outreach Messages say only what the approved Career Profile supports
       | sentence                                                                              |
       | I was a Senior Frontend Engineer at Brightwave Ltd and I like Northwind.              |
       | I was a Senior Frontend Engineer at Brightwave Ltd and I like Northwind Labs Inc.     |
-      | I was a Sr Frontend Engineer at Brightwave Ltd from 2021 to 2024.                     |
+      | I was a Principal Frontend Engineer at Brightwave Ltd from 2021 to 2024.              |
+
+  # r4: "Sr" is not an altered title. The shared claim check folds the abbreviation "sr" to "senior" on purpose (the
+  # fold is shared with Tailored Documents, so the two features judge a title the same way). The line passes.
+  @validation @ac-2.6 @ac-2.3
+  Scenario: The abbreviation "Sr" folds to "Senior" in the shared claim check and the sentence is kept
+    Given the next Referral request reply is the usual reply plus the statement "I was a Sr Frontend Engineer at Brightwave Ltd from 2021 to 2024." citing "F2"
+    When the Candidate writes the "Referral request"
+    Then the Run ends "ready"
+    And the Ready text holds that sentence
+    And the sentence is not removed
 
   # The unchanged names_target block for Tailored Documents (AC 2.6, AC 13.1) is asserted once, in
   # outreach-section.feature.
@@ -502,7 +513,7 @@ Feature: Outreach Messages say only what the approved Career Profile supports
       | Application note | As a Staff Engineer yourself, you will know this pain.                    |
 
   @validation @ac-3 @ac-3.1
-  Scenario Outline: Other: no placeholder, emoji, Markdown, list, heading, all-capital phrase, em dash, mention of Eve or AI, or other offers
+  Scenario Outline: Other: no placeholder, emoji, Markdown, list, heading, all-capital phrase, mention of Eve or AI, or other offers
     Given the next <kind> reply is the usual reply plus the statement "<sentence>" citing "F2"
     When the Candidate writes the "<kind>"
     Then the offending sentence is removed
@@ -517,10 +528,20 @@ Feature: Outreach Messages say only what the approved Career Profile supports
       | Application note | - I was a Senior Frontend Engineer at Brightwave Ltd.                                 |
       | Referral request | # About me: I was a Senior Frontend Engineer at Brightwave Ltd.                       |
       | Introduction     | I WAS A SENIOR FRONTEND ENGINEER AT BRIGHTWAVE LTD.                                   |
-      | Application note | I was a Senior Frontend Engineer at Brightwave Ltd — from 2021 to 2024.               |
       | Referral request | I used an AI assistant to write this message.                                         |
       | Introduction     | Eve wrote this message for me.                                                        |
       | Application note | I have other offers and interest from other employers.                                |
+
+  # r4: an em dash is converted, not dropped (architecture.r1.md, the Other row of the AC 3 table; the same unslop guard
+  # Tailored Documents use, withoutEmDashes). The em dash and the spaces around it become ", ". The sentence is kept.
+  @validation @ac-3 @ac-3.1
+  Scenario: An em dash is converted to a comma and the sentence is kept
+    Given the next Application note reply is the usual reply plus the statement "I was a Senior Frontend Engineer at Brightwave Ltd — from 2021 to 2024." citing "F2"
+    When the Candidate writes the "Application note"
+    Then the Run ends "ready"
+    And the Ready text holds "I was a Senior Frontend Engineer at Brightwave Ltd, from 2021 to 2024."
+    And the Ready text holds no em dash
+    And the sentence is not removed
 
   # ── Characters that never appear (AC 3.2) ───────────────────
 
@@ -548,7 +569,7 @@ Feature: Outreach Messages say only what the approved Career Profile supports
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1 (7 Rules)
-# Total scenarios:   39  (outlines counted once; 39 automated, 0 @manual)
+# Total scenarios:   41  (outlines counted once; 41 automated, 0 @manual)
 # Path coverage:     happy, sad, validation, boundary
 # Gaps:              None for AC 2.1 to 2.8 and 3.1 to 3.4, and the interest-wording decision. AC 2.10 (call count) is
 #                    in outreach-write-again.feature. AC 2.11 and the first failed sentence are in

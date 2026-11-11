@@ -165,6 +165,10 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "POST", path: "/v1/applications/:id/documents/generate", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; nothing is generated" },
   { method: "GET", path: "/v1/applications/:id/documents/:file", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; no file content is returned" },
   { method: "GET", path: "/v1/documents", kind: "own-scope", proof: "B's documents; none of A's" },
+  // v1.31.0 (EPIC-0014 D4): three private Outreach routes, no feature guard, ownership answers first.
+  { method: "GET", path: "/v1/applications/:id/outreach", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; no Outreach item is read" },
+  { method: "POST", path: "/v1/applications/:id/outreach/:kind/write", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; no Run starts" },
+  { method: "PUT", path: "/v1/applications/:id/outreach/:kind/reader-name", kind: "foreign-id", resource: "application", body: () => ({ readerName: "B" }), proof: "A's Application ID is 404 for B; no Reader name is saved" },
 
   // ── Slice 5: submission and samples (guarded before slice E) ────────
   { method: "GET", path: "/v1/submission/status", kind: "own-scope", guarded: true, proof: "Operator only before E (409 for B); B never reads A's gate state" },
