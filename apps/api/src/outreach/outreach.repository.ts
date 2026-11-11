@@ -42,6 +42,9 @@ export type ReadyOutreachText = Readonly<{
   profileVersion: number
 }>
 
+/** What `finishBlocked` reports for the log's `quote` field (D7, r1): an enum, never the sentence. */
+export type OutreachQuoteLog = "stored" | "withheld_name" | "none"
+
 /**
  * EPIC-0014 Outreach messages (architecture r1 D1, D10, D11, D13).
  *
@@ -69,16 +72,33 @@ export type ReadyOutreachText = Readonly<{
 export class OutreachRepository {
   constructor(private readonly tenant: TenantDatabase) {}
 
-  /** The Application's at most three rows (the unique key), for the GET. Order is the service's. */
-  read(applicationId: string): Promise<OutreachMessageRow[]> {
-    return this.tenant.run((tx, candidateId) =>
-      tx
+  /**
+   * The Application's at most three rows (the unique key), for the GET. Order is
+   * the service's. CR-7 (contract section 2 step 6): the Application is read
+   * `FOR SHARE` in the same transaction as its rows, so a deletion takes the row
+   * lock the GET holds and cannot turn a live read into three Not-written items.
+   * `undefined` is the route's 404: missing, another Candidate's, or deleted.
+   */
+  read(applicationId: string): Promise<OutreachMessageRow[] | undefined> {
+    return this.tenant.run(async (tx, candidateId) => {
+      if (!(await lockLiveApplication(tx, candidateId, applicationId))) return undefined
+      return tx
         .selectFrom("outreach_message")
         .select(["kind", "reader_name", "body", "profile_version", "written_at", "last_failure", "first_failed_sentence", "run_status", "run_started_at"])
         .where("candidate_id", "=", candidateId)
         .where("application_id", "=", applicationId)
         .execute()
-    )
+    })
+  }
+
+  /**
+   * CR-6 pre-body gate (contract section 2, step 6): is this the Candidate's live
+   * Application? Reads it `FOR SHARE`, the lock the contract names, and answers
+   * the same as the 404 rule. The writers re-check under their own locks, so this
+   * is a check for the order of failures, not the authority.
+   */
+  liveApplication(applicationId: string): Promise<boolean> {
+    return this.tenant.run((tx, candidateId) => lockLiveApplication(tx, candidateId, applicationId))
   }
 
   /**
@@ -213,10 +233,14 @@ export class OutreachRepository {
    * the comparison runs under the row lock, so a name saved at the same moment
    * and this write serialise and the invariant holds either way. No text column
    * and never `reader_name` is written.
+   *
+   * Returns what the log reports as `quote` (D7): `stored`, `withheld_name` when
+   * the Reader-name comparison withheld it, or `none` when nothing was written or
+   * there was no sentence to store. Only this writer can tell the three apart.
    */
-  finishBlocked(applicationId: string, kind: OutreachKind, runId: string, sentence: string | null, at: Date): Promise<boolean> {
+  finishBlocked(applicationId: string, kind: OutreachKind, runId: string, sentence: string | null, at: Date): Promise<OutreachQuoteLog> {
     return this.tenant.run(async (trx, candidateId) => {
-      if (!(await lockLiveApplication(trx, candidateId, applicationId))) return false
+      if (!(await lockLiveApplication(trx, candidateId, applicationId))) return "none"
       const row = await trx
         .selectFrom("outreach_message")
         .select(["run_id", "reader_name"])
@@ -225,8 +249,9 @@ export class OutreachRepository {
         .where("kind", "=", kind)
         .forUpdate()
         .executeTakeFirst()
-      if (row === undefined || row.run_id !== runId) return false
-      const stored = withheld(capFailedSentence(sentence), row.reader_name)
+      if (row === undefined || row.run_id !== runId) return "none"
+      const capped = capFailedSentence(sentence)
+      const stored = withheld(capped, row.reader_name)
       const result = await trx
         .updateTable("outreach_message")
         .set({ last_failure: "blocked", first_failed_sentence: stored, run_status: "idle", run_id: null, run_started_at: null, updated_at: at })
@@ -235,7 +260,9 @@ export class OutreachRepository {
         .where("kind", "=", kind)
         .where("run_id", "=", runId)
         .executeTakeFirst()
-      return Number(result.numUpdatedRows) > 0
+      if (Number(result.numUpdatedRows) === 0) return "none"
+      if (stored !== null) return "stored"
+      return capped === null ? "none" : "withheld_name"
     })
   }
 

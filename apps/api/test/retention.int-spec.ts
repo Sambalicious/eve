@@ -23,6 +23,7 @@ import type { Database } from "../src/db/schema.js"
 import { TenantDatabase } from "../src/db/tenant-database.js"
 import { DocumentSweep } from "../src/documents/document-sweep.js"
 import { NotificationRepository } from "../src/notification/notification.repository.js"
+import { OutreachRunInFlightError } from "../src/records/details-deletion.js"
 import { RetentionRunner } from "../src/records/retention-runner.js"
 import { SubmissionRepository } from "../src/submission/submission.repository.js"
 import { Browser } from "./support/browser.js"
@@ -165,7 +166,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   clock.set("2026-10-20T02:00:00.000Z")
-  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "spend_entry", "spend_month", "ai_call", "eligibility_result", "existing_application", "application", "match_evidence", "candidate_posting", "job_posting", "retention_run"] as const) await database.db.deleteFrom(table).execute()
+  for (const table of ["outcome", "notification_outbox", "submission_event", "application_form_read", "tailored_document", "outreach_message", "spend_entry", "spend_month", "ai_call", "eligibility_result", "existing_application", "application", "match_evidence", "candidate_posting", "job_posting", "retention_run"] as const) await database.db.deleteFrom(table).execute()
   await setPause(false)
   await database.db.updateTable("control_state").set({ cost_paused: false }).execute()
   for (const name of await readdir(storage)) await rm(join(storage, name), { force: true, recursive: true })
@@ -407,6 +408,45 @@ describe("E3 when it runs and what it skips", () => {
     const b = await application({ requisition: "B-5" })
     expect(await runAt(RUN)).toMatchObject({ due: 4, deleted: 2, skippedInFlight: 1, skippedPendingDecision: 1, skippedLocked: 0, failed: 0 })
     expect([await deleted(a.id), await deleted(b.id)]).toEqual([true, true])
+  })
+
+  // NEW-3 (code review): a Run that claims its Application after the batch's snapshot
+  // used to roll the whole batch back and exclude every row in it, so up to 99 due
+  // Applications were reported `skippedLocked` for the day. Only the row with the Run
+  // is excluded now; the rest of that batch is still expired in the same run.
+  it("NEW-3 one Application that gained a Run in flight after the batch snapshot does not starve the rest of its batch", async () => {
+    const busy = await application({ requisition: "R-BUSY", documents: false })
+    const others = [await application({ requisition: "R-1", documents: false }), await application({ requisition: "R-2", documents: false }), await application({ requisition: "R-3", documents: false })]
+    // Idle at the batch's snapshot, so the batch selects it; the claim below commits after that read.
+    await database.db
+      .insertInto("outreach_message")
+      .values({ id: randomUUID(), candidate_id: database.operatorId, application_id: busy.id, kind: "referral_request", created_at: new Date(RUN), updated_at: new Date(RUN) })
+      .execute()
+    const shared = runner.deleteDetails
+    let staged = false
+    runner.deleteDetails = async (trx, candidateId, rows, now, by) => {
+      if (!staged && rows.some((row) => row.id === busy.id)) {
+        staged = true
+        await database.db
+          .updateTable("outreach_message")
+          .set({ run_status: "running", run_id: randomUUID(), run_started_at: now })
+          .where("application_id", "=", busy.id)
+          .execute()
+        throw new OutreachRunInFlightError()
+      }
+      return shared(trx, candidateId, rows, now, by)
+    }
+    let summary
+    try {
+      summary = await runAt(RUN)
+    } finally {
+      runner.deleteDetails = shared
+    }
+    expect(summary).toMatchObject({ outcome: "completed", due: 4, deleted: 3, skippedInFlight: 1, skippedLocked: 0, failed: 0 })
+    for (const { id } of others) expect(await deleted(id)).toBe(true)
+    expect(await deleted(busy.id)).toBe(false)
+    // The busy row keeps its Outreach row and is the only due one left.
+    expect(await database.db.selectFrom("outreach_message").select("application_id").execute()).toEqual([{ application_id: busy.id }])
   })
 
   it("@ac-E3.6 manual deletion does not wait for a pending decision and records candidate", async () => {

@@ -203,3 +203,100 @@ These tests are required by architecture r1, and none exists:
   - web: 3439 passed, 1 failed (the known flaky stack-feeds test).
   - typechecks pass, web lint passes. api lint fails on a script this branch doesn't touch.
 - **Not reviewed:** the full integration project, the Playwright journey, live model behaviour, CI for this SHA, the copy strings line by line, the MSW fake, and every line of the large test files.
+
+---
+
+## Re-review of the fixes (`63e98394..baebb43b`)
+
+Reviewer: the same session that wrote the findings above. I left them unchanged. Candidate: `epic-0014/backend` at `baebb43bc375f8c2ac802e9d3469236ad8038e35`, worktree `job-assistant-worktrees/epic-0014-backend`, clean. Git use was read-only: `log`, `diff`, `show`, `rev-parse`, `merge-base`, `ls-tree`, `status`. I edited no product code or tests. Probes and mutations ran on copies under `$TMPDIR/opencode/cr14/rr/`, outside the tree.
+
+### Status of each finding
+
+**CR-1: resolved for Statements.** `checkForm` (`outreach-rules.ts:158-166`) now neutralises the names in an Ask only. A Statement's tokens are filled with the real names. I probed `splitParts` and `checkParts` against both the old code (63e98394) and the new code. The cited fact was F6, "Frontend Engineer for 5 years at Brightwave Ltd".
+
+| Statement | Old | New |
+|---|---|---|
+| "I worked at Northwind Labs for 5 years." | judge, sees "the company" | `claim` |
+| "I worked at {company_phrase} for 5 years." | judge | `claim` (the check reads the real name) |
+| "I built the Northwind Labs dashboard…", "…Northwind Labs's frontend", "Northwind Labs hired me…", "I was {role_phrase} at Brightwave Ltd…", company "Square" | judge | `claim` |
+| Fact F7 states "integration with Northwind Labs", sentence "I built a payments integration with Northwind Labs at Brightwave Ltd." | judge | kept by code (correct) |
+| Fact F7, sentence "I worked at Northwind Labs on a payments integration." | judge, sees "the company" | judge, sees the real name and F7 |
+
+- Residual, MINOR: a lower-case target name in a Statement ("I worked at northwind labs for 5 years.") reaches the judge, because the claim check only flags capitalised words. The judge does see the real name. Documents' `namesTarget` folds case, so outreach is weaker here. This case was the same before the fix.
+
+**CR-2: resolved.** `splitParts` sets an Ask's `factIds` to `[]` before `realId` runs (`outreach-rules.ts:112`). `checkParts`, `judgeItems`, `applyVerdicts` and `finishPipeline` all read `part.factIds`, so both the check and the judge get no facts, and the stored `sentences[].factIds` is `[]`. `outreach.service.ts:215` is the only caller, and the raw model reply is not used after the split. Probe results:
+- "…given my 5 years at Brightwave Ltd?" with F6 cited: `claim`.
+- "Would you be open to a short chat?" with F1 cited: goes to the judge with `ids: []` and `facts: []`.
+
+**CR-3: resolved.** `outreach-panel.tsx:371-372` now renders the pause note and then the stored notice. The new test checks that both show, the quote, and their order. `stopped` still requires `pause === null`, so no extra C-OM-29 appears. One edge case is benign: a `startFailure` notice set before a pause stays next to the pause note, which matches the decision that notices stay until a Run begins.
+
+**CR-4: partly resolved.**
+- The schema int-spec tests the constraints themselves, not only the insert path. Every rejection names its constraint. I checked it with a mutation: changing `is not distinct from` back to `=` in a copy of the tree fails "rejects a sentence with no cause at all" (1 failed, 26 passed).
+- The `is not distinct from` change is correct for every combination. `run_status` is `not null`, and a sentence is accepted only with (`blocked`, `idle`). All of these are rejected: (null, idle), (other, idle), (blocked, running), (null, running). No writer relied on the old null hole: `finishWithoutText`, `claimRun`, `resetInterrupted` and `finishReady` all null the sentence.
+- I ran mutations on a copy of the source scan. It **catches**:
+  - a new module calling `selectFrom("outreach_message")`;
+  - `finishReady` storing `stored` or `ready.body`, or dropping the column;
+  - `finishWithoutText` writing `body`;
+  - `finishBlocked` losing `last_failure: "blocked"`;
+  - a raw `sql` value in another writer.
+- It does **not catch**:
+  - a second reader inside the two allowed deletion files (`selectFrom("outreach_message").selectAll()` added to `details-deletion.ts` passes);
+  - a table name built from parts.
+- The D8 Reader-name source test that CR-4 named is still missing: no scan checks that the generation, prompt or pipeline modules avoid `reader_name`. The behavioural test in `outreach.service.spec.ts` (around :194-197) partly covers it. MINOR.
+
+**CR-6: partly resolved.** `outreach.controller.ts:51-57` now parses the path before the body schema. Fastify still rejects bad JSON, a wrong content type and an oversized body before the handler runs, so with a malformed id those return 400, 415 or 413 instead of 404. That is still step 4 ahead of step 3. No test covers the combined case. MINOR.
+
+**CR-9: the misclassification is fixed, but the fix adds a new edge case (NEW-3).** No test covers this path.
+
+**Not fixed, although the commit says "the remaining minors":**
+- CR-5, CR-7 and CR-8: the diff does not touch them.
+- CR-10: only two comments were fixed. `fillTokens` (`outreach-rules.ts:134`) still uses the role title untrimmed.
+
+### New findings
+
+- **NEW-1: MAJOR[backend-engineer], the Ask exemption now lets a claim about the target role pass code by phrasing it as a question.**
+  - **Where:** `outreach-rules.ts:162`. The role pattern changed from `(the )?<title> role` to `(the|a|an )?<title>( role)?`, case-insensitive.
+  - **Evidence:** the same probe, old code against new.
+    - "Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?": old `claim`, new goes to the judge as "since I was the role at the company?" with no facts.
+    - "Would you refer me, given I have been a senior frontend engineer for years?": old `claim`, new goes to the judge.
+    - "I was the Senior Frontend Engineer at Northwind Labs, so would you refer me?": old `claim`, new goes to the judge.
+  - **Impact:** the stored text would claim the target title at the target employer. The only guard left is the judge's no-facts rule (`outreach.service.ts:365`), reading the line with the names blanked. This is the CR-1 pattern, moved into Asks. It contradicts AC 2.5 ("an ask that makes a claim … fails") and CURRENT.md deviation 1 ("titles in an Ask fail"), which code used to enforce.
+  - **Docs:** CURRENT.md:101-102 still says only "the {title} role" is neutral, so the change is not recorded.
+  - **Fix:** neutralise only the forms AC 2.6 needs ("the <title> role", "as a <title>" after "join"), and add tests showing that "I was a <title>" and "I have been a <title>" in an Ask fail in code.
+- **NEW-2: MAJOR[gherkin + owner], the CR-1 fix contradicts an approved Gherkin scenario, and CURRENT.md does not route it.**
+  - `outreach-truth-rule.feature:203-208` ("The role title and company exactly as shown may appear in a statement … Then the Run ends ready") now ends with that sentence removed. `outreach-rules.spec.ts:238` was changed to expect `claim`.
+  - PRD AC 2.6 says the names "may appear in the text and are not claims". "Ask only" narrows that.
+  - CURRENT.md:195-198 calls this "confirmed by the product spec … narrowed by the code review". CR-1 asked for an owner decision; it did not make one. Deviations 3 and 4 list their Gherkin corrections, but deviation 2 does not.
+  - The behaviour is the right direction. It needs a recorded owner decision and a Gherkin revision through the loop, or the QA gate will report a failure.
+- **NEW-3: MINOR[backend-engineer], CR-9 skips the whole batch, not just the row with the Run.**
+  - **Where:** `retention-runner.ts:185-187` runs `skippedInFlightIds.push(...selected)`.
+  - **Impact:** up to 99 other due rows in that rolled-back batch are left out for the rest of the run. `countSkipped` then counts them as `skippedLocked`, which is wrong, and the run reports `completed`. Expiry of those details is delayed by a day and reported under the wrong reason.
+  - **Fix:** `continue` without excluding anything, or exclude only the ids that `outreachRunningIds` returns. The next batch's new snapshot already skips the row that has the Run. Add a test.
+- **NEW-4: MINOR, the "only finishBlocked stores a value" scan is set-based.** `outreach-source-guard.spec.ts:80-82` collects value names across the whole file. `first_failed_sentence: stored` added to `claimRun`, `resetInterrupted` or `saveReaderName` would pass. Only `finishReady` and `finishWithoutText` get their own check.
+
+### Documents and tests
+
+- **Documents:** no documents source file changed. The new rules spec asserts `validateDocument` still returns `names_target`, and the documents unit and integration suites pass unedited.
+- **Test changes:**
+  - Two expectations in `outreach-rules.spec.ts` changed, and both match the CR-1 decision: the Statement case is now `claim`, and the "no proper name reaches the judge" check is now Ask-only. The first is the Gherkin conflict in NEW-2.
+  - No other test was weakened. The web change only adds a test.
+
+### Verification at `baebb43b` (macOS, Docker testcontainers)
+
+| Command | Result |
+|---|---|
+| `apps/api: pnpm typecheck` | exit 0 |
+| `apps/api: pnpm test:unit` | 157 files; 8562 passed, 9 expected fail, 1 skipped; exit 0 (+20 tests, +1 file) |
+| `apps/api: pnpm lint` | exit 1: the same 20 errors, all in `scripts/live-check/live-generation.live.ts` |
+| `apps/api: vitest --project integration`, outreach + boot-recovery + schema | 3 files, 113 passed (86 before + 27 new) |
+| `apps/api: vitest --project integration`, 18 affected files (outreach ×3, RLS, cross-candidate ×2, database ×3, documents ×2, records ×2, retention ×4, simplify-eve) | 474 passed, 7 failed: the same inherited `lead` failures plus simplify-eve (CR-5) |
+| `apps/web: pnpm typecheck`, `pnpm lint` | exit 0, exit 0 |
+| `apps/web: vitest run --maxWorkers=4` | 173 files, 3441 passed, exit 0 |
+| `apps/web: pnpm test`, first run, default workers | under machine load, 8 files failed to start a worker and 3 timing tests failed (sign-in, stack-feeds, alert-feeds). None is outreach. The rerun above is clean |
+| Probes: rules (old vs new), 6 source-scan mutations, 1 migration mutation | the evidence above |
+
+Not run: the full integration project, Playwright, live model calls.
+
+### Re-review verdict
+
+**CHANGES_REQUIRED, no BLOCKER.** CR-1, CR-2 and CR-3 are resolved. CR-4 and CR-6 are partly resolved. NEW-1 and NEW-2 are MAJOR and must be fixed before the gate. NEW-3, NEW-4 and the CR-4 and CR-6 remainders are MINOR. After the fixes, rerun Security on the Ask path: its "an Ask cannot carry a title" evidence is affected by NEW-1.

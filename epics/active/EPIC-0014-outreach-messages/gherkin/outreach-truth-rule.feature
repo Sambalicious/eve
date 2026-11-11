@@ -1,5 +1,6 @@
 # r1: blocked runs quote the first failed sentence; gaps G1 to G12 closed
 # r4: AC 11.2 announcement, em dash, Sr
+# r6: owner confirmed the stricter target-name rule (CR-1, NEW-1)
 # Source: EPIC-0014 prd.r1.md, user stories 1 to 4, 10; AC 2.1 to 2.8, AC 2.9 and 7.10 (the first failed sentence of
 #         a blocked Run), AC 3 (every table row except the Greeting composition and the Sign-off/Ask shape, which
 #         are also in outreach-kinds-and-budgets.feature), AC 3.1 to 3.4, Risks R2 and R3, and the orchestrator
@@ -197,15 +198,58 @@ Feature: Outreach Messages say only what the approved Career Profile supports
     Then the offending sentence is removed
 
   # ══════════════════════════════════════════════════════════════
-  Rule: The company and role title, as shown on the Application, are not claims; no other name is
+  Rule: A Statement may name the target only where a cited fact states it; an Ask only when it asks the Reader
   # ══════════════════════════════════════════════════════════════
+  # r6: owner confirmed 2026-11-11. The rule is stricter than the first spec wrote. A Statement that names the
+  # target company or role fails unless a cited Career Profile fact states that name (CR-1): "I worked at
+  # <company> for 5 years" blocks. An Ask may name the target only when it addresses the Reader (a question, or a
+  # request opener such as Would, Could, Please, "I'd love" or "I'm reaching out") and makes no claim about the
+  # Candidate (NEW-1); an Ask that asserts anything, such as "since I was a Senior Frontend Engineer at <company>",
+  # is checked with the real names and blocks. The {role_phrase} and {company_phrase} tokens belong in the Ask,
+  # never a Statement.
 
-  @happy @ac-2.6 @ac-3 @decision-interest
-  Scenario: The role title and company exactly as shown may appear in a statement
-    Given the next Referral request reply is the usual reply plus the statement "I am interested in the Senior Frontend Engineer role at Northwind Labs, and I was a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024." citing "F2"
+  @sad @ac-2.6 @ac-2.3 @ac-2.9
+  Scenario Outline: A Statement that names the target company or role ends blocked, because no cited fact states it
+    Given the next Referral request reply holds the sentences:
+      | label     | sentence                            | cites |
+      | statement | <sentence>                          | F2    |
+      | ask       | Would you be open to referring me?  | none  |
+    When the Candidate writes the "Referral request"
+    Then the Run ends "blocked"
+    And no Ready text is stored for the "Referral request"
+    And the stored first failed sentence is "<sentence>"
+
+    Examples:
+      | case                            | sentence                                                              |
+      | the reviewer's probe            | I worked at Northwind Labs for 5 years.                               |
+      | the target role and company     | I was a Senior Frontend Engineer at Northwind Labs from 2021 to 2024. |
+
+  @happy @ac-2.6 @ac-2.5 @ac-3
+  Scenario: An Ask that addresses the Reader and names the company and role is kept
+    Given the next Referral request reply holds the sentences:
+      | label     | sentence                                                                                        | cites |
+      | statement | I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. | F1    |
+      | ask       | I'd love to join Northwind Labs as a Senior Frontend Engineer.                                  | none  |
     When the Candidate writes the "Referral request"
     Then the Run ends "ready"
-    And the Ready text holds that sentence
+    And the Ready text holds the sentence "I'd love to join Northwind Labs as a Senior Frontend Engineer."
+
+  @sad @ac-2.6 @ac-2.5 @ac-2.9 @ac-7.10
+  Scenario Outline: An Ask that asserts a claim and names the target is checked with the real names and blocks
+    Given the next Referral request reply holds the sentences:
+      | label     | sentence                                                                                        | cites |
+      | statement | I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. | F1    |
+      | ask       | <ask>                                                                                           | none  |
+    When the Candidate writes the "Referral request"
+    Then the Run ends "blocked"
+    And no Ready text is stored for the "Referral request"
+    And the stored first failed sentence is "<ask>"
+
+    Examples:
+      | assert                      | ask                                                                                          |
+      | a claim after the question  | Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?                |
+      | a claim before the question | I was the Senior Frontend Engineer at Northwind Labs, so would you refer me?                 |
+      | a claim after an opener     | I'd love to join Northwind Labs, where I led the Senior Frontend Engineer team.              |
 
   @validation @ac-2.6
   Scenario Outline: A shortened or altered company or role is another name and is removed
@@ -344,17 +388,20 @@ Feature: Outreach Messages say only what the approved Career Profile supports
       | Application note | My application is queued and will be sent automatically.                  |
       | Referral request | Northwind Labs confirmed my application.                                  |
 
+  # r6: the role title stays in this Statement because F2 states it; the company is left out, because no fact does.
   @happy @ac-3 @ac-3.1 @decision-interest
   Scenario: Application status: saying the Candidate is applying for the role is allowed
-    Given the next Referral request reply is the usual reply plus the statement "I am applying for the Senior Frontend Engineer role at Northwind Labs, and I was a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024." citing "F2"
+    Given the next Referral request reply is the usual reply plus the statement "I am applying for the Senior Frontend Engineer role, and I was a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024." citing "F2"
     When the Candidate writes the "Referral request"
     Then the Run ends "ready"
     And the Ready text holds that sentence
 
   # ── Interest wording: only inside a cited Statement or an Ask ──
   # Orchestrator decision: "I'm interested in the role" never stands alone. It may appear inside a Statement that
-  # cites a fact (the scenarios above) or inside an Ask sentence. As a sentence of its own it cites no fact, so the
-  # truth rule drops it.
+  # cites a fact (the scenario above) or inside an Ask sentence. As a sentence of its own it cites no fact, so the
+  # truth rule drops it. r6: a Statement still may not name the target company or role unless the cited fact states
+  # that name, so the allowed Statement above names the role alone, never the company; the row below that names both
+  # cites no fact and is dropped either way.
 
   @validation @ac-2.3 @ac-3 @decision-interest
   Scenario Outline: A sentence that only says the Candidate is interested in the role is dropped
@@ -569,9 +616,12 @@ Feature: Outreach Messages say only what the approved Career Profile supports
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1 (7 Rules)
-# Total scenarios:   41  (outlines counted once; 41 automated, 0 @manual)
+# Total scenarios:   43  (outlines counted once; 43 automated, 0 @manual)
 # Path coverage:     happy, sad, validation, boundary
-# Gaps:              None for AC 2.1 to 2.8 and 3.1 to 3.4, and the interest-wording decision. AC 2.10 (call count) is
-#                    in outreach-write-again.feature. AC 2.11 and the first failed sentence are in
-#                    outreach-blocked-quote.feature.
+# Gaps:              None for AC 2.1 to 2.8 and 3.1 to 3.4, the interest-wording decision and the target-name rule.
+#                    AC 2.10 (call count) is in outreach-write-again.feature. AC 2.11 and the first failed sentence are
+#                    in outreach-blocked-quote.feature.
+# Target name (r6):  a Statement blocks unless a cited fact states the target name (CR-1); an Ask passes only when it
+#                    asks the Reader and makes no claim (NEW-1). Both directions and the asserting Ask are under the
+#                    target-name Rule above.
 # ─────────────────────────────────────────────────────────────────────

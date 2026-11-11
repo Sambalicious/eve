@@ -147,6 +147,12 @@ export function fillTokens(text: string, target: TargetNames, fallback = false):
  * shortened or altered name ("Northwind", "Northwind Labs Inc", "Sr Frontend
  * Engineer") stays and fails as an unsupported capitalised word.
  *
+ * The exemption holds only for an Ask that is genuinely addressing the reader
+ * (`addressesReader`) and says nothing about the Candidate (`claimsAboutCandidate`),
+ * NEW-1. Any other Ask is checked like a Statement, with the real names in
+ * place, so "since I was a Senior Frontend Engineer at Northwind Labs" fails in
+ * code as an unsupported name and title instead of reaching the judge blanked.
+ *
  * A Statement is never neutralised (CR-1). Its tokens are filled with the real
  * names, as the stored text will be, and its literal names stay as written, so
  * "I worked at Northwind Labs" is an unsupported capitalised name to the claim
@@ -156,13 +162,48 @@ export function fillTokens(text: string, target: TargetNames, fallback = false):
  * The stored text is never this form.
  */
 export function checkForm(text: string, target: TargetNames, kind: "statement" | "ask"): string {
-  if (kind === "statement") return fillTokens(text, target)
+  if (kind === "statement" || !addressesReader(text) || claimsAboutCandidate(text)) return fillTokens(text, target)
   let form = fillTokens(text, target, true)
   const role = usableTarget(target.roleTitle) ? target.roleTitle.trim() : null
   if (role !== null) form = form.replace(new RegExp(`(?:\\b(?:the|an?)\\s+)?${exactly(role)}(?:\\s+role\\b)?`, "giu"), "the role")
   const company = usableTarget(target.company) ? target.company.trim() : null
   if (company !== null) form = form.replace(new RegExp(exactly(company), "gu"), "the company")
   return form
+}
+
+const REQUEST_OPENERS = /^(?:would|could|can|may|might|do|does|are|is|will|should|please|i'd love|i would love|i'd like|i would like|i'm reaching out|i am reaching out|i'm writing|i am writing)\b/u
+
+/** An Ask is a question or a request: it has a "?" or opens with a request. */
+function addressesReader(text: string): boolean {
+  const folded = text.replace(/[\u2018\u2019]/g, "'").trim().toLowerCase()
+  return folded.includes("?") || REQUEST_OPENERS.test(folded)
+}
+
+const FIRST_PERSON_PAST =
+  /\bi (?:(?:already|previously|recently|also|currently|just|once|then|never|always) )*(?:was|were|had|did|led|built|ran|made|wrote|grew|held|won|spent|took|taught|drove|sold|began|got|became|kept|left|brought|\p{L}+ed)\b/u
+const FIRST_PERSON_PERFECT = /\b(?:i have|i've|i had|i'd been|i have been)\b/u
+const FIRST_PERSON_IS = /\b(?:i am|i'm) (?:currently |now |also |still )?(?:a|an|the|currently|now|still)\b/u
+const FIRST_PERSON_PRESENT = /\bi (?:currently |also |still )?(?:work|lead|manage|build|run|own|maintain|develop|design|specialise|specialize)\b/u
+const FIRST_PERSON_POSSESSIVE =
+  /\bmy (?:(?:previous|current|past|recent|prior|own|\d+(?:\+|-\d+)?) )*(?:experience|work|time|years?|background|career|role|roles|title|skills?|expertise|track record|tenure|history|projects?|achievements?|record|position|job)\b/u
+const FIRST_PERSON_PARTICIPLE = /\b(?:having (?:been|worked|led|built|managed|spent|delivered|held)|as someone who|as a person who|who (?:has|have|had) (?:been|worked|led|built|managed))\b/u
+
+/**
+ * A first-person claim about the Candidate inside an Ask: a past-tense or
+ * achievement verb ("I was", "I led", "I have", "I've"), "I am a", a present
+ * verb of doing the work ("I work"), or "my experience", "my work", "my time at".
+ * "I'd love", "I'm writing" and "I would like" are requests, not claims.
+ */
+function claimsAboutCandidate(text: string): boolean {
+  const folded = text.replace(/[\u2018\u2019]/g, "'").toLowerCase()
+  return (
+    FIRST_PERSON_PAST.test(folded) ||
+    FIRST_PERSON_PERFECT.test(folded) ||
+    FIRST_PERSON_IS.test(folded) ||
+    FIRST_PERSON_PRESENT.test(folded) ||
+    FIRST_PERSON_POSSESSIVE.test(folded) ||
+    FIRST_PERSON_PARTICIPLE.test(folded)
+  )
 }
 
 /** An exact, whole-name pattern: no letter or digit may touch either end. */

@@ -1,5 +1,7 @@
 # EPIC-0014 outreach messages — run notes
 
+<!-- # r6: owner confirmed the stricter target-name rule (CR-1, NEW-1) -->
+
 ## Model policy (resolved 2026-11-10)
 
 `.agents/models.json` maps the `opencode` client to `anthropic/claude-sonnet-5-5` (lead) and
@@ -98,12 +100,17 @@ revision loop rather than an edit to make a test pass.
 1. **The Ask is claim-checked.** The earlier Ask path returned before the claim check, so an Ask could carry
    "15 minutes" or "Angular". It now runs the shared check, so numbers, dates, capitalised names, listed
    skills and titles in an Ask fail. Mutation check: restoring the old shortcut fails 8 tests.
-2. **`names_target` is not applied to outreach.** Outreach passes no `LetterTarget`; in an Ask the exact company
-   and "the {title} role" are neutral in the check form only. Literal target names pass **in an Ask** (PRD AC 2.6,
-   the Gherkin "usual reply" and QA fixtures all require it). A Statement keeps the names it writes, so it fails
-   unless a cited fact states them (CR-1). Shortened or altered names still fail as unsupported capitalised words
-   in either kind. This is a deliberate departure from architecture D5 and is the one to revert if the owner
-   disagrees.
+2. **`names_target` is not applied to outreach, and the target-name rule is stricter than the first Gherkin
+   wrote.** Outreach passes no `LetterTarget`, so a Statement is never neutralised: its tokens are filled with the
+   real names and its literal names stay as written. A Statement that names the target company or role therefore
+   fails unless a cited Career Profile fact states that name, and "I worked at <company> for 5 years" blocks
+   (CR-1). An Ask may name the target only when it addresses the Reader (a question, or a request opener such as
+   Would, Could, Please, "I'd love" or "I'm reaching out") and makes no claim about the Candidate; an Ask that
+   asserts anything, such as "since I was a Senior Frontend Engineer at <company>", is checked with the real names
+   and blocks (NEW-1). Shortened or altered names still fail as unsupported capitalised words in either kind. The
+   `{role_phrase}` and `{company_phrase}` tokens belong in the Ask, never a Statement, and the prompt says so.
+   This is a deliberate departure from architecture D5 and it stays.
+   Owner confirmed 2026-11-11.
 3. **Em dash.** Gherkin expects an em-dash sentence to be removed; the code converts it to a comma, as
    architecture r1 says. The Gherkin row is corrected at the next revision, not the code.
 4. **"Sr" abbreviation.** The Gherkin row that removes "Sr Frontend Engineer" cannot hold: the shared check
@@ -194,11 +201,30 @@ Owner-visible decisions, recorded:
 
 - **`names_target` stays off for outreach, and literal target names are allowed in an Ask only.** Confirmed by the
   product spec (PRD AC 2.6), and narrowed by the code review: a Statement keeps the names it writes and fails
-  unless a cited fact states them, so a claim of employment at the target cannot slip through. The prompt says
-  the `{role_phrase}` and `{company_phrase}` tokens belong in the ask, not a statement.
+  unless a cited fact states them, so a claim of employment at the target cannot slip through. An Ask may name the
+  target only while it addresses the Reader and makes no claim; an Ask that asserts anything is checked with the
+  real names and blocks. The prompt says the `{role_phrase}` and `{company_phrase}` tokens belong in the ask, not
+  a statement.
 - **A per-Candidate run cap (residual risk R4) is a follow-up, not part of this epic.** The shared spend
   ceiling bounds cost; what it does not bound is fairness, since one session can loop writes across many
   Applications. Needs a product decision on the limit and the UX, so it belongs in its own change.
 - **The privacy page does not mention that backups keep data for up to 30 days** (ADR 0004). This applies to
   every table, not only outreach, so it is a separate copy change, not an EPIC-0014 blocker.
 - The remaining R1 to R3, R5 to R7 are backend follow-ups recorded in `threat-model.md`, none blocking.
+
+## Owner decision: the target-name rule is stricter (2026-11-11)
+
+Confirmed by the owner after the independent code review found CR-1 and the re-review found NEW-1:
+
+- A **Statement** that names the target company or role fails unless a cited Career Profile fact states that
+  name. "I worked at <company> for 5 years." blocks. This is stricter than the Gherkin as first written, and
+  the Gherkin is corrected to match (r6), because a message that can claim employment at the company it is
+  addressed to is exactly what this product exists to prevent.
+- An **Ask** may name the target only when it addresses the reader (a question, or a request opener) and makes
+  no claim about the Candidate. An Ask that asserts anything is checked with the real names and blocks, with
+  the judge never seeing it blanked.
+- The `{role_phrase}` and `{company_phrase}` tokens belong in the Ask, never a Statement; the prompt says so.
+
+Evidence: 8583 unit tests, 84 outreach integration, mutation checks showing 10 tests fail if the guard is
+reverted. Security must re-run on the Ask path, since its earlier "an Ask cannot carry a title" evidence was
+invalidated by CR-2 before this change.

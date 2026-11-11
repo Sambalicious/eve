@@ -51,6 +51,21 @@ function method(source: string, name: string): string {
   return source.slice(start, end < 0 ? undefined : end)
 }
 
+/**
+ * Every assignment to the sentence column in a source, with the method that holds
+ * it (NEW-4). Per occurrence, not per value: a second writer storing the same
+ * value name would pass a set comparison. The row type names the column as a
+ * type, not an assignment, so it is removed first.
+ */
+function assignments(source: string): readonly { owner: string; value: string }[] {
+  const values = source.replace(`${SENTENCE}: string | null`, "")
+  const declarations = [...values.matchAll(/^ {2}(?:async )?(\w+)\(/gm)].map((match) => ({ name: match[1]!, at: match.index! }))
+  return [...values.matchAll(new RegExp(`${SENTENCE}:\\s*([\\w.]+)`, "g"))].map((match) => {
+    const owner = declarations.filter((declaration) => declaration.at < match.index!).at(-1)?.name ?? "<module>"
+    return { owner, value: match[1]! }
+  })
+}
+
 describe("the Outreach table is reachable only from the repository and the two deletion paths (D3, D13)", () => {
   it("only the repository reads or writes the table", () => {
     const access = new RegExp(`(selectFrom|insertInto|updateTable|deleteFrom)\\(\\s*"${TABLE}\\b|\\b(from|into|join|update)\\s+${TABLE}\\b`)
@@ -76,10 +91,16 @@ describe("only finishBlocked stores the sentence, and always with the blocked ca
     for (const writer of ["claimRun", "resetInterrupted", "finishReady", "finishWithoutText", "finishBlocked"]) {
       expect(method(repository, writer)).toContain(SENTENCE)
     }
-    // The row type is the one place the column is named as a type rather than a value.
-    const values = repository.replace(`${SENTENCE}: string | null`, "")
-    const stored = [...values.matchAll(new RegExp(`${SENTENCE}:\\s*([\\w.]+)`, "g"))].map((match) => match[1])
-    expect(new Set(stored)).toEqual(new Set(["null", "stored"]))
+    // NEW-4: assignment by assignment. Every non-null value sits in finishBlocked;
+    // `first_failed_sentence: stored` added to any other writer fails here.
+    expect(assignments(repository).filter((entry) => entry.value !== "null")).toEqual([{ owner: "finishBlocked", value: "stored" }])
+  })
+
+  it("no module outside the repository assigns the column (NEW-4)", () => {
+    const assigners = sources()
+      .filter((file) => file.path !== REPOSITORY && assignments(file.source).length > 0)
+      .map((file) => file.path)
+    expect(assigners).toEqual([])
   })
 
   it("finishBlocked writes the cause and the sentence together, so a notice and its quote cannot come from different Runs", () => {

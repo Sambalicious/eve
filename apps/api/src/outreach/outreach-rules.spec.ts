@@ -285,6 +285,63 @@ describe("the Application's own company and role are exempt in an Ask only (AC 2
     expect(run([F1, ask("I'd love to join Northwind Labs and work with Contoso.")]).parts[1]!.removed).toBe("claim")
   })
 
+  it.each([
+    ["a question", "Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?"],
+    ["a question in lower case", "Would you refer me, given I have been a senior frontend engineer for years?"],
+    ["a claim first", "I was the Senior Frontend Engineer at Northwind Labs, so would you refer me?"],
+    ["a perfect tense claim", "Would you refer me, as I've worked at Northwind Labs as a Senior Frontend Engineer?"],
+    ["my experience", "Would you refer me, given my experience as a Senior Frontend Engineer at Northwind Labs?"],
+    ["my time at", "Could you point me to someone, after my time at Northwind Labs?"],
+    ["a request opener", "I'd love to join Northwind Labs, where I led the Senior Frontend Engineer team."],
+    ["a present tense claim", "Would you refer me, as I work as a Senior Frontend Engineer at Northwind Labs?"],
+    ["I am a", "I am a Senior Frontend Engineer at Northwind Labs, would you refer me?"],
+  ])("removes in code an Ask that asserts something about the Candidate, with %s (NEW-1)", (_case, text) => {
+    const { parts, items, result } = run([F1, ask(text)])
+    expect(parts[1]!.removed).toBe("claim")
+    expect(items).toEqual([])
+    expect(result.outcome).toBe("blocked")
+    expect(firstFailedQuote(parts)).toBe(text)
+  })
+
+  it("keeps the real names in the check form of an Ask that makes a claim, and neutralises a pure ask", () => {
+    const claim = "Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?"
+    expect(checkForm(claim, TARGET, "ask")).toBe(claim)
+    expect(checkForm("Would you refer me, since I was {role_phrase} at {company_phrase}?", TARGET, "ask")).toBe(
+      "Would you refer me, since I was the Senior Frontend Engineer role at Northwind Labs?"
+    )
+    expect(checkForm("I'd love to join Northwind Labs as a senior frontend engineer.", TARGET, "ask")).toBe("I'd love to join the company as the role.")
+    expect(checkForm("Would you refer me for the Senior Frontend Engineer role at Northwind Labs?", TARGET, "ask")).toBe("Would you refer me for the role at the company?")
+  })
+
+  it("removes a statement-shaped Ask that is neither a question nor a request, even when it only names the target", () => {
+    const { parts } = run([F1, ask("I'd value the Senior Frontend Engineer role at Northwind Labs.")])
+    expect(parts[1]!.removed).toBe("claim")
+  })
+
+  it.each([
+    ["a request opener", "Please could you refer me for the Senior Frontend Engineer role at Northwind Labs?"],
+    ["a request with no question mark", "I'd love to join Northwind Labs as a Senior Frontend Engineer."],
+    ["I would like", "I would like to be considered for the Senior Frontend Engineer role at Northwind Labs."],
+    ["I'm writing", "I'm writing to ask about the Senior Frontend Engineer role at Northwind Labs."],
+    ["a question naming only the company", "Is Northwind Labs open to a short chat?"],
+  ])("passes a pure Ask that only asks and names the target, with %s", (_case, text) => {
+    const { parts, result } = run([F1, ask(text)])
+    expect(parts[1]!.removed).toBeNull()
+    expect(result.outcome).toBe("ready")
+  })
+
+  it.each([
+    ["a number", "Would you refer me for the Senior Frontend Engineer role at Northwind Labs, in 15 minutes?"],
+    ["a date", "Would you refer me for the Senior Frontend Engineer role at Northwind Labs by March 2025?"],
+    ["a second company", "Would you refer me for the Senior Frontend Engineer role at Northwind Labs or at Contoso?"],
+    ["a second company after a request opener", "I'd love to join Northwind Labs and Contoso as a Senior Frontend Engineer."],
+    ["a different title", "Would you refer me for the Principal Frontend Engineer role at Northwind Labs?"],
+  ])("removes an Ask that names the target and smuggles in %s", (_case, text) => {
+    const { parts, result } = run([F1, ask(text)])
+    expect(parts[1]!.removed).toBe("claim")
+    expect(result.outcome).toBe("blocked")
+  })
+
   it("leaves a Tailored Document line that names its target exactly as before: names_target", () => {
     const content = {
       kind: "cover_letter",
@@ -358,10 +415,10 @@ describe("the Application's own company and role are exempt in an Ask only (AC 2
 
   it("fills the tokens in the output and neutralises the exact names only in an Ask's check form", () => {
     expect(fillTokens("Refer me for {role_phrase} at {company_phrase}.", TARGET)).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
-    expect(checkForm("Refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET, "ask")).toBe("Refer me for the role at the company.")
-    expect(checkForm("Refer me for {role_phrase} at {company_phrase}.", TARGET, "ask")).toBe("Refer me for the role at the company.")
-    expect(checkForm("I like Northwind.", TARGET, "ask")).toBe("I like Northwind.")
-    expect(checkForm("I like Northwind Labs Inc.", TARGET, "ask")).toBe("I like the company Inc.")
+    expect(checkForm("Please refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET, "ask")).toBe("Please refer me for the role at the company.")
+    expect(checkForm("Please refer me for {role_phrase} at {company_phrase}.", TARGET, "ask")).toBe("Please refer me for the role at the company.")
+    expect(checkForm("Do you know Northwind?", TARGET, "ask")).toBe("Do you know Northwind?")
+    expect(checkForm("Do you know Northwind Labs Inc?", TARGET, "ask")).toBe("Do you know the company Inc?")
     expect(checkForm("Refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET, "statement")).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
     expect(checkForm("Refer me for {role_phrase} at {company_phrase}.", TARGET, "statement")).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
   })

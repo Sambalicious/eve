@@ -7,9 +7,8 @@ import type { ModelGateway } from "../ai/model-gateway.js"
 import type { StoredSection } from "../db/schema.js"
 import type { TenantDatabase } from "../db/tenant-database.js"
 import type { DocumentsRepository } from "../documents/documents.repository.js"
-import { ApiException } from "../http/api-exception.js"
 import { mentionsReaderName } from "./outreach-rules.js"
-import type { OutreachMessageRow, OutreachRepository } from "./outreach.repository.js"
+import type { OutreachMessageRow, OutreachQuoteLog, OutreachRepository } from "./outreach.repository.js"
 import {
   OUTREACH_JUDGE_MAX_OUTPUT_TOKENS,
   OUTREACH_MEANING_CHECK_PURPOSE,
@@ -79,7 +78,8 @@ function row(overrides: Partial<OutreachMessageRow> = {}): OutreachMessageRow {
  */
 function harness(reply: readonly Sentence[] | Failure = [], judge?: Judge, options: { profile?: boolean; deleted?: boolean; readerName?: string | null } = {}) {
   const repository = {
-    read: vi.fn(async () => [] as OutreachMessageRow[]),
+    // CR-7: `read` now holds the Application's FOR SHARE lock and returns undefined for its 404.
+    read: vi.fn(async () => (options.deleted === true ? undefined : ([] as OutreachMessageRow[]))),
     approvedProfileVersion: vi.fn(async () => 1 as number | null),
     resetInterrupted: vi.fn(async () => 0),
     claimRun: vi.fn(async (_application: string, kind: OutreachKind) => ({
@@ -87,7 +87,7 @@ function harness(reply: readonly Sentence[] | Failure = [], judge?: Judge, optio
       row: row({ kind, reader_name: options.readerName ?? null, run_status: "running", run_started_at: NOW }),
     })),
     finishReady: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true),
-    finishBlocked: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true),
+    finishBlocked: vi.fn<(...args: unknown[]) => Promise<OutreachQuoteLog>>(async () => "stored"),
     finishWithoutText: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true),
     saveReaderName: vi.fn(async (_application: string, kind: OutreachKind, name: string) => row({ kind, reader_name: name })),
     clearReaderName: vi.fn(async (_application: string, kind: OutreachKind) => row({ kind })),
@@ -376,9 +376,16 @@ describe("the blocked quote: which sentence a blocked Run hands the writer (D13)
     expect(lines).toContain('"quote":"stored"')
   })
 
-  it("reports quote none when the writer withholds the sentence, as it does for a Reader-name match", async () => {
+  it("reports quote withheld_name when the writer withholds the sentence for a Reader-name match (D7)", async () => {
     const h = harness([{ kind: "statement", text: "I led the Zorvex billing migration.", factIds: ["F1"] }, introAsk], () => true, { readerName: "Zorvex Quill" })
-    h.repository.finishBlocked.mockResolvedValueOnce(false)
+    h.repository.finishBlocked.mockResolvedValueOnce("withheld_name")
+    await runOnce(h, "introduction")
+    expect(logged.join("\n")).toContain('"quote":"withheld_name"')
+  })
+
+  it("reports quote none when the writer wrote nothing, so no sentence was stored", async () => {
+    const h = harness([{ kind: "statement", text: "I led the Zorvex billing migration.", factIds: ["F1"] }, introAsk], () => true, { readerName: "Zorvex Quill" })
+    h.repository.finishBlocked.mockResolvedValueOnce("none")
     await runOnce(h, "introduction")
     expect(logged.join("\n")).toContain('"quote":"none"')
   })
@@ -441,10 +448,10 @@ describe("the reads and the name save", () => {
     expect(response.approvedProfileVersion).toBe(1)
   })
 
-  it("is a 404 when the details are deleted, and reads no outreach row", async () => {
+  it("is a 404 when the details are deleted, from the locked read that would have returned the rows (CR-7)", async () => {
     const h = harness([], undefined, { deleted: true })
-    await expect(h.service.read("scope", APPLICATION_ID)).rejects.toBeInstanceOf(ApiException)
-    expect(h.repository.read).not.toHaveBeenCalled()
+    await expect(h.service.read("scope", APPLICATION_ID)).rejects.toMatchObject({ code: "not_found" })
+    expect(h.repository.read).toHaveBeenCalledWith(APPLICATION_ID)
   })
 
   it("saves a normalised name, clears a blank one, and refuses a bad one with 422 and no write", async () => {

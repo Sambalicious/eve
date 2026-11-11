@@ -5,7 +5,7 @@ import type { OutreachFailureCause, OutreachItem, OutreachKind, OutreachResponse
 import { OUTREACH_BUDGETS, OUTREACH_FIRST_FAILED_SENTENCE_MAX, OUTREACH_KINDS, composeOutreachText, validateReaderName } from "@eve/contracts"
 import { z } from "zod"
 
-import { ModelGateway } from "../ai/model-gateway.js"
+import { ModelGateway, type GatewayFailure } from "../ai/model-gateway.js"
 import type { StoredSection } from "../db/schema.js"
 import { TenantDatabase } from "../db/tenant-database.js"
 import type { ContactHeader } from "../documents/document-model.js"
@@ -24,7 +24,7 @@ import { ApiException } from "../http/api-exception.js"
 import { OUTREACH_STALE_RUN_MS } from "../records/details-deletion.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { type CheckContext, type DroppedStage, type Part, applyVerdicts, checkParts, droppedCounts, finishPipeline, judgeItems, splitParts } from "./outreach-rules.js"
-import { type OutreachMessageRow, OutreachRepository } from "./outreach.repository.js"
+import { type OutreachMessageRow, type OutreachQuoteLog, OutreachRepository } from "./outreach.repository.js"
 
 /** The ledger and `ai_call` purpose of the write call (architecture r1 D7). */
 export const OUTREACH_WRITE_PURPOSE = "outreach_message"
@@ -119,10 +119,12 @@ export class OutreachService implements OnApplicationBootstrap {
   async read(_scope: string, applicationId: string): Promise<OutreachResponse> {
     // `_scope` is the controller's explicit session Candidate; the repository's transaction binds the
     // Candidate itself (ADR 0009), so it is passed to keep the route's scope visible, never trusted here.
-    const application = await this.documents.findApplication(applicationId)
-    if (!application || application.details_deleted_at !== null) throw new ApiException("not_found")
     const now = this.clock.now()
+    // CR-7: one transaction, the Application read FOR SHARE with its rows (contract 2 step 6), so a
+    // deletion cannot land between the 404 and the rows. The version is the separate read the contract
+    // names: a version approved between the two reads shows on the next poll.
     const rows = await this.repository.read(applicationId)
+    if (rows === undefined) throw new ApiException("not_found")
     const approvedProfileVersion = await this.repository.approvedProfileVersion()
     return { items: OUTREACH_KINDS.map((kind) => outreachItem(rows.find((row) => row.kind === kind), kind, now)), approvedProfileVersion }
   }
@@ -230,7 +232,9 @@ export class OutreachService implements OnApplicationBootstrap {
         cost: { action: "document generation", haltOnGlobalPause: true },
       })
       if (!verdict.ok) {
-        this.log("outreach.meaning_check_failed", applicationId, kind, { cause: causeOf(verdict.failure) ?? "unexpected" })
+        // The failure is the gateway's own closed union: a pause is reported as the
+        // pause it was, not as "unexpected".
+        this.log("outreach.meaning_check_failed", applicationId, kind, { cause: causeOf(verdict.failure) ?? verdict.failure })
         await this.endForCallFailure(applicationId, kind, runId, verdict.failure)
         return
       }
@@ -247,10 +251,10 @@ export class OutreachService implements OnApplicationBootstrap {
       return
     }
     if (result.outcome === "blocked") {
-      const stored = await this.repository.finishBlocked(applicationId, kind, runId, result.quote, now())
+      const quote = await this.repository.finishBlocked(applicationId, kind, runId, result.quote, now())
       // A withheld sentence (a Reader-name match, or no whole-word cut) is the writer's decision, taken
-      // under the row lock; the Run never reads the name, so it reports what it sent (D8, D13).
-      this.logRunFinished(applicationId, kind, result.outcome, result.parts, 0, false, stored && result.quote !== null ? "stored" : "none")
+      // under the row lock; the Run never reads the name, so it reports what the writer stored (D8, D13).
+      this.logRunFinished(applicationId, kind, result.outcome, result.parts, 0, false, quote)
       return
     }
     await this.finishWithoutText(applicationId, kind, runId, "over_budget")
@@ -258,7 +262,7 @@ export class OutreachService implements OnApplicationBootstrap {
   }
 
   /** A gateway failure on either call: a pause stores nothing, every other failure stores its cause (D7). */
-  private async endForCallFailure(applicationId: string, kind: OutreachKind, runId: string, failure: string): Promise<void> {
+  private async endForCallFailure(applicationId: string, kind: OutreachKind, runId: string, failure: GatewayFailure): Promise<void> {
     if (failure === "paused" || failure === "cost_paused") {
       await this.finishWithoutText(applicationId, kind, runId, null)
       this.log("outreach.run_finished", applicationId, kind, { outcome: "paused", generated: 0, kept: 0, statements: 0, asks: 0, bodyChars: 0, namesFallback: false, quote: "none" })
@@ -273,7 +277,7 @@ export class OutreachService implements OnApplicationBootstrap {
     await this.repository.finishWithoutText(applicationId, kind, runId, cause, this.clock.now())
   }
 
-  private logRunFinished(applicationId: string, kind: OutreachKind, outcome: RunOutcome, parts: readonly Part[], bodyChars: number, namesFallback: boolean, quote: "stored" | "none"): void {
+  private logRunFinished(applicationId: string, kind: OutreachKind, outcome: RunOutcome, parts: readonly Part[], bodyChars: number, namesFallback: boolean, quote: OutreachQuoteLog): void {
     const kept = parts.filter((part) => part.removed === null)
     this.log("outreach.run_finished", applicationId, kind, {
       outcome,
@@ -290,18 +294,22 @@ export class OutreachService implements OnApplicationBootstrap {
   /**
    * The one log path (D7): an enum or a number, never a free string, so a
    * sentence, a fact, a posting word or the Reader's name cannot be passed by
-   * mistake. The two identifiers are the only strings, and both are row keys.
+   * mistake. The event name, the outcome and the cause are closed unions; the two
+   * identifiers are the only arbitrary strings, and both are row keys.
    */
-  private log(event: string, applicationId: string, kind: OutreachKind, fields: Readonly<Record<string, LogValue>>): void {
+  private log(event: LogEvent, applicationId: string, kind: OutreachKind, fields: Readonly<Record<string, LogValue>>): void {
     this.logger.log(JSON.stringify({ event, applicationId, kind, ...fields }))
   }
 }
 
-/** The run_finished outcome (D7): a stage name, a cause with its prefix, or a pause. */
-type RunOutcome = "ready" | "blocked" | "over_budget" | "paused" | `failed:${string}`
+/** The run_finished outcome (D7): a stage name, a cause with its prefix (`failed:<cause>`), or a pause. */
+type RunOutcome = "ready" | "blocked" | "over_budget" | "paused" | `failed:${Exclude<OutreachFailureCause, "blocked"> | "unexpected"}`
+
+/** The events the Run logs; a new event name is a deliberate edit here, not a free string at a call site. */
+type LogEvent = "outreach.hard_fail" | "outreach.meaning_check_failed" | "outreach.meaning_checked" | "outreach.sentences_dropped" | "outreach.run_finished"
 
 /** What a log field may be: a number, a boolean, or one of the closed unions. Never free text. */
-type LogValue = number | boolean | OutreachFailureCause | DroppedStage | RunOutcome | "stored" | "none"
+type LogValue = number | boolean | OutreachFailureCause | DroppedStage | RunOutcome | OutreachQuoteLog | GatewayFailure
 
 /**
  * One row as the routes return it (D4, contract 5.2). A row `running` for ten
@@ -330,7 +338,7 @@ export function outreachItem(row: OutreachMessageRow | undefined, kind: Outreach
 }
 
 /** Gateway failure to stored cause. A pause is handled before this is called, a form-agent cap cannot occur here. */
-function causeOf(failure: string): Exclude<OutreachFailureCause, "blocked"> | null {
+function causeOf(failure: GatewayFailure): Exclude<OutreachFailureCause, "blocked"> | null {
   switch (failure) {
     case "not_approved":
     case "not_configured":

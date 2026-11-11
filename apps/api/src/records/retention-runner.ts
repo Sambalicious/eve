@@ -62,6 +62,14 @@ type Counts = { due: number; deleted: number; skippedInFlight: number; skippedPe
 export class RetentionRunner {
   private readonly logger = new Logger(RetentionRunner.name)
 
+  /**
+   * The one batch delete, calling the shared `deleteDetailsLocked`. A field so an
+   * integration test can stage the claim-after-snapshot race NEW-3 covers: a Run
+   * that lands between the batch's snapshot and this call. Production never
+   * replaces it.
+   */
+  deleteDetails: typeof deleteDetailsLocked = (trx, candidateId, rows, now, by) => deleteDetailsLocked(trx, candidateId, rows, now, by)
+
   constructor(
     private readonly tenant: TenantDatabase,
     @Inject(CLOCK) private readonly clock: Clock
@@ -126,8 +134,9 @@ export class RetentionRunner {
   /**
    * E4.1 to E4.3: one transaction per batch; a failed batch rolls back alone and
    * the loop goes on. A row that gained an Outreach Run in flight after the
-   * batch's snapshot is skipped, not failed (CR-9): `countSkipped` counts it as
-   * in flight from the later read, and it is excluded from the next batch.
+   * batch's snapshot is skipped, not failed (CR-9, NEW-3): `countSkipped` counts
+   * it as in flight from the later read, and only that row is excluded from the
+   * next batch, so the rest of its batch is still expired today.
    */
   private async deleteInBatches(candidateId: string, bound: Date, now: Date, counts: Counts): Promise<{ failedIds: string[]; capReached: boolean; unknownFailure: boolean; pausedMidRun: boolean }> {
     const failedIds: string[] = []
@@ -167,7 +176,7 @@ export class RetentionRunner {
           if (excluded.length > 0) query = query.where("id", "not in", excluded)
           const rows = await query.orderBy("created_at").orderBy("id").limit(RETENTION_BATCH_SIZE).forUpdate().skipLocked().execute()
           selected = rows.map((row) => row.id)
-          const deleted = await deleteDetailsLocked(trx, candidateId, rows, now, "expiry")
+          const deleted = await this.deleteDetails(trx, candidateId, rows, now, "expiry")
           return { size: rows.length, deleted: deleted.deletedIds.length, files: deleted.fileNames.length }
         })
         if (result.size > 0) counts.batches++
@@ -183,7 +192,14 @@ export class RetentionRunner {
         // repeated check refused the delete. The batch rolled back and nothing was
         // lost; the row is in flight, not broken, and `countSkipped` explains it.
         if (error instanceof OutreachRunInFlightError) {
-          skippedInFlightIds.push(...selected)
+          // NEW-3: only the rows with a live Run are excluded. The rolled-back
+          // batch's other rows are due again, so one busy Application cannot
+          // starve the rest of its batch for the day. The re-read uses the same
+          // predicate and `now` as the check that threw, so it names the row
+          // unless its Run already ended; a claim that lands again is found on a
+          // later pass, and the batch cap bounds the retries.
+          const running = await this.tenant.forCandidate(candidateId, (tx) => outreachRunningIds(tx, candidateId, selected, now))
+          skippedInFlightIds.push(...running)
           continue
         }
         failedIds.push(...selected)

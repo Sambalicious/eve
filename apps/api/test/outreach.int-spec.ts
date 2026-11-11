@@ -524,6 +524,27 @@ describe("outreach-availability.feature: 404 and authentication on all three rou
     expect(name.body).toEqual(NOT_FOUND)
   })
 
+  // CR-6: Fastify parses the body before the Nest guard and handler, so the pre-body gate answers
+  // steps 1 to 3 and the 404 rule itself. No body error may pre-empt the not-found.
+  it("answers 404, not a body error, when the path is unknown or foreign and the body is malformed", async () => {
+    await readyToWrite()
+    const unknown = await candidate.put(namePath(randomUUID(), "introduction")).set("content-type", "application/json").send("{not json").expect(404)
+    const malformedId = await candidate.put(namePath("not-a-uuid", "introduction")).set("content-type", "application/json").send("{not json").expect(404)
+    const unknownKind = await candidate.put(`${outreachPath(APPLICATION_ID)}/not-a-kind/reader-name`).set("content-type", "application/json").send("{not json").expect(404)
+    const wrongType = await candidate.put(namePath(randomUUID(), "introduction")).set("content-type", "text/plain").send("hello").expect(404)
+    await database.db.updateTable("application").set({ candidate_id: otherCandidateId }).where("id", "=", APPLICATION_ID).execute()
+    const foreign = await candidate.put(namePath(APPLICATION_ID, "introduction")).set("content-type", "application/json").send("{not json").expect(404)
+    for (const response of [unknown, malformedId, unknownKind, wrongType, foreign]) expect(response.body).toEqual(NOT_FOUND)
+  })
+
+  it("still answers a body error for a live Application: the gate only moves the path and the 404 ahead", async () => {
+    await readyToWrite()
+    const malformed = await candidate.put(namePath(APPLICATION_ID, "introduction")).set("content-type", "application/json").send("{not json").expect(400)
+    expect(malformed.body.error.code).toBe("bad_request")
+    const wrongType = await candidate.put(namePath(APPLICATION_ID, "introduction")).set("content-type", "application/xml").send("<nope/>").expect(415)
+    expect(wrongType.body.error.code).toBe("unsupported_media_type")
+  })
+
   it("refuses a signed-out read as every other Application route does", async () => {
     const response = await browser.http().get(outreachPath(APPLICATION_ID))
     expect([401]).toContain(response.status)
