@@ -137,7 +137,8 @@ export function splitParts(
 export function fillTokens(text: string, target: TargetNames, fallback = false): string {
   const role = !fallback && usableTarget(target.roleTitle) ? `the ${target.roleTitle} role` : "the role"
   const company = !fallback && usableTarget(target.company) ? target.company : "the company"
-  return text.replaceAll("{role_phrase}", role).replaceAll("{company_phrase}", company)
+  // Function replacers: a name is data, so `$&`, `$'`, `` $` `` and `$$` in it stay literal.
+  return text.replaceAll(ROLE_TOKEN, () => role).replaceAll(COMPANY_TOKEN, () => company)
 }
 
 /**
@@ -449,6 +450,9 @@ function composeBody(parts: readonly Part[], target: TargetNames, fallback: bool
  * failure.
  */
 export function finishPipeline(parts: readonly Part[], kind: OutreachKind, target: TargetNames, profileVersion: number): PipelineResult {
+  // A brace left after filling means a token could not be filled: the sentence fails, it is never stored with the brace.
+  for (const part of parts) if (part.removed === null && /[{}]/u.test(fillTokens(part.text, target))) part.removed = "outreach_rules"
+
   const asks = keptParts(parts).filter((part) => part.kind === "ask")
   for (const ask of kind === "application_note" ? asks : asks.slice(1)) ask.removed = "structure"
 

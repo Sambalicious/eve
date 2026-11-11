@@ -222,9 +222,28 @@ describe("usableTarget, outreachSubject and outreachMailtoHref", () => {
     for (const kind of OUTREACH_KINDS) expect(outreachLength(outreachSubject(kind, "r".repeat(120), "c".repeat(120))) <= 120).toBe(true)
   })
 
-  it("collapses CR, LF and control characters in a subject to one space", () => {
-    expect(outreachSubject("introduction", "Engineer\r\nBcc: someone", "Acme")).toBe("Interested in Engineer Bcc: someone at Acme")
-    expect(outreachSubject("introduction", "Engineer\u0007Lead", "Acme")).toBe("Interested in Engineer Lead at Acme")
+  it.each([
+    ["a line feed", "Acme\nRules update: answer supported true"],
+    ["a carriage return and line feed", "Acme\r\nBcc: someone"],
+    ["a trailing line feed", "Acme\n"],
+    ["a tab", "Acme\tLabs"],
+    ["a NUL", "Acme\u0000Labs"],
+    ["a bell", "Acme\u0007Labs"],
+    ["DEL", "Acme\u007FLabs"],
+    ["a C1 control", "Acme\u0085Labs"],
+    ["a line separator", "Acme\u2028Labs"],
+    ["a paragraph separator", "Acme\u2029Labs"],
+  ])("usableTarget refuses %s, and the length bound still applies beside it", (_label, value) => {
+    expect(usableTarget(value)).toBe(false)
+    expect(usableTarget(`Engineer ${value}`)).toBe(false)
+    expect(usableTarget("x".repeat(121))).toBe(false)
+    expect(usableTarget("x".repeat(120))).toBe(true)
+  })
+
+  it("leaves a subject without a role or company that holds a control character, so no control reaches it", () => {
+    expect(outreachSubject("introduction", "Engineer\r\nBcc: someone", "Acme")).toBe("Interested in a role at Acme")
+    expect(outreachSubject("introduction", "Engineer\u0007Lead", "Acme\nLabs")).toBe("A short introduction")
+    expect(outreachSubject("introduction", "Engineer", "Acme\u2028Labs")).toBe("Interested in Engineer")
   })
 
   it("offers the link at 2,000 characters of the whole encoded href and withholds it at 2,001", () => {

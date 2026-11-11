@@ -490,6 +490,44 @@ describe("the Application's own company and role are exempt in an Ask's tokens o
     expect(fillTokens("{company_phrase}", { company: "Booking.com", roleTitle: null })).toBe("the company")
     expect(fillTokens("{role_phrase}", { company: null, roleTitle: "Engineer [II]" })).toBe("the role")
   })
+
+  it("fills a name holding $&, $', $` or $$ literally, never as a replacement pattern", () => {
+    const hostile = { company: "Acme $& $' $` $$ Labs", roleTitle: "Dev $& $' $$ lead" }
+    expect(fillTokens("Refer me for {role_phrase} at {company_phrase}?", hostile)).toBe("Refer me for the Dev $& $' $$ lead role at Acme $& $' $` $$ Labs?")
+    expect(fillTokens("{role_phrase} then {role_phrase}", { company: null, roleTitle: "A $& B" })).toBe("the A $& B role then the A $& B role")
+    expect(checkForm("Refer me for {role_phrase}?", hostile, "statement")).toBe("Refer me for the Dev $& $' $$ lead role?")
+  })
+
+  it("stores a name holding $&, $' and $$ literally in the body and the sentences", () => {
+    const target = { company: "Acme $& $' $$ Labs", roleTitle: "Dev $& $' $$ lead" }
+    const { result } = run([F1, REFERRAL_ASK], "referral_request", { target })
+    if (result.outcome !== "ready") throw new Error(`expected ready, got ${result.outcome}`)
+    const stored = result.ready.sentences.find((sentence) => sentence.kind === "ask")!.text
+    expect(stored).toContain("referring me for the Dev $& $' $$ lead role at Acme $& $' $$ Labs")
+    expect(result.ready.body).toContain(stored)
+    expect(stored).not.toMatch(/[{}]/)
+    expect(stored).not.toContain("{role_phrase}")
+  })
+
+  it("never stores an unfilled token: a sentence that cannot be filled fails, a name cannot leave one", () => {
+    const asked = (text: string): Part => ({ position: 1, original: text, kind: "ask", factIds: [], text, checkText: text, judgeText: text, removed: null, needsJudge: false })
+    const lead = (): Part => ({ position: 0, original: "I built it.", kind: "statement", factIds: [], text: "I built it.", checkText: "I built it.", judgeText: "I built it.", removed: null, needsJudge: false })
+
+    for (const text of ["Would you refer me for { role_phrase }?", "Would you refer me for {{role_phrase}}?", "Would you refer me for {role}?", "Would you refer me for {company_phrase?"]) {
+      const parts = [lead(), asked(text)]
+      const result = finishPipeline(parts, "referral_request", TARGET, 1)
+      expect(result.outcome).toBe("blocked")
+      expect(parts[1]!.removed).toBe("outreach_rules")
+      expect("ready" in result).toBe(false)
+    }
+
+    // The old string replacement turned `$&` in a title into the matched token, leaving `{role_phrase}` in the text.
+    const parts = [lead(), asked("Would you refer me for {role_phrase}?")]
+    const result = finishPipeline(parts, "referral_request", { company: "Acme", roleTitle: "Dev $& lead" }, 1)
+    if (result.outcome !== "ready") throw new Error(`expected ready, got ${result.outcome}`)
+    expect(result.ready.body).not.toMatch(/[{}]/)
+    expect(result.ready.sentences.some((sentence) => /[{}]/.test(sentence.text))).toBe(false)
+  })
 })
 
 describe("the claim rules per sentence (AC 2.4)", () => {

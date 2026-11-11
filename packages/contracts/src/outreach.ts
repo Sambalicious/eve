@@ -193,19 +193,24 @@ const SUBJECT_CONTROL = /[\u0000-\u001F\u007F-\u009F]+/gu
 /** A link-shaped target, such as `Booking.com` (architecture r1 D5). */
 const DOMAIN_SHAPED_TOKEN = /\p{L}+\.\p{L}+/gu
 
+/** Control characters, line breaks and the Unicode line and paragraph separators: none may reach the text, the subject or the judge. */
+// eslint-disable-next-line no-control-regex -- matching control characters is the purpose
+const TARGET_CONTROL = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/u
+
 function collapseSubjectControls(value: string): string {
   return value.replace(SUBJECT_CONTROL, " ").trim()
 }
 
 /**
  * Whether a role title or company may be filled into the text and the subject
- * (architecture r1 D5, G11): not null, at most 120 code points, no bracket, no
- * `://`, `www.` or `@`, and no domain-shaped token whose suffix is not `js`,
- * `ts` or `net`. A value that fails falls back to "the role", "the company" or
- * the subject form without it.
+ * (architecture r1 D5, G11): not null, at most 120 code points, no control
+ * character or line break, no bracket, no `://`, `www.` or `@`, and no
+ * domain-shaped token whose suffix is not `js`, `ts` or `net`. A value that
+ * fails falls back to "the role", "the company" or the subject form without it.
  */
 export function usableTarget(value: string | null | undefined): value is string {
   if (value === null || value === undefined) return false
+  if (TARGET_CONTROL.test(value)) return false
   const trimmed = value.trim()
   if (trimmed.length === 0) return false
   if (outreachLength(trimmed) > OUTREACH_SUBJECT_MAX) return false
