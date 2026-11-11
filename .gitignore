@@ -101,3 +101,7 @@ private/
 
 # Playwright MCP page snapshots
 .playwright-mcp/
+
+# Temporary: review worktrees created inside the repo by an agent; moved out after the review.
+/epic-0014-code-review/
+/epic-0014-design-rereview/
