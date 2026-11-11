@@ -32,8 +32,8 @@
 # - "the Run ends X": as in outreach-write-again.feature.
 # - "the blocked reply" for the Referral request: the statement "I built the merchant dashboard in Angular." citing
 #   F1 (fails: a skill in no cited fact), the statement "I mentored 12 junior developers." citing F3 (fails: a number
-#   in no cited fact) and the ask "Would you be open to referring me for the Senior Frontend Engineer role at
-#   Northwind Labs, with no pressure at all if the answer is no?" (passes). No Statement is left, so the Run ends
+#   in no cited fact) and the ask "Would you be open to referring me for {role_phrase} at {company_phrase}, with
+#   no pressure at all if the answer is no?" (passes; r7: an Ask names the target through the tokens only). No Statement is left, so the Run ends
 #   "blocked". Its first failed sentence is "I built the merchant dashboard in Angular."
 # - "the usual reply" for a Kind: as in outreach-write-again.feature.
 # - "the previous Ready text T1": the Referral request in the Background of outreach-write-again.feature, Reader name

@@ -1,6 +1,7 @@
 # EPIC-0014 outreach messages — run notes
 
 <!-- # r6: owner confirmed the stricter target-name rule (CR-1, NEW-1) -->
+<!-- # r7: an Ask's exemption is the tokens only; the judge sees the stored form -->
 
 ## Model policy (resolved 2026-11-10)
 
@@ -104,13 +105,16 @@ revision loop rather than an edit to make a test pass.
    wrote.** Outreach passes no `LetterTarget`, so a Statement is never neutralised: its tokens are filled with the
    real names and its literal names stay as written. A Statement that names the target company or role therefore
    fails unless a cited Career Profile fact states that name, and "I worked at <company> for 5 years" blocks
-   (CR-1). An Ask may name the target only when it addresses the Reader (a question, or a request opener such as
-   Would, Could, Please, "I'd love" or "I'm reaching out") and makes no claim about the Candidate; an Ask that
-   asserts anything, such as "since I was a Senior Frontend Engineer at <company>", is checked with the real names
-   and blocks (NEW-1). Shortened or altered names still fail as unsupported capitalised words in either kind. The
-   `{role_phrase}` and `{company_phrase}` tokens belong in the Ask, never a Statement, and the prompt says so.
-   This is a deliberate departure from architecture D5 and it stays.
-   Owner confirmed 2026-11-11.
+   (CR-1). **r7: an Ask's exemption is the tokens only.** An Ask is neutral for the literal `{role_phrase}` and
+   `{company_phrase}` tokens and for nothing else; an Ask that writes the target's company or role title is
+   checked exactly like a Statement, so the name stays in the text and blocks, because an Ask cites no fact that
+   could state it. This replaces the r6 deny-list of first-person patterns (NEW-1), which the Security re-check
+   bypassed with eleven non-verb phrasings. The judge is always sent the Ask as it will be stored, tokens filled
+   with the real company and role, never blanked. An Ask must still be a question or a request, as a formatting
+   gate only. Shortened or altered names still fail as unsupported capitalised words in either kind. The tokens
+   belong in the Ask, never a Statement, and the prompt says so. This is a deliberate departure from architecture
+   D5 and it stays. Owner confirmed the stricter rule 2026-11-11; that confirmation covers r7, which only
+   removes names an Ask could carry (it was not put to the owner as a separate question).
 3. **Em dash.** Gherkin expects an em-dash sentence to be removed; the code converts it to a comma, as
    architecture r1 says. The Gherkin row is corrected at the next revision, not the code.
 4. **"Sr" abbreviation.** The Gherkin row that removes "Sr Frontend Engineer" cannot hold: the shared check
@@ -199,12 +203,12 @@ it adds no independent assurance, and the review's own section 0 still says it w
 
 Owner-visible decisions, recorded:
 
-- **`names_target` stays off for outreach, and literal target names are allowed in an Ask only.** Confirmed by the
-  product spec (PRD AC 2.6), and narrowed by the code review: a Statement keeps the names it writes and fails
-  unless a cited fact states them, so a claim of employment at the target cannot slip through. An Ask may name the
-  target only while it addresses the Reader and makes no claim; an Ask that asserts anything is checked with the
-  real names and blocks. The prompt says the `{role_phrase}` and `{company_phrase}` tokens belong in the ask, not
-  a statement.
+- **`names_target` stays off for outreach, and the target is named in an Ask through the tokens only (r7).**
+  Confirmed by the product spec (PRD AC 2.6), and narrowed twice by review: a Statement keeps the names it writes
+  and fails unless a cited fact states them, so a claim of employment at the target cannot slip through. An Ask is
+  neutral for `{role_phrase}` and `{company_phrase}` only; a literal company or title in an Ask is checked like a
+  Statement and blocks. The judge reads the stored form, never a blanked one. The prompt says the tokens belong in
+  the ask, not a statement.
 - **A per-Candidate run cap (residual risk R4) is a follow-up, not part of this epic.** The shared spend
   ceiling bounds cost; what it does not bound is fairness, since one session can loop writes across many
   Applications. Needs a product decision on the limit and the UX, so it belongs in its own change.
@@ -220,11 +224,26 @@ Confirmed by the owner after the independent code review found CR-1 and the re-r
   name. "I worked at <company> for 5 years." blocks. This is stricter than the Gherkin as first written, and
   the Gherkin is corrected to match (r6), because a message that can claim employment at the company it is
   addressed to is exactly what this product exists to prevent.
-- An **Ask** may name the target only when it addresses the reader (a question, or a request opener) and makes
-  no claim about the Candidate. An Ask that asserts anything is checked with the real names and blocks, with
-  the judge never seeing it blanked.
+- An **Ask** is neutral for the `{role_phrase}` and `{company_phrase}` tokens only (r7). An Ask that writes the
+  target's literal company or role title is checked exactly like a Statement and blocks unless a cited fact states
+  it, which an Ask never has. There is no list of phrasings to write around. The judge is sent the Ask with the
+  tokens filled, never blanked. An Ask must still be a question or a request (formatting gate only).
 - The `{role_phrase}` and `{company_phrase}` tokens belong in the Ask, never a Statement; the prompt says so.
 
-Evidence: 8583 unit tests, 84 outreach integration, mutation checks showing 10 tests fail if the guard is
+Evidence (r6): 8583 unit tests, 84 outreach integration, mutation checks showing 10 tests fail if the guard is
 reverted. Security must re-run on the Ask path, since its earlier "an Ask cannot carry a title" evidence was
 invalidated by CR-2 before this change.
+
+### r7: the Security re-check's BLOCKER (2026-11-11)
+
+The Security re-check (security-review.md, "Re-check after CR-1, CR-2 and NEW-1") found the r6 Ask exemption was a
+deny-list of first-person verb patterns, so eleven non-verb phrasings ("a Senior Frontend Engineer at Northwind
+Labs", "since I'm at Northwind Labs", "since Northwind Labs is my employer", and eight more) were neutralised,
+sent to the judge blanked and stored with the real names. Fixed by rule, not by adding patterns: the exemption is
+the tokens only, the judge reads the stored form, and the question/request shape is a formatting gate. The owner's
+stricter-rule confirmation above covers it. Evidence: 180 rules tests (16 new, 11 for the eleven phrasings); with the
+deny-list restored 19 fail; with the judge fed the blanked form 4 fail.
+
+Residual: an Ask written with the tokens that reads as a claim ("since I'm at {company_phrase}") passes the code
+check, because the tokens are neutral there by design. Only the judge, reading "since I'm at Northwind Labs",
+catches it. Security should re-run on exactly that shape.

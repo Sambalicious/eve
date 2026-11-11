@@ -19,8 +19,8 @@
 # - "unchanged byte for byte": the stored text, its profile version, its written date and the Reader name are
 #   identical to the values before the Run.
 # - "the usual reply" for the Referral request: the F1 statement, the F3 statement and the ask "Would you be open
-#   to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer
-#   is no?"
+#   to referring me for {role_phrase} at {company_phrase}, with no pressure at all if the answer is no?" (r7: the
+#   tokens are filled in the Ready text, as in T1 above)
 # - "notice <C-OM-n>": the cause notice for that copy ID, shown beside the block as a static notice with no alert role (design-spec.r1.md section 12). The section's
 #   single polite live region speaks its cause line when a Run ends during the visit; a notice already stored when
 #   the page opens is not announced. "plus C-OM-30" means "Your earlier {kind} is unchanged" is appended to it.

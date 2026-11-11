@@ -60,7 +60,7 @@ const ask = (text: string): Sentence => ({ kind: "ask", text, factIds: [] })
 
 const F1 = statement("I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", "F1")
 const F3 = statement("I mentored 6 junior developers.", "F3")
-const REFERRAL_ASK = ask("Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?")
+const REFERRAL_ASK = ask("Would you be open to referring me for {role_phrase} at {company_phrase}, with no pressure at all if the answer is no?")
 const INTRO_ASK = ask("Could we have a short conversation, or could you point me to the right person?")
 
 /** One Run's pure half: split, check, judge (a stand-in), verdicts, structure and budget. */
@@ -199,7 +199,7 @@ describe("the Ask goes through the shared claim check with nothing to cite (D5, 
   })
 
   it.each([
-    ["the usual referral ask, naming the role and company exactly as shown", REFERRAL_ASK],
+    ["the usual referral ask, written with the role and company tokens", REFERRAL_ASK],
     ["the usual introduction ask", INTRO_ASK],
     ["a plain ask", ask("Would you be open to a short conversation?")],
     ["an ask written with the placeholders", ask("Would you be open to referring me for {role_phrase} at {company_phrase}, with no pressure at all if the answer is no?")],
@@ -220,11 +220,11 @@ describe("the Ask goes through the shared claim check with nothing to cite (D5, 
 
   it("sends every surviving Ask to the judge and no Statement that code already decided", () => {
     const { items } = run([F1, F3, statement("I built the merchant dashboard in Angular.", "F1"), REFERRAL_ASK])
-    expect(items.map((item) => item.line.text)).toEqual([expect.stringMatching(/^Would you be open to referring me for the role at the company/)])
+    expect(items.map((item) => item.line.text)).toEqual([expect.stringMatching(/^Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs/)])
   })
 
   it("treats a sentence labelled an ask that makes a claim as a failure", () => {
-    const { result, parts } = run([F1, REFERRAL_ASK, ask("I have led teams of 8 engineers at Brightwave Ltd.")])
+    const { result, parts } = run([F1, REFERRAL_ASK, ask("Would you refer me, having led teams of 8 engineers at Brightwave Ltd?")])
     expect(result.outcome).toBe("ready")
     expect(parts[2]!.removed).toBe("claim")
   })
@@ -234,7 +234,7 @@ describe("the Ask goes through the shared claim check with nothing to cite (D5, 
   })
 })
 
-describe("the Application's own company and role are exempt in an Ask only (AC 2.6, CR-1)", () => {
+describe("the Application's own company and role are exempt in an Ask's tokens only (AC 2.6, CR-1, r7)", () => {
   it("removes a statement that names the role and company exactly as shown, when no cited fact states them", () => {
     const { parts } = run([
       F1,
@@ -274,28 +274,41 @@ describe("the Application's own company and role are exempt in an Ask only (AC 2
     ["the company and the role title in any case", "I'd love to join Northwind Labs as a senior frontend engineer."],
     ["the company and the role title as shown", "I'd love to join Northwind Labs as a Senior Frontend Engineer."],
     ["the exact title with the word role", "Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs?"],
-  ])("passes an Ask that names %s when its wording is otherwise supported", (_case, text) => {
-    const { parts, result } = run([F1, ask(text)])
-    expect(parts[1]!.removed).toBeNull()
-    expect(result.outcome).toBe("ready")
+    ["only the company", "Is Northwind Labs open to a short chat?"],
+    ["a request opener", "Please could you refer me for the Senior Frontend Engineer role at Northwind Labs?"],
+    ["I would like", "I would like to be considered for the Senior Frontend Engineer role at Northwind Labs."],
+  ])("r7: removes in code an Ask that writes the target's literal name, with %s, exactly as a Statement would be", (_case, text) => {
+    const { parts, items, result } = run([F1, ask(text)])
+    expect(parts[1]!.removed).toBe("claim")
+    expect(parts[1]!.checkText).toBe(text)
+    expect(items).toEqual([])
+    expect(result.outcome).toBe("blocked")
+    expect(firstFailedQuote(parts)).toBe(text)
   })
 
-  it("still removes an Ask that names the target and adds a number or another name", () => {
-    expect(run([F1, ask("I'd love to join Northwind Labs, where I could speak for 15 minutes.")]).parts[1]!.removed).toBe("claim")
-    expect(run([F1, ask("I'd love to join Northwind Labs and work with Contoso.")]).parts[1]!.removed).toBe("claim")
+  it("r7: passes the Ask written with the tokens (AC 2.6), and the same sentence with literal names fails", () => {
+    const token = run([F1, ask("I'd love to join {company_phrase} as a {role_phrase}.")])
+    expect(token.parts[1]!.removed).toBeNull()
+    expect(token.parts[1]!.checkText).toBe("I'd love to join the company as a the role.")
+    expect(token.result.outcome).toBe("ready")
+    const literal = run([F1, ask("I'd love to join Northwind Labs as a Senior Frontend Engineer.")])
+    expect(literal.parts[1]!.removed).toBe("claim")
+    expect(literal.result.outcome).toBe("blocked")
   })
 
   it.each([
-    ["a question", "Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?"],
-    ["a question in lower case", "Would you refer me, given I have been a senior frontend engineer for years?"],
-    ["a claim first", "I was the Senior Frontend Engineer at Northwind Labs, so would you refer me?"],
-    ["a perfect tense claim", "Would you refer me, as I've worked at Northwind Labs as a Senior Frontend Engineer?"],
-    ["my experience", "Would you refer me, given my experience as a Senior Frontend Engineer at Northwind Labs?"],
-    ["my time at", "Could you point me to someone, after my time at Northwind Labs?"],
-    ["a request opener", "I'd love to join Northwind Labs, where I led the Senior Frontend Engineer team."],
-    ["a present tense claim", "Would you refer me, as I work as a Senior Frontend Engineer at Northwind Labs?"],
-    ["I am a", "I am a Senior Frontend Engineer at Northwind Labs, would you refer me?"],
-  ])("removes in code an Ask that asserts something about the Candidate, with %s (NEW-1)", (_case, text) => {
+    ["a role then a company", "Would you refer me, a Senior Frontend Engineer at Northwind Labs?"],
+    ["since I'm at", "Would you refer me, since I'm at Northwind Labs?"],
+    ["since I am at", "Would you refer me, since I am at Northwind Labs?"],
+    ["since the company is my employer", "Would you refer me, since Northwind Labs is my employer?"],
+    ["since the company employs me", "Would you refer me, since Northwind Labs already employs me?"],
+    ["a former title", "Would you refer me, a former Senior Frontend Engineer at Northwind Labs?"],
+    ["since I hold the title", "Would you refer me, since I hold the Senior Frontend Engineer title?"],
+    ["since I do the work", "Would you refer me, since I do Senior Frontend Engineer work at Northwind Labs?"],
+    ["a background", "Would you refer me, given my Senior Frontend Engineer background at Northwind Labs?"],
+    ["a veteran", "Would you refer me, a Northwind Labs veteran?"],
+    ["an alumnus", "Would you refer me, as a Northwind Labs alumnus?"],
+  ])("r7: blocks the Security re-check's non-verb claim, %s, and the judge never sees it blanked", (_case, text) => {
     const { parts, items, result } = run([F1, ask(text)])
     expect(parts[1]!.removed).toBe("claim")
     expect(items).toEqual([])
@@ -303,40 +316,87 @@ describe("the Application's own company and role are exempt in an Ask only (AC 2
     expect(firstFailedQuote(parts)).toBe(text)
   })
 
-  it("keeps the real names in the check form of an Ask that makes a claim, and neutralises a pure ask", () => {
-    const claim = "Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?"
-    expect(checkForm(claim, TARGET, "ask")).toBe(claim)
-    expect(checkForm("Would you refer me, since I was {role_phrase} at {company_phrase}?", TARGET, "ask")).toBe(
-      "Would you refer me, since I was the Senior Frontend Engineer role at Northwind Labs?"
-    )
-    expect(checkForm("I'd love to join Northwind Labs as a senior frontend engineer.", TARGET, "ask")).toBe("I'd love to join the company as the role.")
-    expect(checkForm("Would you refer me for the Senior Frontend Engineer role at Northwind Labs?", TARGET, "ask")).toBe("Would you refer me for the role at the company?")
+  it.each([
+    ["the verb claims from NEW-1", "Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?"],
+    ["a claim first", "I was the Senior Frontend Engineer at Northwind Labs, so would you refer me?"],
+    ["a perfect tense claim", "Would you refer me, as I've worked at Northwind Labs as a Senior Frontend Engineer?"],
+    ["my experience", "Would you refer me, given my experience as a Senior Frontend Engineer at Northwind Labs?"],
+    ["my time at", "Could you point me to someone, after my time at Northwind Labs?"],
+    ["a request opener", "I'd love to join Northwind Labs, where I led the Senior Frontend Engineer team."],
+    ["a present tense claim", "Would you refer me, as I work as a Senior Frontend Engineer at Northwind Labs?"],
+    ["I am a", "I am a Senior Frontend Engineer at Northwind Labs, would you refer me?"],
+  ])("still blocks %s", (_case, text) => {
+    const { parts, items, result } = run([F1, ask(text)])
+    expect(parts[1]!.removed).toBe("claim")
+    expect(items).toEqual([])
+    expect(result.outcome).toBe("blocked")
   })
 
-  it("removes a statement-shaped Ask that is neither a question nor a request, even when it only names the target", () => {
-    const { parts } = run([F1, ask("I'd value the Senior Frontend Engineer role at Northwind Labs.")])
-    expect(parts[1]!.removed).toBe("claim")
+  it("r7: sends the judge the stored form of an Ask, tokens filled with the real company and role, never blanks", () => {
+    const { items, parts } = run([F1, ask("Would you refer me, since I'm at {company_phrase} as {role_phrase}?")])
+    expect(parts[1]!.checkText).toBe("Would you refer me, since I'm at the company as the role?")
+    expect(parts[1]!.judgeText).toBe("Would you refer me, since I'm at Northwind Labs as the Senior Frontend Engineer role?")
+    expect(items.map((item) => item.line.text)).toEqual(["Would you refer me, since I'm at Northwind Labs as the Senior Frontend Engineer role?"])
+    for (const item of items) expect(item.line.text).not.toMatch(/\bthe company\b|\bas the role\b|\{/)
+  })
+
+  it("r7: a token-form Ask that reads as a claim is judged on its real text, and the judge's refusal blocks the Run", () => {
+    const sent: string[] = []
+    const claim = ask("Would you refer me, since I'm at {company_phrase}?")
+    const refused = run([F1, claim], "referral_request", {
+      refuse: (text) => {
+        sent.push(text)
+        return /since I'm at Northwind Labs/.test(text)
+      },
+    })
+    expect(sent).toEqual(["Would you refer me, since I'm at Northwind Labs?"])
+    expect(refused.parts[1]!.removed).toBe("judge")
+    expect(refused.result.outcome).toBe("blocked")
+    expect(firstFailedQuote(refused.parts)).toBe(claim.text)
+    // The verdict is keyed on what the judge was sent, so an approval of that text releases the Ask.
+    expect(run([F1, claim]).result.outcome).toBe("ready")
+  })
+
+  it("r7: a Statement is judged on the same filled text the code checked", () => {
+    const { parts } = run([F1, statement("I managed {company_phrase} developers.", "F3"), REFERRAL_ASK])
+    expect(parts[1]!.judgeText).toBe(parts[1]!.checkText)
+  })
+
+  it("still removes an Ask that uses the tokens and adds a number or another name", () => {
+    expect(run([F1, ask("I'd love to join {company_phrase}, where I could speak for 15 minutes.")]).parts[1]!.removed).toBe("claim")
+    expect(run([F1, ask("I'd love to join {company_phrase} and work with Contoso.")]).parts[1]!.removed).toBe("claim")
+  })
+
+  it("r7: the question or request shape is only a formatting gate: a statement-shaped Ask is removed, named or not", () => {
+    for (const text of ["I'd value {role_phrase} at {company_phrase}.", "Referral for {role_phrase} please."]) {
+      const { parts, result } = run([F1, ask(text)])
+      expect(parts[1]!.removed).toMatch(/outreach_rules|claim/)
+      expect(result.outcome).toBe("blocked")
+    }
+    const shape = run([F1, ask("I'd value {role_phrase} at {company_phrase}.")])
+    expect(shape.parts[1]!.removed).toBe("outreach_rules")
+    expect(shape.hardFails).toEqual({ ask_shape: 1 })
   })
 
   it.each([
-    ["a request opener", "Please could you refer me for the Senior Frontend Engineer role at Northwind Labs?"],
-    ["a request with no question mark", "I'd love to join Northwind Labs as a Senior Frontend Engineer."],
-    ["I would like", "I would like to be considered for the Senior Frontend Engineer role at Northwind Labs."],
-    ["I'm writing", "I'm writing to ask about the Senior Frontend Engineer role at Northwind Labs."],
-    ["a question naming only the company", "Is Northwind Labs open to a short chat?"],
-  ])("passes a pure Ask that only asks and names the target, with %s", (_case, text) => {
+    ["a question mark", "Is {company_phrase} open to a short chat?"],
+    ["a request opener", "Please could you refer me for {role_phrase} at {company_phrase}?"],
+    ["I would like", "I would like to be considered for {role_phrase} at {company_phrase}."],
+    ["I'm writing", "I'm writing to ask about {role_phrase} at {company_phrase}."],
+    ["I'd love", "I'd love to join {company_phrase}."],
+  ])("passes a pure Ask written with the tokens, with %s", (_case, text) => {
     const { parts, result } = run([F1, ask(text)])
     expect(parts[1]!.removed).toBeNull()
     expect(result.outcome).toBe("ready")
   })
 
   it.each([
-    ["a number", "Would you refer me for the Senior Frontend Engineer role at Northwind Labs, in 15 minutes?"],
-    ["a date", "Would you refer me for the Senior Frontend Engineer role at Northwind Labs by March 2025?"],
-    ["a second company", "Would you refer me for the Senior Frontend Engineer role at Northwind Labs or at Contoso?"],
-    ["a second company after a request opener", "I'd love to join Northwind Labs and Contoso as a Senior Frontend Engineer."],
-    ["a different title", "Would you refer me for the Principal Frontend Engineer role at Northwind Labs?"],
-  ])("removes an Ask that names the target and smuggles in %s", (_case, text) => {
+    ["a number", "Would you refer me for {role_phrase} at {company_phrase}, in 15 minutes?"],
+    ["a date", "Would you refer me for {role_phrase} at {company_phrase} by March 2025?"],
+    ["a second company", "Would you refer me for {role_phrase} at {company_phrase} or at Contoso?"],
+    ["a second company after a request opener", "I'd love to join {company_phrase} and Contoso as {role_phrase}."],
+    ["a different title", "Would you refer me for the Principal Frontend Engineer role at {company_phrase}?"],
+  ])("removes an Ask written with the tokens that smuggles in %s", (_case, text) => {
     const { parts, result } = run([F1, ask(text)])
     expect(parts[1]!.removed).toBe("claim")
     expect(result.outcome).toBe("blocked")
@@ -407,18 +467,19 @@ describe("the Application's own company and role are exempt in an Ask only (AC 2
     expect(parts[1]!.removed).toBe("claim")
   })
 
-  it("never lets the exact name reach the checks or the judge from an Ask", () => {
+  it("an Ask's check form neutralises the tokens only; the judge reads the real names", () => {
     const { parts, items } = run([F1, REFERRAL_ASK])
-    expect(parts[1]!.checkText).not.toMatch(/Northwind|Senior Frontend Engineer/)
-    for (const item of items) expect(item.line.text).not.toMatch(/Northwind|Senior Frontend/)
+    expect(parts[1]!.checkText).not.toMatch(/Northwind|Senior Frontend Engineer|\{/)
+    expect(items).toHaveLength(1)
+    expect(items[0]!.line.text).toContain("the Senior Frontend Engineer role at Northwind Labs")
   })
 
-  it("fills the tokens in the output and neutralises the exact names only in an Ask's check form", () => {
+  it("fills the tokens in the output and neutralises only an Ask's tokens in its check form", () => {
     expect(fillTokens("Refer me for {role_phrase} at {company_phrase}.", TARGET)).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
-    expect(checkForm("Please refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET, "ask")).toBe("Please refer me for the role at the company.")
     expect(checkForm("Please refer me for {role_phrase} at {company_phrase}.", TARGET, "ask")).toBe("Please refer me for the role at the company.")
+    expect(checkForm("Please refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET, "ask")).toBe("Please refer me for the Senior Frontend Engineer role at Northwind Labs.")
     expect(checkForm("Do you know Northwind?", TARGET, "ask")).toBe("Do you know Northwind?")
-    expect(checkForm("Do you know Northwind Labs Inc?", TARGET, "ask")).toBe("Do you know the company Inc?")
+    expect(checkForm("Do you know Northwind Labs Inc?", TARGET, "ask")).toBe("Do you know Northwind Labs Inc?")
     expect(checkForm("Refer me for the Senior Frontend Engineer role at Northwind Labs.", TARGET, "statement")).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
     expect(checkForm("Refer me for {role_phrase} at {company_phrase}.", TARGET, "statement")).toBe("Refer me for the Senior Frontend Engineer role at Northwind Labs.")
   })
@@ -477,7 +538,7 @@ describe("the claim rules per sentence (AC 2.4)", () => {
 describe("firstFailedQuote: which sentence a blocked Run stores (D13)", () => {
   const part = (overrides: Partial<Part>): Part => {
     const text = overrides.text ?? "A sentence."
-    return { position: 0, original: text, kind: "statement", factIds: ["F1"], text, checkText: text, removed: null, needsJudge: false, ...overrides }
+    return { position: 0, original: text, kind: "statement", factIds: ["F1"], text, checkText: text, judgeText: text, removed: null, needsJudge: false, ...overrides }
   }
 
   it("takes the lowest reply position, not the first stage to fail", () => {
@@ -614,7 +675,7 @@ describe("budget arithmetic: code points, whole Statements from the end (D6)", (
   const finishPipelineOf = (parts: Part[], kind: OutreachKind = "referral_request") => finishPipeline(parts, kind, TARGET, 1)
   const part = (position: number, kind: "statement" | "ask", length: number, overrides: Partial<Part> = {}): Part => {
     const text = "a".repeat(length)
-    return { position, original: text, kind, factIds: ["F1"], text, checkText: text, removed: null, needsJudge: false, ...overrides }
+    return { position, original: text, kind, factIds: ["F1"], text, checkText: text, judgeText: text, removed: null, needsJudge: false, ...overrides }
   }
 
   it.each(OUTREACH_KINDS)("reserves exactly the greeting for %s: body plus reserve equals the total", (kind) => {

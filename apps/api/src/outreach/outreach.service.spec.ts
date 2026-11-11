@@ -16,6 +16,7 @@ import {
   OUTREACH_WRITE_PURPOSE,
   OUTREACH_WRITE_TIMEOUT_MS,
   OutreachService,
+  buildOutreachPrompt,
   outreachItem,
 } from "./outreach.service.js"
 
@@ -186,7 +187,8 @@ describe("the Run's two gateway calls (D7)", () => {
     const lines = Array.from(String(judge["prompt"]).matchAll(/<line>([\s\S]*?)<\/line>/g), (match) => match[1])
     expect(lines).toHaveLength(2)
     expect(lines[0]).toBe("I managed 6 junior developers.")
-    expect(lines[1]).toMatch(/^Would you be open to referring me for the role at the company/)
+    // r7: the judge reads the stored form, the real role and company, never a blanked sentence.
+    expect(lines[1]).toBe("Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?")
     expect(String(judge["prompt"])).not.toContain("Angular")
   })
 
@@ -210,6 +212,16 @@ describe("the Run's two gateway calls (D7)", () => {
     expect(prompt).not.toContain("f-1")
     expect(prompt).toContain("<budget>\n550 characters")
   })
+
+  it("tells the model never to put an article before a fill-in token, so no Ask fills in as \"a the … role\"", () => {
+    const promptFor = (kind: OutreachKind) =>
+      buildOutreachPrompt({ sections: [SECTION], target: { company: "Northwind Labs", roleTitle: "Senior Frontend Engineer" }, kind, postingText: "Build design systems with React and TypeScript." })
+    for (const kind of ["referral_request", "introduction"] as const) {
+      expect(promptFor(kind)).toContain('Never put an article before {role_phrase} or {company_phrase}: say "as {role_phrase}", "at {company_phrase}".')
+    }
+    // The application note writes no ask, so it is never told how to phrase the tokens.
+    expect(promptFor("application_note")).not.toContain("Never put an article before")
+  })
 })
 
 describe("how each ending of a Run is written (D7, D11)", () => {
@@ -224,6 +236,19 @@ describe("how each ending of a Run is written (D7, D11)", () => {
     expect(JSON.stringify(ready)).not.toContain("Angular")
     expect(h.repository.finishBlocked).not.toHaveBeenCalled()
     expect(h.repository.finishWithoutText).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["Happy", "Happy to chat if you're open to it."],
+    ["Open to", "Open to a short conversation if that is easier."],
+    ["Let me know", "Let me know if a short call works."],
+    ["I'd welcome", "I'd welcome the chance to talk about {role_phrase}."],
+  ])("keeps an Ask that requests without a question mark, opening with %s", async (_opener, text) => {
+    const h = harness([dashboard, { kind: "ask", text, factIds: [] }], () => true)
+    await runOnce(h)
+    expect(h.repository.finishReady).toHaveBeenCalledTimes(1)
+    const [, , , ready] = h.repository.finishReady.mock.calls[0]! as unknown as [string, string, string, { body: string }]
+    expect(ready.body).toContain(text.replace("{role_phrase}", "the Senior Frontend Engineer role"))
   })
 
   it.each(["not_approved", "not_configured", "provider_error", "timed_out", "invalid_output"] as const)("a %s write call ends with that cause and no text", async (failure) => {

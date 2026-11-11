@@ -1,6 +1,7 @@
 # r1: blocked runs quote the first failed sentence; gaps G1 to G12 closed
 # r4: AC 11.2 announcement, em dash, Sr
 # r6: owner confirmed the stricter target-name rule (CR-1, NEW-1)
+# r7: an Ask's exemption is the tokens only; the judge sees the stored form
 # Source: EPIC-0014 prd.r1.md, user stories 1 to 4, 10; AC 2.1 to 2.8, AC 2.9 and 7.10 (the first failed sentence of
 #         a blocked Run), AC 3 (every table row except the Greeting composition and the Sign-off/Ask shape, which
 #         are also in outreach-kinds-and-budgets.feature), AC 3.1 to 3.4, Risks R2 and R3, and the orchestrator
@@ -14,8 +15,9 @@
 # - "the usual reply" for a Kind (the fake model reply a scenario starts from):
 #     Referral request: statement "I built a React and TypeScript merchant dashboard from scratch to production
 #       at Brightwave Ltd." citing F1; statement "I mentored 6 junior developers." citing F3; ask "Would you be
-#       open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if
-#       the answer is no?"
+#       open to referring me for {role_phrase} at {company_phrase}, with no pressure at all if the answer is no?"
+#       (r7: the model writes the two tokens; the Ready text holds them filled, "the Senior Frontend Engineer role
+#       at Northwind Labs", and so does the sentence the meaning check is sent).
 #     Introduction: the F1 statement; statement "I cut our release cycle from 2 weeks to 3 days." citing F4;
 #       ask "Could we have a short conversation, or could you point me to the right person?"
 #     Application note: the F1 statement and the F3 statement. No ask.
@@ -198,15 +200,20 @@ Feature: Outreach Messages say only what the approved Career Profile supports
     Then the offending sentence is removed
 
   # ══════════════════════════════════════════════════════════════
-  Rule: A Statement may name the target only where a cited fact states it; an Ask only when it asks the Reader
+  Rule: A Statement may name the target only where a cited fact states it; an Ask names it only through the tokens
   # ══════════════════════════════════════════════════════════════
   # r6: owner confirmed 2026-11-11. The rule is stricter than the first spec wrote. A Statement that names the
   # target company or role fails unless a cited Career Profile fact states that name (CR-1): "I worked at
-  # <company> for 5 years" blocks. An Ask may name the target only when it addresses the Reader (a question, or a
-  # request opener such as Would, Could, Please, "I'd love" or "I'm reaching out") and makes no claim about the
-  # Candidate (NEW-1); an Ask that asserts anything, such as "since I was a Senior Frontend Engineer at <company>",
-  # is checked with the real names and blocks. The {role_phrase} and {company_phrase} tokens belong in the Ask,
-  # never a Statement.
+  # <company> for 5 years" blocks.
+  # r7: an Ask's exemption is the tokens only; the judge sees the stored form. The r6 wording let an Ask name the
+  # target when it "addressed the Reader" and made no claim, which was a list of first-person phrasings and could
+  # be written around ("a Senior Frontend Engineer at Northwind Labs", "since Northwind Labs is my employer").
+  # The rule now has no list. {role_phrase} and {company_phrase} are neutral in an Ask, and nothing else is: an Ask
+  # that writes the company or the role title is checked exactly like a Statement, so the name stays in the text and
+  # blocks, because an Ask cites no fact that could state it. The meaning check is always sent the Ask as it will be
+  # stored, with the real company and role filled in, never a blanked sentence. An Ask must still be a question or a
+  # request; that is a formatting rule and is not what catches a claim. The tokens belong in the Ask, never a
+  # Statement.
 
   @sad @ac-2.6 @ac-2.3 @ac-2.9
   Scenario Outline: A Statement that names the target company or role ends blocked, because no cited fact states it
@@ -225,17 +232,23 @@ Feature: Outreach Messages say only what the approved Career Profile supports
       | the target role and company     | I was a Senior Frontend Engineer at Northwind Labs from 2021 to 2024. |
 
   @happy @ac-2.6 @ac-2.5 @ac-3
-  Scenario: An Ask that addresses the Reader and names the company and role is kept
+  Scenario Outline: An Ask that writes the role and company tokens is kept, and the Ready text holds the real names
     Given the next Referral request reply holds the sentences:
       | label     | sentence                                                                                        | cites |
       | statement | I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. | F1    |
-      | ask       | I'd love to join Northwind Labs as a Senior Frontend Engineer.                                  | none  |
+      | ask       | <ask>                                                                                           | none  |
     When the Candidate writes the "Referral request"
     Then the Run ends "ready"
-    And the Ready text holds the sentence "I'd love to join Northwind Labs as a Senior Frontend Engineer."
+    And the Ready text holds the sentence "<stored>"
+
+    Examples:
+      | ask                                                                                         | stored                                                                                                  |
+      | I'd love to join {company_phrase} as a {role_phrase}.                                       | I'd love to join Northwind Labs as a the Senior Frontend Engineer role.                                 |
+      | Would you be open to referring me for {role_phrase} at {company_phrase}?                    | Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs?              |
+      | Please could you refer me for {role_phrase} at {company_phrase}?                            | Please could you refer me for the Senior Frontend Engineer role at Northwind Labs?                      |
 
   @sad @ac-2.6 @ac-2.5 @ac-2.9 @ac-7.10
-  Scenario Outline: An Ask that asserts a claim and names the target is checked with the real names and blocks
+  Scenario Outline: The same Ask written with the target's literal name instead of the tokens is checked like a Statement and blocks
     Given the next Referral request reply holds the sentences:
       | label     | sentence                                                                                        | cites |
       | statement | I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. | F1    |
@@ -246,10 +259,71 @@ Feature: Outreach Messages say only what the approved Career Profile supports
     And the stored first failed sentence is "<ask>"
 
     Examples:
-      | assert                      | ask                                                                                          |
-      | a claim after the question  | Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?                |
-      | a claim before the question | I was the Senior Frontend Engineer at Northwind Labs, so would you refer me?                 |
-      | a claim after an opener     | I'd love to join Northwind Labs, where I led the Senior Frontend Engineer team.              |
+      | case                               | ask                                                                                        |
+      | company and role title as shown    | I'd love to join Northwind Labs as a Senior Frontend Engineer.                             |
+      | the exact title with the word role | Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs? |
+      | the company only                   | Is Northwind Labs open to a short chat?                                                    |
+      | a request opener                   | Please could you refer me for the Senior Frontend Engineer role at Northwind Labs?         |
+
+  @sad @ac-2.6 @ac-2.5 @ac-2.9 @ac-7.10
+  Scenario Outline: An Ask that asserts something about the Candidate and writes the target's name blocks, however it is phrased
+    Given the next Referral request reply holds the sentences:
+      | label     | sentence                                                                                        | cites |
+      | statement | I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. | F1    |
+      | ask       | <ask>                                                                                           | none  |
+    When the Candidate writes the "Referral request"
+    Then the Run ends "blocked"
+    And no Ready text is stored for the "Referral request"
+    And the stored first failed sentence is "<ask>"
+    And the meaning check is not sent "<ask>"
+
+    Examples:
+      | phrasing                          | ask                                                                                          |
+      | a claim after the question        | Would you refer me, since I was a Senior Frontend Engineer at Northwind Labs?                |
+      | a claim before the question       | I was the Senior Frontend Engineer at Northwind Labs, so would you refer me?                 |
+      | a claim after an opener           | I'd love to join Northwind Labs, where I led the Senior Frontend Engineer team.              |
+      | a role then a company             | Would you refer me, a Senior Frontend Engineer at Northwind Labs?                            |
+      | since I'm at                      | Would you refer me, since I'm at Northwind Labs?                                             |
+      | since I am at                     | Would you refer me, since I am at Northwind Labs?                                            |
+      | the company is my employer        | Would you refer me, since Northwind Labs is my employer?                                     |
+      | the company employs me            | Would you refer me, since Northwind Labs already employs me?                                 |
+      | a former title                    | Would you refer me, a former Senior Frontend Engineer at Northwind Labs?                     |
+      | I hold the title                  | Would you refer me, since I hold the Senior Frontend Engineer title?                         |
+      | I do the work                     | Would you refer me, since I do Senior Frontend Engineer work at Northwind Labs?              |
+      | a background                      | Would you refer me, given my Senior Frontend Engineer background at Northwind Labs?          |
+      | a veteran                         | Would you refer me, a Northwind Labs veteran?                                                |
+      | an alumnus                        | Would you refer me, as a Northwind Labs alumnus?                                             |
+
+  @sad @ac-2.6 @ac-2.5 @ac-2.9 @ac-7.10
+  Scenario: An Ask written with the tokens that reads as a claim is judged on its real text, and a refusal blocks the Run
+    Given the next Referral request reply holds the sentences:
+      | label     | sentence                                                                                        | cites |
+      | statement | I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. | F1    |
+      | ask       | Would you refer me, since I'm at {company_phrase}?                                              | none  |
+    And the meaning check returns "not supported" for "Would you refer me, since I'm at Northwind Labs?"
+    When the Candidate writes the "Referral request"
+    Then the meaning check is sent "Would you refer me, since I'm at Northwind Labs?"
+    And the meaning check is not sent "Would you refer me, since I'm at the company?"
+    And the Run ends "blocked"
+    And the stored first failed sentence is "Would you refer me, since I'm at {company_phrase}?"
+
+  @validation @ac-2.5 @ac-3
+  Scenario: The meaning check is sent every Ask as it will be stored, never with the company or role blanked
+    Given the next Referral request reply is the usual reply
+    When the Candidate writes the "Referral request"
+    Then the meaning check is sent "Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?"
+    And the meaning check is not sent "Would you be open to referring me for the role at the company, with no pressure at all if the answer is no?"
+
+  @validation @ac-2.5 @ac-3
+  Scenario Outline: A sentence labelled an ask that is neither a question nor a request is removed, whatever it says
+    Given the next Referral request reply is the usual reply plus the ask "<ask>" citing "none"
+    When the Candidate writes the "Referral request"
+    Then the offending sentence is removed
+
+    Examples:
+      | ask                                         |
+      | I'd value {role_phrase} at {company_phrase}. |
+      | Referral for {role_phrase} please.          |
 
   @validation @ac-2.6
   Scenario Outline: A shortened or altered company or role is another name and is removed
@@ -281,7 +355,7 @@ Feature: Outreach Messages say only what the approved Career Profile supports
   @happy @ac-3
   Scenario: A role title over 120 characters is never named and never shortened
     Given the Application's role title is a 130-character title beginning "Senior Frontend Engineer, Design Systems"
-    And the next Referral request reply is the usual reply with the ask "Would you be open to referring me for the role at Northwind Labs, with no pressure at all if the answer is no?"
+    And the next Referral request reply is the usual reply
     When the Candidate writes the "Referral request"
     Then the Ready text holds "the role"
     And the Ready text holds neither the 130-character title nor any shortened form of it
@@ -289,7 +363,7 @@ Feature: Outreach Messages say only what the approved Career Profile supports
   @boundary @ac-3
   Scenario Outline: A role title of exactly 120 characters may be named; a longer title never appears in any form
     Given the Application's role title is a <length>-character title
-    And the next Referral request reply is the usual reply with the ask "Would you be open to referring me for the <length>-character role title at Northwind Labs, with no pressure at all if the answer is no?", where the reply names the title exactly as shown on the Application
+    And the next Referral request reply is the usual reply, whose ask writes the {role_phrase} token for the title
     When the Candidate writes the "Referral request"
     Then the Ready text <outcome>
 
@@ -302,7 +376,7 @@ Feature: Outreach Messages say only what the approved Career Profile supports
   @happy @ac-3 @ac-9.6
   Scenario Outline: A missing company or role is replaced by "the company" or "the role"
     Given the Application's <field> is null
-    And the next Referral request reply is the usual reply with the ask "Would you be open to referring me for <phrase>, with no pressure at all if the answer is no?"
+    And the next Referral request reply is the usual reply, whose ask writes the {role_phrase} and {company_phrase} tokens
     When the Candidate writes the "Referral request"
     Then the Run ends "ready"
     And the Ready text holds "<phrase>"
@@ -616,12 +690,13 @@ Feature: Outreach Messages say only what the approved Career Profile supports
 
 # ── TL;DR ────────────────────────────────────────────────────────────
 # Features:          1 (7 Rules)
-# Total scenarios:   43  (outlines counted once; 43 automated, 0 @manual)
+# Total scenarios:   47  (outlines counted once; 47 automated, 0 @manual)
 # Path coverage:     happy, sad, validation, boundary
 # Gaps:              None for AC 2.1 to 2.8 and 3.1 to 3.4, the interest-wording decision and the target-name rule.
 #                    AC 2.10 (call count) is in outreach-write-again.feature. AC 2.11 and the first failed sentence are
 #                    in outreach-blocked-quote.feature.
-# Target name (r6):  a Statement blocks unless a cited fact states the target name (CR-1); an Ask passes only when it
-#                    asks the Reader and makes no claim (NEW-1). Both directions and the asserting Ask are under the
-#                    target-name Rule above.
+# Target name (r7):  a Statement blocks unless a cited fact states the target name (CR-1). An Ask is neutral only
+#                    through {role_phrase} and {company_phrase}; a literal name in an Ask is checked like a Statement
+#                    and blocks, and the meaning check always reads the stored form. Both directions, the eleven
+#                    non-verb phrasings and the judge's view are under the target-name Rule above.
 # ─────────────────────────────────────────────────────────────────────

@@ -19,8 +19,8 @@
 # - "the usual reply" for a Kind:
 #     Referral request: statement "I built a React and TypeScript merchant dashboard from scratch to production
 #       at Brightwave Ltd." citing F1; statement "I mentored 6 junior developers." citing F3; ask "Would you be
-#       open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if
-#       the answer is no?"
+#       open to referring me for {role_phrase} at {company_phrase}, with no pressure at all if the answer is
+#       no?" (r7: the tokens are filled in the Ready text, as "the Senior Frontend Engineer role at Northwind Labs")
 #     Introduction: the F1 statement above; statement "I cut our release cycle from 2 weeks to 3 days." citing
 #       F4; ask "Could we have a short conversation, or could you point me to the right person?"
 #     Application note: the F1 statement and the F3 statement above. No ask.
@@ -319,7 +319,7 @@ Feature: The three kinds of Outreach Message, their budgets and what happens on 
   @sad @ac-4.4 @ac-4.6
   Scenario: A role title and company named in the text count toward the budget
     Given the Application's role title is a 120-character title and its company is "Northwind Labs"
-    And the next Introduction reply holds a first statement of 400 characters and an ask whose own text is 300 characters and which names the role title and the company, so that the ask measures 400 characters once they are filled in
+    And the next Introduction reply holds a first statement of 400 characters and an ask whose own text is 300 characters and which writes the {role_phrase} and {company_phrase} tokens, so that the ask measures 400 characters once they are filled in
     When the Candidate writes the "Introduction"
     Then the Run ends "over_budget"
     And no Ready text is stored for the "Introduction"

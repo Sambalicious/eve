@@ -371,6 +371,7 @@ export const OUTREACH_SYSTEM_PROMPT = [
 export const OUTREACH_JUDGE_SYSTEM_PROMPT = [
   meaningCheckSystemPrompt({ bridges: false, direction: false }),
   "A line with no facts is supported: true only if it plainly asks for a referral or a conversation, or thanks the reader, and states nothing about the candidate, the reader, the company, a prior contact or a referral.",
+  "You read the line exactly as it will be shown, with the real company and role in it. Naming them to ask about the job is fine; a line with no facts is supported: false if it says or implies that the candidate works or worked there, holds or held a title there, or is otherwise connected to the company.",
   "A statement is supported: false if it says or suggests that the candidate knows the reader, was referred or recommended, or praises the company.",
 ].join("\n")
 
@@ -405,9 +406,12 @@ export function buildOutreachPrompt(input: Readonly<{
 /** CR-1: the two fill-in tokens are the Ask's device. A Statement may name only what a cited fact states. */
 const STATEMENT_TOKENS = "A statement must not use {role_phrase} or {company_phrase}: those tokens belong in the ask only."
 
+/** A token is already a noun phrase, so an article before it fills in as "a the … role" or "at the the …". */
+const TOKEN_NO_ARTICLE = 'Never put an article before {role_phrase} or {company_phrase}: say "as {role_phrase}", "at {company_phrase}".'
+
 /** What each Kind asks for (D5, D7). Wording is guidance only: code decides validity. */
 const KIND_GUIDANCE: Readonly<Record<OutreachKind, string>> = {
-  referral_request: `A referral request: one or two statements that show the work this role needs, then exactly one ask. The ask asks the reader whether they would be open to referring the candidate for {role_phrase} at {company_phrase}, and says there is no pressure if the answer is no. ${STATEMENT_TOKENS}`,
-  introduction: `A short introduction: one or two statements that show the work this role needs, then exactly one ask. The ask asks for a short conversation, or to be pointed to the right person, about {role_phrase} at {company_phrase}. ${STATEMENT_TOKENS}`,
+  referral_request: `A referral request: one or two statements that show the work this role needs, then exactly one ask. The ask asks the reader whether they would be open to referring the candidate for {role_phrase} at {company_phrase}, and says there is no pressure if the answer is no. ${TOKEN_NO_ARTICLE} ${STATEMENT_TOKENS}`,
+  introduction: `A short introduction: one or two statements that show the work this role needs, then exactly one ask. The ask asks for a short conversation, or to be pointed to the right person, about {role_phrase} at {company_phrase}. ${TOKEN_NO_ARTICLE} ${STATEMENT_TOKENS}`,
   application_note: `An application note: two or three statements only. Write no ask, no greeting and no sign-off. ${STATEMENT_TOKENS}`,
 }

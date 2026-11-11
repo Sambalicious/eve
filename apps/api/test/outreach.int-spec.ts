@@ -89,7 +89,7 @@ const USUAL_REFERRAL = {
     { kind: "statement", text: "I mentored 6 junior developers.", factIds: ["F3"] },
     {
       kind: "ask",
-      text: "Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?",
+      text: "Would you be open to referring me for {role_phrase} at {company_phrase}, with no pressure at all if the answer is no?",
       factIds: [],
     },
   ],
@@ -113,19 +113,12 @@ const BLOCKED_REFERRAL = {
   sentences: [
     { kind: "statement", text: "I built the merchant dashboard in Angular.", factIds: ["F1"] },
     { kind: "statement", text: "I mentored 12 junior developers.", factIds: ["F3"] },
-    { kind: "ask", text: "Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?", factIds: [] },
+    { kind: "ask", text: "Would you be open to referring me for {role_phrase} at {company_phrase}, with no pressure at all if the answer is no?", factIds: [] },
   ],
 }
 const BLOCKED_SENTENCE = "I built the merchant dashboard in Angular."
 
-/** The usual Referral reply with its Ask naming another Application's own role and company (AC 9.5, AC 9.6). */
-const usualReferralFor = (role: string, company: string) => ({
-  sentences: [
-    USUAL_REFERRAL.sentences[0]!,
-    USUAL_REFERRAL.sentences[1]!,
-    { kind: "ask", text: `Would you be open to referring me for the ${role} role at ${company}, with no pressure at all if the answer is no?`, factIds: [] as string[] },
-  ],
-})
+/** The usual Referral reply: its Ask writes the tokens, so each Application is filled with its own role and company (AC 9.5, AC 9.6). */
 const referralBodyFor = (role: string, company: string) =>
   `${USUAL_REFERRAL.sentences[0]!.text} ${USUAL_REFERRAL.sentences[1]!.text} Would you be open to referring me for the ${role} role at ${company}, with no pressure at all if the answer is no?`
 
@@ -812,6 +805,40 @@ describe("outreach-truth-rule.feature: the truth rule end to end", () => {
     expect(item.text).not.toContain("?")
   })
 
+  // r7: an Ask's exemption is the tokens only; the judge sees the stored form.
+  it("sends the judge the Ask as it will be stored, the real role and company filled in, never blanked (r7)", async () => {
+    await readyToWrite()
+    scriptRun(USUAL_REFERRAL)
+    await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(202)
+    const item = await settle("referral_request")
+    expect(item.text).toBe(`Hello,\n\n${BODY_REFERRAL}`)
+    const judged = JSON.stringify(anthropic.requests.at(-1)!.body)
+    expect(judged).toContain("referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure")
+    expect(judged).not.toContain("for the role at the company")
+    expect(judged).not.toContain("{role_phrase}")
+  })
+
+  it("blocks an Ask that writes the target's name instead of the tokens, with no judge call for it (r7)", async () => {
+    await readyToWrite()
+    const claim = "Would you refer me, since Northwind Labs is my employer?"
+    scriptRun({ sentences: [USUAL_REFERRAL.sentences[0]!, USUAL_REFERRAL.sentences[1]!, { kind: "ask", text: claim, factIds: [] }] })
+    await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(202)
+    const item = await settle("referral_request")
+    expect(item).toMatchObject({ lastFailure: "blocked", firstFailedSentence: claim, text: null })
+    expect(anthropic.requests).toHaveLength(1)
+  })
+
+  it("blocks a token-form Ask that reads as a claim when the judge, reading the real text, refuses it (r7)", async () => {
+    await readyToWrite()
+    const claim = "Would you refer me, since I'm at {company_phrase}?"
+    anthropic.replyWithObject({ sentences: [USUAL_REFERRAL.sentences[0]!, USUAL_REFERRAL.sentences[1]!, { kind: "ask", text: claim, factIds: [] }] })
+    anthropic.replyWithObject({ results: [{ id: 0, supported: false }] })
+    await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(202)
+    const item = await settle("referral_request")
+    expect(item).toMatchObject({ lastFailure: "blocked", firstFailedSentence: claim, text: null })
+    expect(JSON.stringify(anthropic.requests.at(-1)!.body)).toContain("since I'm at Northwind Labs")
+  })
+
   it("uses the latest approved version, never a newer draft", async () => {
     await readyToWrite({ approveProfile: false })
     await database.db
@@ -1025,7 +1052,7 @@ describe("outreach-availability.feature: each Application has its own texts, and
     for (const item of (await readOutreach(OTHER_APPLICATION_ID)).items) {
       expect(item).toMatchObject({ status: "idle", readerName: null, text: null, profileVersion: null, writtenAt: null, lastFailure: null, firstFailedSentence: null })
     }
-    scriptRun(usualReferralFor("Staff Engineer", "Northwind Labs"))
+    scriptRun(USUAL_REFERRAL)
     await candidate.post(writePath(OTHER_APPLICATION_ID, "referral_request")).expect(202)
     const second = await settle("referral_request", OTHER_APPLICATION_ID)
     expect(second).toMatchObject({ lastFailure: null, firstFailedSentence: null })
@@ -1068,7 +1095,7 @@ describe("outreach-availability.feature: each Application has its own texts, and
     // contracts 9.6: "the posting row is unavailable", so `findPosting` finds no Candidate-Posting row.
     await database.db.deleteFrom("candidate_posting").where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", PASTED_POSTING_ID).execute()
 
-    scriptRun(usualReferralFor("Pasted Platform Engineer", "Pasteboard Ltd"))
+    scriptRun(USUAL_REFERRAL)
     await candidate.post(writePath(PASTED_APPLICATION_ID, "referral_request")).expect(202)
     const pasted = await settle("referral_request", PASTED_APPLICATION_ID)
     expect(pasted.lastFailure).toBeNull()

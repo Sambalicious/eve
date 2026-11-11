@@ -53,6 +53,7 @@ export type OutreachRule =
   | "greeting"
   | "mentions_eve"
   | "other_offers"
+  | "ask_shape"
 
 /** Where a part left the pipeline. Counts only, never text (D7). */
 export type DroppedStage = "outreach_rules" | "claim" | "judge" | "structure" | "budget" | "duplicate"
@@ -67,8 +68,10 @@ export type Part = {
   factIds: string[]
   /** Normalised for output: em dashes converted, whitespace collapsed. Tokens still unfilled. */
   text: string
-  /** The form the checks read: placeholder tokens replaced by lower-case words (D5 step 4). */
+  /** The form the code checks read: for an Ask, the tokens become "the role" and "the company" and nothing else changes (D5 step 4). */
   checkText: string
+  /** The form the judge reads and the Run would store: tokens filled with the real names, for an Ask and a Statement alike (r7). */
+  judgeText: string
   /** Null while the part is still a candidate for the text. */
   removed: DroppedStage | null
   /** Whether the shared check found a failure that code alone cannot release. */
@@ -112,6 +115,7 @@ export function splitParts(
         factIds: sentence.kind === "ask" ? [] : sentence.factIds.map(realId),
         text,
         checkText: checkForm(text, target, sentence.kind),
+        judgeText: fillTokens(text, target),
         removed: null,
         needsJudge: false,
       })
@@ -128,7 +132,7 @@ export function splitParts(
 /**
  * `{role_phrase}` and `{company_phrase}` filled by code (D5, "Role and company
  * fill-in"). `fallback` forces "the role" and "the company": the budget retry
- * uses it once (D6), and `checkForm` uses it for an Ask.
+ * uses it once (D6), and `checkForm` uses it for an Ask's tokens.
  */
 export function fillTokens(text: string, target: TargetNames, fallback = false): string {
   const role = !fallback && usableTarget(target.roleTitle) ? `the ${target.roleTitle} role` : "the role"
@@ -137,78 +141,45 @@ export function fillTokens(text: string, target: TargetNames, fallback = false):
 }
 
 /**
- * The form of a sentence the checks and the judge read (D5 step 4).
+ * The form of a sentence the code checks read (D5 step 4).
  *
- * An Ask addresses the reader, so the tokens become "the role" and "the company",
- * and so does the Application's own company and role title when written exactly
- * as shown ("the Senior Frontend Engineer role"): PRD AC 2.6 says they are not
- * claims in an Ask, which cites no facts. Only the whole name counts (the title in
- * any case, with or without "role"; the company exactly). A
- * shortened or altered name ("Northwind", "Northwind Labs Inc", "Sr Frontend
- * Engineer") stays and fails as an unsupported capitalised word.
- *
- * The exemption holds only for an Ask that is genuinely addressing the reader
- * (`addressesReader`) and says nothing about the Candidate (`claimsAboutCandidate`),
- * NEW-1. Any other Ask is checked like a Statement, with the real names in
- * place, so "since I was a Senior Frontend Engineer at Northwind Labs" fails in
- * code as an unsupported name and title instead of reaching the judge blanked.
+ * The exemption is the tokens only (r7). An Ask keeps the neutral form for the
+ * literal `{role_phrase}` and `{company_phrase}` tokens, which the prompt tells
+ * the model to use there ("the role", "the company": PRD AC 2.6). Everything
+ * else is left as written, so an Ask that writes the target's real company or
+ * role title is checked exactly like a Statement: the name stays in the text and
+ * fails as an unsupported capitalised word, because an Ask cites no fact that
+ * could state it. No list of phrasings is involved, so there is no phrasing to
+ * enumerate around (NEW-1, the eleven shapes in the Security re-check).
  *
  * A Statement is never neutralised (CR-1). Its tokens are filled with the real
- * names, as the stored text will be, and its literal names stay as written, so
- * "I worked at Northwind Labs" is an unsupported capitalised name to the claim
- * check and the judge reads the employer it would be storing. A name passes in a
- * Statement only where a cited fact states it.
+ * names, as the stored text will be, and its literal names stay as written.
  *
- * The stored text is never this form.
+ * The stored text is never this form, and the judge never reads it: it reads
+ * `fillTokens(text, target)`, the real names (`Part.judgeText`).
  */
 export function checkForm(text: string, target: TargetNames, kind: "statement" | "ask"): string {
-  if (kind === "statement" || !addressesReader(text) || claimsAboutCandidate(text)) return fillTokens(text, target)
-  let form = fillTokens(text, target, true)
-  const role = usableTarget(target.roleTitle) ? target.roleTitle.trim() : null
-  if (role !== null) form = form.replace(new RegExp(`(?:\\b(?:the|an?)\\s+)?${exactly(role)}(?:\\s+role\\b)?`, "giu"), "the role")
-  const company = usableTarget(target.company) ? target.company.trim() : null
-  if (company !== null) form = form.replace(new RegExp(exactly(company), "gu"), "the company")
-  return form
+  return kind === "ask" ? fillTokens(text, target, true) : fillTokens(text, target)
 }
-
-const REQUEST_OPENERS = /^(?:would|could|can|may|might|do|does|are|is|will|should|please|i'd love|i would love|i'd like|i would like|i'm reaching out|i am reaching out|i'm writing|i am writing)\b/u
-
-/** An Ask is a question or a request: it has a "?" or opens with a request. */
-function addressesReader(text: string): boolean {
-  const folded = text.replace(/[\u2018\u2019]/g, "'").trim().toLowerCase()
-  return folded.includes("?") || REQUEST_OPENERS.test(folded)
-}
-
-const FIRST_PERSON_PAST =
-  /\bi (?:(?:already|previously|recently|also|currently|just|once|then|never|always) )*(?:was|were|had|did|led|built|ran|made|wrote|grew|held|won|spent|took|taught|drove|sold|began|got|became|kept|left|brought|\p{L}+ed)\b/u
-const FIRST_PERSON_PERFECT = /\b(?:i have|i've|i had|i'd been|i have been)\b/u
-const FIRST_PERSON_IS = /\b(?:i am|i'm) (?:currently |now |also |still )?(?:a|an|the|currently|now|still)\b/u
-const FIRST_PERSON_PRESENT = /\bi (?:currently |also |still )?(?:work|lead|manage|build|run|own|maintain|develop|design|specialise|specialize)\b/u
-const FIRST_PERSON_POSSESSIVE =
-  /\bmy (?:(?:previous|current|past|recent|prior|own|\d+(?:\+|-\d+)?) )*(?:experience|work|time|years?|background|career|role|roles|title|skills?|expertise|track record|tenure|history|projects?|achievements?|record|position|job)\b/u
-const FIRST_PERSON_PARTICIPLE = /\b(?:having (?:been|worked|led|built|managed|spent|delivered|held)|as someone who|as a person who|who (?:has|have|had) (?:been|worked|led|built|managed))\b/u
 
 /**
- * A first-person claim about the Candidate inside an Ask: a past-tense or
- * achievement verb ("I was", "I led", "I have", "I've"), "I am a", a present
- * verb of doing the work ("I work"), or "my experience", "my work", "my time at".
- * "I'd love", "I'm writing" and "I would like" are requests, not claims.
+ * A request without a question mark: "Happy to chat if you're open to it". A
+ * shape test only, so it decides no claim. Its opener must still be exempt from
+ * the claim check as a sentence-initial capitalised word, which means it is in
+ * `OPENING_WORDS` or `OUTREACH_OPENING_WORDS`; "Keen" is left out for exactly
+ * that reason, since exempting it would widen claim detection.
  */
-function claimsAboutCandidate(text: string): boolean {
-  const folded = text.replace(/[\u2018\u2019]/g, "'").toLowerCase()
-  return (
-    FIRST_PERSON_PAST.test(folded) ||
-    FIRST_PERSON_PERFECT.test(folded) ||
-    FIRST_PERSON_IS.test(folded) ||
-    FIRST_PERSON_PRESENT.test(folded) ||
-    FIRST_PERSON_POSSESSIVE.test(folded) ||
-    FIRST_PERSON_PARTICIPLE.test(folded)
-  )
-}
+const REQUEST_OPENERS = /^(?:would|could|can|may|might|do|does|are|is|will|should|please|happy|open to|let me know|i'd love|i would love|i'd like|i would like|i'd welcome|i would welcome|i'd appreciate|i would appreciate|i'd be grateful|i would be grateful|i'm reaching out|i am reaching out|i'm writing|i am writing)\b/u
 
-/** An exact, whole-name pattern: no letter or digit may touch either end. */
-function exactly(name: string): string {
-  return `(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`
+/**
+ * A formatting gate and nothing more: an Ask is a question or a request, so a
+ * Statement cannot pass as an Ask by its `kind` alone. It does not detect a
+ * claim; a sentence can be a question and still assert something, and the
+ * claim rules and the judge handle that.
+ */
+export function isAskShaped(text: string): boolean {
+  const folded = text.replace(/[\u2018\u2019]/g, "'").trim().toLowerCase()
+  return folded.includes("?") || REQUEST_OPENERS.test(folded)
 }
 
 const ROLE_TOKEN = "{role_phrase}"
@@ -371,11 +342,15 @@ export type CheckContext = Readonly<{
  * An Ask is checked with no cited facts whatever the model sent (`splitParts`
  * empties its `factIds`), so it cannot borrow a number or a name from a fact (CR-2).
  *
- * Neither passes a `LetterTarget`: an Ask's exact company and role title are
- * neutral in the check form (`checkForm`, AC 2.6), and a Statement keeps them, so
- * they fail there as unsupported capitalised words unless a cited fact states
- * them. `names_target` would only misfire on a Candidate's own title that equals
- * the posting's.
+ * An Ask must also be a question or a request (`isAskShaped`), a formatting gate
+ * that is not a claim detector.
+ *
+ * Neither passes a `LetterTarget`: only an Ask's `{role_phrase}` and
+ * `{company_phrase}` tokens are neutral in the check form (`checkForm`, AC 2.6, r7).
+ * A literal company or role title, in an Ask or a Statement, stays and fails
+ * there as an unsupported capitalised word unless a cited fact states it.
+ * `names_target` would only misfire on a Candidate's own title that equals the
+ * posting's.
  */
 export function checkParts(parts: readonly Part[], context: CheckContext): Readonly<Record<string, number>> {
   const counts: Record<string, number> = {}
@@ -395,6 +370,10 @@ export function checkParts(parts: readonly Part[], context: CheckContext): Reado
     if (part.removed !== null) continue
     const line: DocumentLine = { text: part.checkText, factIds: part.factIds }
     if (part.kind === "ask") {
+      if (!isAskShaped(part.text)) {
+        fail(part, "outreach_rules", "ask_shape")
+        continue
+      }
       const verdict = new Set([meaningKey(line.text, line.factIds)])
       const code = checkSentence(line, context.facts, null, context.contact, verdict, "outreach_ask", null, context.wording, OUTREACH_OPENING_WORDS)
       if (code.ok) part.needsJudge = true
@@ -411,12 +390,18 @@ export function checkParts(parts: readonly Part[], context: CheckContext): Reado
   return counts
 }
 
-/** D5 step 6: the one judge call's items, in position order: every Ask and every Statement that fails only on lower-case wording. */
+/**
+ * D5 step 6: the one judge call's items, in position order: every Ask and every
+ * Statement that fails only on lower-case wording. The judge always reads the
+ * stored form, the real company and role filled in, never a blanked sentence
+ * (r7): a token-form Ask that reads as a claim ("since I'm at {company_phrase}")
+ * is judged as "since I'm at Northwind Labs".
+ */
 export function judgeItems(parts: readonly Part[], facts: ReadonlyMap<string, string>): MeaningCheckItem[] {
   return parts
     .filter((part) => part.removed === null && part.needsJudge)
     .map((part) => ({
-      line: { text: part.checkText, factIds: part.factIds },
+      line: { text: part.judgeText, factIds: part.factIds },
       facts: part.factIds.map((factId) => facts.get(factId) ?? ""),
       postingTerms: [],
     }))
@@ -433,7 +418,7 @@ export function applyVerdicts(parts: readonly Part[], context: CheckContext, sup
     if (part.removed !== null || !part.needsJudge) continue
     const line: DocumentLine = { text: part.checkText, factIds: part.factIds }
     if (part.kind === "ask") {
-      if (!supported.has(meaningKey(line.text, line.factIds))) part.removed = "judge"
+      if (!supported.has(meaningKey(part.judgeText, line.factIds))) part.removed = "judge"
       continue
     }
     const final = checkSentence(line, context.facts, null, context.contact, supported, "letter_paragraph", context.guard, context.wording)
