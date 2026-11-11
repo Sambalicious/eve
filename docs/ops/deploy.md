@@ -1,5 +1,7 @@
 # Deploying EPIC-0002 slices A1 and A2
 
+First install, no domain: [deploy-oracle-free.md](deploy-oracle-free.md). It covers the Oracle Always Free shape, the SSH tunnel, and the backup timer.
+
 This page lists the steps for the two EPIC-0002 deploys that move live data: A1 (the multi-candidate migration) and A2 (per-Candidate files). Run them in order. Run each deploy from the repository folder on the server, as the backup user. Backups: [backups.md](backups.md).
 
 There is no deploy script. Each step below is one command. Do not continue after a command fails.
@@ -48,6 +50,7 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    ```
 
    No process can then write a file between the backup and the move.
+
 3. Back up the database and the file root. The command must exit 0 and end with `status=ok`:
 
    ```sh
@@ -55,6 +58,7 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    ```
 
    This archives both flat volumes, which still hold every file. If it does not print `BACKUP_OK`, stop here and restart the old stack with `docker compose start api worker`.
+
 4. Build the new image and apply the database migrations:
 
    ```sh
@@ -76,6 +80,7 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    `0022-candidate-binding` binds each Candidate transaction to one Candidate. It creates the owner-only schema `tenant_binding` and two security-definer functions, `bind_candidate(uuid)` and `bound_candidate()`. It also rewrites every `<table>_candidate` row policy so that a row is visible only when the transaction is bound to its Candidate. `migrate` then re-applies the grants: the runtime role may execute both functions but has no access to `tenant_binding`.
 
    `0023-runtime-no-temporary` revokes `TEMPORARY` on the database from `PUBLIC` and from every role except the database owner. The runtime role can then create no temporary table, which would outlive a Candidate transaction on its pooled connection. Every `migrate` revokes it again: `provision-roles` and the grant step both run the revoke, so a re-provision or a restore cannot bring it back. To check: `docker compose exec postgres psql -U "$DB_OWNER_ROLE" -d "$POSTGRES_DB" -tAc "select has_database_privilege('$DB_RUNTIME_ROLE', current_database(), 'TEMPORARY')"` prints `f`.
+
 5. Move the files. Run this only after step 3 printed `BACKUP_OK`:
 
    ```sh
@@ -95,6 +100,7 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    - **An exception** (`storage:migrate failed: <ErrorName>` on stderr, no problem list), for example a database or disk error. It can stop at any point, including after it started to delete originals and before it wrote the marker. Some originals may then exist only as their verified per-Candidate copies in `job-assistant_candidate-data`.
 
    In both cases, fix the cause and run the command again. It is idempotent: copies already in place with the right SHA-256 count as done, so a rerun after an exception finishes the move and deletes nothing it has not verified.
+
 6. Start the api and the worker:
 
    ```sh
@@ -102,6 +108,7 @@ Order: backup, then `migrate`, then `storage-migrate`, then the api and worker.
    ```
 
    Both must reach `healthy` (`docker compose ps`). A container that exits with "Stored files are not in the per-Candidate layout" means step 5 did not complete. A container that refuses to boot over a missing `0022-candidate-binding` or `0023-runtime-no-temporary` schema marker means step 4 did not complete. Never start an image older than this release on a database that has 0022: it binds no Candidate, so every Candidate page shows empty data. That old image fails closed and leaks nothing.
+
 7. Check the files. Open a stored resume and a Tailored Document in the dashboard.
 
 Steps 3 and 5 together form the guard: `&& echo BACKUP_OK` shows that the backup succeeded, and the move runs only after that. To run both in one line, chain them so that the move cannot start after a failed backup:
