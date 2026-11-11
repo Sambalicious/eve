@@ -14,7 +14,7 @@ test("a failing file run counts its executed tests", () => {
     countFromOutput(
       " Test Files  1 failed | 185 passed (186)\n      Tests  78 failed | 5069 skipped (5147)\n"
     ),
-    { files: 186, tests: 5147 }
+    { files: 186, tests: 78 }
   )
 })
 

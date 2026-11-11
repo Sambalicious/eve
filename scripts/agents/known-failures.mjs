@@ -30,6 +30,18 @@ export function failedTests(report) {
   return names
 }
 
+/** Reasons the report cannot be trusted, so a suite that failed to load cannot read as green. */
+export function reportProblems(report) {
+  const problems = [];
+  if (!Array.isArray(report?.testResults)) problems.push('report has no testResults');
+  if (report?.success === false && failedTests(report).length === 0) problems.push('report says success: false but lists no failed test');
+  for (const file of report?.testResults ?? []) {
+    const failed = (file.assertionResults ?? []).some((assertion) => assertion.status === 'failed');
+    if (file.status === 'failed' && !failed) problems.push(`suite failed to run: ${file.name ?? 'unknown file'}`);
+  }
+  return problems;
+}
+
 export function compare(actual, known) {
   const knownNames = new Set(known.map((entry) => entry.name))
   const actualNames = new Set(actual)
@@ -57,6 +69,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     const known = parseKnownFailures(await readFile(docPath, "utf8"))
     const report = JSON.parse(await readFile(reportPath, "utf8"))
+    const broken = reportProblems(report)
+    if (broken.length > 0) {
+      for (const problem of broken) process.stderr.write(`known-failures: ${problem}\n`)
+      process.exit(1)
+    }
     const { unexpected, stale, expected } = compare(failedTests(report), known)
     const lines = [
       `${expected.length} known failure(s), ${unexpected.length} unexpected, ${stale.length} listed but passing`,

@@ -155,10 +155,10 @@ tier and its output is worthless at the gate. Resolve the model, pass it, and re
 2. Pass that model in the dispatch. Confirm it resolves in the client's provider list. If it
    does not, stop the run and report it; never substitute a tier without the owner's agreement,
    and never let a session default stand in for a role's tier.
-3. Add the dispatch to the run's ledger (round, role, tier, model, artifact, state) before the
-   agent starts.
-4. Run `pnpm agents:preflight <role>` first. A closed rate window stops the run; it is never a
-   retry loop per agent.
+3. Run `pnpm agents:preflight <role> --record <run>` first. A closed rate window stops the run; it
+   is never a retry loop per agent.
+4. Then add the dispatch to the run's ledger (round, role, tier, model, artifact, state) before the
+   agent starts. The ledger refuses a lead or advisor row without a receipt younger than ten minutes.
 5. Respect the caps: at most two Claude agents running at once, eight Claude dispatches per run,
    four on the cheap tier. A revision is an edit, not a regenerated document.
 
@@ -318,8 +318,9 @@ dispatching the first role of a run, not from memory: it changes more often than
 
 Two conventions it carries that cost a whole run when missed:
 
-- every review artifact, and its screenshots, is written under `epics/active/<EPIC>/reviews/`, never
-  into a worktree that will be deleted;
+- every review artifact (`design-review.md`, `security-review.md`, `code-review.md`, `test-plan.md`)
+  and its screenshots is written under `epics/active/<EPIC>/reviews/`, never into a worktree that
+  will be deleted;
 - long roles are dispatched in the background and reported from the completion notice, so a message
   from the owner cannot cancel a run in flight.
 

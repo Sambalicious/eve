@@ -8,13 +8,12 @@ export function countFromOutput(text) {
   if (/No test files found/i.test(text)) return { files: 0, tests: 0 }
   const value = (label) =>
     new RegExp(`^\\s*${label}\\s+(.+)$`, "m").exec(text)?.[1] ?? null
+  // Skipped and todo tests are not executed. Counting them let a file where every test is skipped
+  // report as executed, which is the failure this wrapper exists to prevent.
   const total = (line) => {
     if (line === null) return null
-    const parenthesised = /\((\d+)\)/.exec(line)
-    if (parenthesised) return Number(parenthesised[1])
-    const failed = Number(/(\d+) failed/.exec(line)?.[1] ?? 0)
-    const passed = Number(/(\d+) passed/.exec(line)?.[1] ?? 0)
-    return failed + passed
+    const count = (label) => Number(new RegExp(`(\\d+) ${label}`).exec(line)?.[1] ?? 0)
+    return count("failed") + count("passed")
   }
   return { files: total(value("Test Files")), tests: total(value("Tests")) }
 }

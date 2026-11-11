@@ -5,15 +5,17 @@ import { execFileSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
 export function staleReport({ behind, modelsDiffer, maxBehind = 30 }) {
+  if (!Number.isFinite(maxBehind)) {
+    return { ok: false, problems: [`--max-behind must be a number, got ${maxBehind}`], behind: Number(behind) }
+  }
+  if (!Number.isFinite(Number(behind))) {
+    return { ok: false, problems: [`could not read the distance from origin/main (got ${behind})`], behind: Number(behind) }
+  }
   const problems = []
   if (Number(behind) > maxBehind)
-    problems.push(
-      `branch is ${behind} commits behind origin/main (allowance ${maxBehind})`
-    )
+    problems.push(`branch is ${behind} commits behind origin/main (allowance ${maxBehind})`)
   if (modelsDiffer)
-    problems.push(
-      ".agents/models.json differs from origin/main: the tier policy on this branch is stale"
-    )
+    problems.push(".agents/models.json differs from origin/main: the tier policy on this branch is stale")
   return { ok: problems.length === 0, problems, behind: Number(behind) }
 }
 
