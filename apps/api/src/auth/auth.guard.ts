@@ -60,7 +60,8 @@ export class AuthGuard implements CanActivate {
   }
 }
 
-function hasMatchingCsrf(request: FastifyRequest, session: ActiveSession): boolean {
+/** The CSRF rule both the guard and the pre-body outreach gate apply (CR-6). */
+export function hasMatchingCsrf(request: FastifyRequest, session: ActiveSession): boolean {
   const header = request.headers[CSRF_HEADER]
   if (typeof header !== "string") return false
   const presented = Buffer.from(header)

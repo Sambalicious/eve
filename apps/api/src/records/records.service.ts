@@ -10,7 +10,7 @@ import { CandidateScope } from "../db/candidate-scope.js"
 import { CandidateFiles } from "../files/candidate-files.js"
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
-import { deleteDetailsLocked, isBusy } from "./details-deletion.js"
+import { deleteDetailsLocked, isBusy, outreachRunning } from "./details-deletion.js"
 import { publicLink } from "../discovery/pasted-description-store.js"
 
 
@@ -89,7 +89,8 @@ export class RecordsService {
       const rows = await trx.selectFrom("application").select(["id", "details_deleted_at", "submission_state", "state"]).where("candidate_id", "=", candidateId).where("id", "in", ids).forUpdate().execute()
       if (rows.length !== ids.length) throw new ApiException("not_found")
       const live = rows.filter((row) => row.details_deleted_at === null)
-      if (live.some(isBusy)) throw new ApiException("application_state_conflict")
+      // EPIC-0014 D3 (AC 12.3): a live Outreach Run makes the Application busy, so bulk stays all or nothing.
+      if (live.some(isBusy) || (await outreachRunning(trx, candidateId, live.map((row) => row.id), now))) throw new ApiException("application_state_conflict")
       return deleteDetailsLocked(trx, candidateId, live, now, "candidate")
     })
     await this.removeDocumentFiles(result.fileNames)

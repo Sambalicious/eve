@@ -88,3 +88,18 @@ export {
   type PreferencesRecord,
 } from "./preferences-api"
 export { createMeApi, inviteeMe, meBody, newInviteeMe, operatorMe, type MeApi } from "./me-api"
+export {
+  blockedItem,
+  createOutreachApi,
+  freshOutreachHandlers,
+  notWritten,
+  OUTREACH_BODIES,
+  readyItem,
+  readyWithCause,
+  STALE_RUN_MS,
+  type OutreachApi,
+  type OutreachApiFailure,
+  type OutreachApiOptions,
+  type OutreachOutcome,
+  type OutreachScriptEntry,
+} from "./outreach-api"

@@ -20,7 +20,8 @@ export const GENERATION_MAX_OUTPUT_TOKENS = 16_000
 export const GENERATION_TIMEOUT_MS = 180_000
 /** Writing to strict rules, not open reasoning: medium keeps quality without long thinking. */
 export const GENERATION_EFFORT = "medium"
-const POSTING_TEXT_LIMIT = 12_000
+/** The posting window the prompt and the guard both read (EPIC-0014 D5: shared, not a copy). */
+export const POSTING_TEXT_LIMIT = 12_000
 
 /** C0 and C1 control characters other than tab and newline (SEC-407): they corrupt the DOCX XML. */
 // eslint-disable-next-line no-control-regex
@@ -99,6 +100,17 @@ export function withoutContactFacts(sections: readonly StoredSection[], contact:
 }
 
 export type EmphasisTheme = Readonly<{ theme: string; factIds: string[] }>
+
+/**
+ * EPIC-0014 D5 (moved from `documents.service.ts`): each fact's id and the text
+ * the claim check reads, which includes its section's heading (title, employer,
+ * dates) because the heading supports its facts' claims too. The Outreach Run
+ * builds its fact map from the same function, so the two flows cannot drift.
+ */
+export function factsOf(section: StoredSection): Array<[string, string]> {
+  const heading = [section.title, section.organization, section.period].filter(Boolean).join(", ")
+  return section.facts.map((fact) => [fact.id, heading === "" ? fact.text : `${fact.text}. ${heading}`])
+}
 
 /** AC 5.4 themes, each with the facts that support it. A theme with no supporting fact is left out. */
 const THEMES: ReadonlyArray<readonly [string, RegExp]> = [

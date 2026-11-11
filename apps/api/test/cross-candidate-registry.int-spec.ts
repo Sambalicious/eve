@@ -128,6 +128,7 @@ function concretePath(entry: RegistryCase, id: string | undefined): string {
     .replace(":version", id ?? NEVER["career-profile-version"])
     .replace(":note", "improve_results")
     .replace(":key", "remoteok")
+    .replace(":kind", "referral-request")
     .replace(":file", "resume.pdf")
 }
 

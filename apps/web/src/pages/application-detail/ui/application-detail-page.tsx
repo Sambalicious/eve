@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query"
-import { useEffect, useRef, type ReactNode } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileQuestion, Hand, Info, LoaderCircle, TriangleAlert, UserRound } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 
@@ -15,6 +15,7 @@ import { EligibilityPanel, MatchPanel } from "@/components/posting-evidence"
 import {
   applicationCopy,
   applicationName,
+  applicationsQueryKey,
   boardUiCopy,
   applicationQueryOptions,
   ApplicationStatusBadge,
@@ -53,6 +54,7 @@ import { GenerateDocumentsButton } from "@/features/generate-documents"
 import { OutcomesList } from "@/features/record-outcome"
 import { RemoveFromQueue, useRemoveFromQueue } from "@/features/remove-from-queue"
 import { FormAnswersPanel } from "@/features/review-sample"
+import { OutreachSection } from "@/features/outreach-messages"
 import { hasErrorCode } from "@/shared/api"
 import { formatWatDate, formatWatDateTime, watToday } from "@/shared/lib/format-wat"
 import { useDocumentTitle } from "@/shared/lib/use-document-title"
@@ -93,6 +95,13 @@ export function ApplicationDetailPage() {
   const app = query.data
   const name = app ? applicationName(app) : "Application"
   useDocumentTitle(name)
+  /**
+   * AC 12.1: a 404 from an Outreach route means the details went while the page
+   * was open. The swap to the minimal record view moves focus to its `h1`, the
+   * same focus-on-arrival the page already gives the title after "Prepare anyway".
+   */
+  const [focusDeletedTitle, setFocusDeletedTitle] = useState(false)
+  const handleDetailsDeleted = useCallback(() => setFocusDeletedTitle(true), [])
 
   if (hasErrorCode(query.error, "not_found")) return <NotFound />
   return (
@@ -116,9 +125,9 @@ export function ApplicationDetailPage() {
         {query.isError ? (
           <LoadErrorAlert onRetry={() => void query.refetch()} />
         ) : app?.detailsDeletedAt ? (
-          <MinimalRecordView app={app} deletedAt={app.detailsDeletedAt} />
+          <MinimalRecordView app={app} deletedAt={app.detailsDeletedAt} focusTitle={focusDeletedTitle} />
         ) : app ? (
-          <ApplicationRecord app={app} />
+          <ApplicationRecord app={app} onDetailsDeleted={handleDetailsDeleted} />
         ) : (
           <ApplicationDetailSkeleton />
         )}
@@ -127,7 +136,7 @@ export function ApplicationDetailPage() {
   )
 }
 
-function ApplicationRecord({ app }: { app: ApplicationDetail }) {
+function ApplicationRecord({ app, onDetailsDeleted }: { app: ApplicationDetail; onDetailsDeleted: () => void }) {
   const advanced = isAdvancedOn(useViewer())
   const posting = useQuery(jobPostingQueryOptions(app.jobPostingId))
   // PD-4.3 (MO:147): the decision comes from GET /v1/job-postings/{id}; a 404 (no longer held) shows no warning.
@@ -136,6 +145,13 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const sent = submission ? howSent(submission) : null
   const line = submission ? statusLine(app, submission) : null
   const initialTab = useHashTab()
+  const queryClient = useQueryClient()
+  // A 404 from any outreach route means the details are gone: the record read decides what shows,
+  // and focus follows to the minimal view's title (AC 12.1).
+  const outreachUnavailable = useCallback(() => {
+    onDetailsDeleted()
+    void queryClient.invalidateQueries({ queryKey: applicationsQueryKey })
+  }, [onDetailsDeleted, queryClient])
   useFocusHash(app.state === "documents_ready", submission !== undefined)
   const titleRef = useFocusTitleOnArrival()
   // "Generate again" also redoes ready documents (after a new Career Profile version, say) until the
@@ -311,6 +327,13 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-7 border-t pt-7 xl:col-span-5 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
+          <OutreachSection
+            applicationId={app.id}
+            applicationName={applicationName(app)}
+            roleTitle={app.roleTitle}
+            company={app.company}
+            onUnavailable={outreachUnavailable}
+          />
           {posting.data?.eligibility && (
             <EligibilityPanel eligibility={posting.data.eligibility} employmentType={posting.data.employmentType} />
           )}
@@ -501,16 +524,24 @@ const ANSWERS_TITLE = "Answers used"
  * line is C-RET-19 instead of C-DATA-3 (B5). No expiry date is shown.
  * Opened from an email link (any section hash), it also says C-DATA-6.
  */
-function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deletedAt: string }) {
+function MinimalRecordView({ app, deletedAt, focusTitle }: { app: ApplicationDetail; deletedAt: string; focusTitle: boolean }) {
   const advanced = isAdvancedOn(useViewer())
   const { hash } = useLocation()
   const record = useQuery(requisitionRecordsQueryOptions()).data?.find((r) => r.applicationId === app.id)
   const company = app.company ?? app.requisitionId
   const date = formatWatDate(deletedAt)
+  // AC 12.1: the details went while the Candidate was inside the page, so focus
+  // lands on the title of the view that replaced it. The same pattern as
+  // `useFocusTitleOnArrival`, and it runs once, on arrival at this view.
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (focusTitle) titleRef.current?.focus()
+  }, [focusTitle])
   return (
     <>
       <header className="flex flex-col gap-3 border-b pb-6">
         <h1
+          ref={titleRef}
           tabIndex={-1}
           className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
         >

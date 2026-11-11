@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus } from "@nestjs/common"
 import type { AccessRequestFieldCode, ApiErrorCode, ApiFieldError, ConvertedFeature, PasteFieldError, ResumeRefusalReason } from "@eve/contracts"
-import { ADVANCED_ERROR_MESSAGES, APPLY_ANYWAY_ERROR_MESSAGES, PASTE_DESCRIPTION_ERROR_MESSAGES, pasteFieldErrorCode } from "@eve/contracts"
+import { ADVANCED_ERROR_MESSAGES, APPLY_ANYWAY_ERROR_MESSAGES, OUTREACH_ERROR_MESSAGES, PASTE_DESCRIPTION_ERROR_MESSAGES, pasteFieldErrorCode } from "@eve/contracts"
 
 const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -71,6 +71,8 @@ const STATUS_BY_CODE: Record<ApiErrorCode, HttpStatus> = {
   employer_page_unreadable: HttpStatus.UNPROCESSABLE_ENTITY,
   posting_still_checking: HttpStatus.CONFLICT,
   manual_application_only: HttpStatus.CONFLICT,
+  // v1.31.0: EPIC-0014 outreach
+  outreach_reader_name_invalid: HttpStatus.UNPROCESSABLE_ENTITY,
 }
 
 /** Message text for each error code. These strings are part of the API contract. */
@@ -133,6 +135,8 @@ export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   ...PASTE_DESCRIPTION_ERROR_MESSAGES,
   // v1.28.0: EPIC-0011 advanced_locked, byte for byte from @eve/contracts.
   ...ADVANCED_ERROR_MESSAGES,
+  // v1.31.0: EPIC-0014 copy deck C-OM-37, byte for byte from @eve/contracts.
+  ...OUTREACH_ERROR_MESSAGES,
 }
 
 /** An HTTP error carrying a contract error code. The filter renders it. */

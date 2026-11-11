@@ -326,7 +326,11 @@ const CONTRACTION_FRAGMENTS = new Set(["s", "t", "d", "m", "ll", "ve", "re"])
  * an inflection of a word in the quote ("dashboards" for "dashboard",
  * "serve" for "serving").
  */
-export function factClaimsMissing(fact: string, quote: string, options: { documentWords?: boolean; meaningChecked?: boolean } = {}): string[] {
+export function factClaimsMissing(
+  fact: string,
+  quote: string,
+  options: { documentWords?: boolean; meaningChecked?: boolean; extraOpeners?: ReadonlySet<string> } = {}
+): string[] {
   const support = supportOf(quote)
   // Roots of the quote's words, with hyphenated words also read joined ("re-use" supports "reusable").
   const supportStems = stemsOf(quote)
@@ -340,8 +344,14 @@ export function factClaimsMissing(fact: string, quote: string, options: { docume
     if (!claim.capitalised) return false
     // At a sentence start or after a colon, only a listed opening word or a generic
     // section label ("Skills: React") is exempt (SEC-213).
+    // EPIC-0014 D5: `extraOpeners` lets Outreach exempt its own question openers ("Would", "Could") without
+    // widening OPENING_WORDS, which would change document decisions. Absent, nothing differs.
     const exemptOpener =
-      OPENING_WORDS.has(claim.value) || GENERIC_SECTION_WORDS.has(claim.value) || restatesSupportedVerb(claim.value, support) || (options.documentWords === true && PLAIN_VERBS.has(claim.value))
+      OPENING_WORDS.has(claim.value) ||
+      options.extraOpeners?.has(claim.value) === true ||
+      GENERIC_SECTION_WORDS.has(claim.value) ||
+      restatesSupportedVerb(claim.value, support) ||
+      (options.documentWords === true && PLAIN_VERBS.has(claim.value))
     return !(claim.sentenceStart && !claim.acronymLike && exemptOpener)
   })
   return missing(claims.map((claim) => claim.value), support)

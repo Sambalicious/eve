@@ -48,6 +48,7 @@ import {
   GENERATION_TIMEOUT_MS,
   buildGenerationPrompt,
   emphasisThemes,
+  factsOf,
   generatedDocumentsSchema,
   toCoverLetterContent,
   toResumeContent,
@@ -627,12 +628,6 @@ export class DocumentsService implements OnApplicationBootstrap {
     const row = await this.repository.readContact()
     return { name: row.full_name, lines: row.lines }
   }
-}
-
-function factsOf(section: StoredSection): Array<[string, string]> {
-  // A section's heading (title, employer, dates) supports its facts' claims too.
-  const heading = [section.title, section.organization, section.period].filter(Boolean).join(", ")
-  return section.facts.map((fact) => [fact.id, heading === "" ? fact.text : `${fact.text}. ${heading}`])
 }
 
 /** v1.27.0: an Application made from a pasted description has the synthetic requisition `pasted:<posting id>`. */

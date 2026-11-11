@@ -6,6 +6,7 @@ import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fa
 
 import { registerPublicWriteGate } from "../access-request/public-write-gate.js"
 import type { AppConfig } from "../config/env.js"
+import { registerOutreachPathGate } from "../outreach/outreach-path-gate.js"
 
 /**
  * Shared Fastify setup for the api entry point and HTTP tests. `trustProxy` is a
@@ -29,6 +30,8 @@ export async function configureHttpApp(app: NestFastifyApplication, config: Pick
   // Before any body parser: the one public write is checked on Origin, media type and size first.
   registerPublicWriteGate(app.getHttpAdapter().getInstance(), config.publicOrigin)
   await app.register(fastifyCookie)
+  // CR-6: after cookies and before any body parser, so a body error cannot pre-empt the Outreach 404.
+  registerOutreachPathGate(app)
   // Only the resume upload reads multipart. One file, no other fields, 5 MB.
   await app.register(fastifyMultipart, {
     limits: { files: 1, fields: 0, parts: 1, fileSize: RESUME_MAX_BYTES, headerPairs: 50 },

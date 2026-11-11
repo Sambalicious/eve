@@ -3,8 +3,9 @@ import {
   apiErrorResponseSchema,
   APPLY_ANYWAY_ERROR_MESSAGES,
   CSRF_HEADER,
-  PASTE_DESCRIPTION_ERROR_MESSAGES,
   LOGOUT_PATH,
+  OUTREACH_ERROR_MESSAGES,
+  PASTE_DESCRIPTION_ERROR_MESSAGES,
   SESSION_PATH,
   type ApiErrorCode,
   type ApiErrorResponse,
@@ -20,6 +21,7 @@ import { freshDiscoveryHandlers } from "./discovery-api"
 import { freshDocumentsHandlers } from "./documents-api"
 import { freshMeHandlers } from "./me-api"
 import { freshNotificationHandlers } from "./notifications-api"
+import { freshOutreachHandlers } from "./outreach-api"
 import { freshPreferencesHandlers } from "./preferences-api"
 import { freshSubmissionHandlers } from "./submission-api"
 
@@ -85,6 +87,8 @@ const ERROR_MESSAGES = {
   ...PASTE_DESCRIPTION_ERROR_MESSAGES,
   // v1.28.0: EPIC-0011, byte for byte from the contracts package.
   ...ADVANCED_ERROR_MESSAGES,
+  // v1.31.0: EPIC-0014 outreach, byte for byte from the contracts package.
+  ...OUTREACH_ERROR_MESSAGES,
 } as const satisfies Record<ApiErrorCode, string>
 
 const ERROR_STATUS = {
@@ -151,6 +155,7 @@ const ERROR_STATUS = {
   posting_still_checking: 409,
   manual_application_only: 409,
   advanced_locked: 409,
+  outreach_reader_name_invalid: 422,
 } as const satisfies Record<ApiErrorCode, number>
 
 /** The contract error envelope. `reason` is only valid with `resume_unreadable` (v1.3.0). */
@@ -191,4 +196,4 @@ export const logoutEndpoint = http.post(LOGOUT_PATH, ({ request }) => {
  * Default handlers: an unauthenticated browser, as on first visit. Slice 2
  * reads answer as a new installation once a test signs in.
  */
-export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers, ...freshNotificationHandlers, ...freshControlsHandlers, ...freshPreferencesHandlers, ...freshMeHandlers]
+export const defaultHandlers = [noSession, logoutEndpoint, ...freshInstallationHandlers, ...freshDiscoveryHandlers, ...freshDocumentsHandlers, ...freshSubmissionHandlers, ...freshNotificationHandlers, ...freshControlsHandlers, ...freshPreferencesHandlers, ...freshMeHandlers, ...freshOutreachHandlers]

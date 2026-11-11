@@ -194,8 +194,15 @@ export function postingGuard(
   }
 }
 
-/** Where a line sits: the bridge allowance differs by section (design 1b, 1c). */
-export type LineKind = "summary" | "experience_heading" | "experience_bullet" | "skills" | "education" | "letter_paragraph"
+/**
+ * Where a line sits: the bridge allowance differs by section (design 1b, 1c).
+ * EPIC-0014 D5 adds `outreach_ask`: one Ask sentence of an Outreach text, which
+ * cites no facts. It is treated like `education` for `judgedKind` (the claim
+ * check alone; it never demands a judge verdict on its own), so any number, date,
+ * capitalised name, listed skill, title or qualification in it still fails. No
+ * documents line uses it, so every existing decision is unchanged (AC 13.1).
+ */
+export type LineKind = "summary" | "experience_heading" | "experience_bullet" | "skills" | "education" | "letter_paragraph" | "outreach_ask"
 
 /** Only prose lines may lend a posting term; a skills, education or heading line may not. */
 const POSTING_TERM_KINDS: ReadonlySet<LineKind> = new Set(["summary", "experience_bullet", "letter_paragraph"])
@@ -335,6 +342,27 @@ export function needsMeaningCheck(
   if (strict === null || strict.ok || strict.reason !== "unsupported_claim") return false
   const accepted = checkLine(line, facts, target, contact, new Set([meaningKey(line.text, line.factIds)]), kind, posting, directionAllowance(), wording)
   return accepted === null
+}
+
+/**
+ * EPIC-0014 D5: the same claim check for one sentence. `validateDocument` takes
+ * a whole document; an Outreach line is checked alone, exactly as the cover
+ * letter's sentences are repaired. Additive: it changes no documents decision.
+ * Returns `ok: true` when the sentence passes, or the failure itself, so the
+ * outreach pipeline can record the part's position and show nothing about it.
+ */
+export function checkSentence(
+  line: DocumentLine,
+  facts: ReadonlyMap<string, string>,
+  target: LetterTarget | null = null,
+  contact: ContactHeader | null = null,
+  meaningChecked: ReadonlySet<string> = new Set(),
+  kind: LineKind = "outreach_ask",
+  posting: PostingGuard | null = null,
+  wording: FactWording = null,
+  extraOpeners: ReadonlySet<string> | null = null
+): DocumentValidation {
+  return checkLine(line, facts, target, contact, meaningChecked, kind, posting, null, wording, extraOpeners) ?? { ok: true }
 }
 
 /**
@@ -524,7 +552,8 @@ function checkLine(
   kind: LineKind = "experience_bullet",
   posting: PostingGuard | null = null,
   allowance: DirectionAllowance | null = null,
-  wording: FactWording = null
+  wording: FactWording = null,
+  extraOpeners: ReadonlySet<string> | null = null
 ): DocumentValidation | null {
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
@@ -573,8 +602,13 @@ function checkLine(
   // meaning check can see needs an explicit supported: true. Headings and education are not sent to the
   // judge, so they keep the claim check alone (the backend writes headings; education is claim-checked).
   const mechanical = !directionUsed && isMechanicalLine(checked, line.factIds, facts, wording, kind)
-  const judgedKind = kind !== "experience_heading" && kind !== "education"
-  const unsupported = factClaimsMissing(checked, support, { documentWords: true, meaningChecked: alreadyJudged })
+  // EPIC-0014 D5: an Ask is claim-checked with nothing to cite and, like education, never demands a judge verdict here.
+  const judgedKind = kind !== "experience_heading" && kind !== "education" && kind !== "outreach_ask"
+  const unsupported = factClaimsMissing(checked, support, {
+    documentWords: true,
+    meaningChecked: alreadyJudged,
+    ...(extraOpeners === null ? {} : { extraOpeners }),
+  })
   if (unsupported.length === 0) {
     // EPIC-0012 rule 2 (Revision 2, R8): an added scope verb only passes unjudged inside a mechanical line.
     const cited = line.factIds.map((id) => facts.get(id) ?? "")

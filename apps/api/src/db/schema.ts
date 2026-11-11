@@ -822,6 +822,7 @@ export interface Database {
   access_request_drop: AccessRequestDropTable
   retention_run: RetentionRunTable
   lead: LeadTable
+  outreach_message: OutreachMessageTable
 }
 
 /** v1.29.0 lead pipeline (migration 0038): the Candidate's own stage for a posting they hold. */
@@ -831,4 +832,50 @@ export interface LeadTable {
   stage: "saved" | "applied" | "interviewing" | "offer" | "rejected"
   stage_changed_at: Date
   created_at: Date
+}
+
+/** A kept sentence of a Ready Outreach text, with the approved facts it cited (architecture r1 D1). */
+export type StoredOutreachSentence = {
+  kind: "statement" | "ask"
+  text: string
+  factIds: string[]
+}
+
+/** The run state of one Outreach row: `running` exactly while a Run is in flight (architecture r1 D10). */
+export type OutreachMessageRunStatus = "idle" | "running"
+
+/**
+ * v1.31.0 EPIC-0014 Outreach messages (migration 0040). One row per (Candidate,
+ * Application, kind): the Ready text, the Reader name, the run state, the last
+ * failure's cause and, for a `blocked` Run only, the first failed sentence.
+ *
+ * `first_failed_sentence` is written explicitly as null by `claimRun`, so it is
+ * a plain nullable column, not `Generated`. `sentences` is jsonb: the driver
+ * takes and returns text.
+ */
+export interface OutreachMessageTable {
+  /** EPIC-0002 A1: the owning Candidate, named on every write; forced RLS keys on it (0040). */
+  candidate_id: string
+  id: string
+  application_id: string
+  kind: "referral_request" | "introduction" | "application_note"
+  /** As validated: 1 to 40 code points, or null when none is saved (D8). */
+  reader_name: string | null
+  /** The model-derived text without the greeting; null with `sentences`, `profile_version` and `written_at` (D1). */
+  body: string | null
+  /** The kept sentences in order, for audit. Never a dropped sentence. */
+  sentences: ColumnType<StoredOutreachSentence[] | null, string | null | undefined, string | null>
+  /** The approved Career Profile version the body was written from; positive. */
+  profile_version: number | null
+  written_at: Date | null
+  /** A cause code (`^[a-z][a-z_]{0,39}$`), never text. Persists until the next Run starts or succeeds. */
+  last_failure: string | null
+  /** The first sentence that failed in a `blocked` Run, verbatim; non-null only with `last_failure = 'blocked'` and `idle` (r1). */
+  first_failed_sentence: string | null
+  run_status: Generated<OutreachMessageRunStatus>
+  /** The claim token of the Run in flight: every finisher writes `where run_id = $mine`. */
+  run_id: string | null
+  run_started_at: Date | null
+  created_at: Date
+  updated_at: Date
 }

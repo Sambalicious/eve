@@ -86,7 +86,12 @@ describe("coverage registries (ISO:101, :107)", () => {
   it("ISO:101 the RLS coverage test names STACK_FEED_VERIFICATION_TABLES (it fails the build if a candidate_id table is not covered)", () => {
     const source = readFileSync(new URL("./row-level-security.int-spec.ts", import.meta.url), "utf8")
     expect(source).toMatch(/import \{ STACK_FEED_VERIFICATION_TABLES \} from "..\/src\/db\/migrations\/0024-alert-feed-candidate-verification.js"/)
-    expect(source).toMatch(/\.\.\.HIRING_TABLES, \.\.\.STACK_FEED_VERIFICATION_TABLES(, \.\.\.SIMPLIFY_EVE_TABLES)?\]/)
+    // Parse the RLS_TABLES list and assert membership of each spread by name: the list grows by
+    // appending entries, so adjacency to any one entry is not part of the claim.
+    const declaration = source.match(/const RLS_TABLES: readonly string\[\] = \[([\s\S]*?)\]/)
+    expect(declaration).not.toBeNull()
+    const entries = declaration![1]!.split(",").map((entry) => entry.trim()).filter(Boolean)
+    expect(entries).toEqual(expect.arrayContaining(["...HIRING_TABLES", "...STACK_FEED_VERIFICATION_TABLES", "...SIMPLIFY_EVE_TABLES", "...OUTREACH_TABLES"]))
   })
 
   it("ISO:107 the cross-Candidate registry has the Stack posts save and list, and the save asserts the other row and gate are unchanged", () => {
