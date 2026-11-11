@@ -11,11 +11,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TARGET=""
 ENV_FILE="$ROOT/.env"
 DRY=0
+FUNNEL=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) ENV_FILE="$2"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
+    --funnel) FUNNEL=1; shift ;;
     -*) echo "unknown flag: $1" >&2; exit 2 ;;
     *) TARGET="$1"; shift ;;
   esac
@@ -65,6 +67,10 @@ ssh "$TARGET" 'chmod 600 ~/eve/.env'
 
 echo "bootstrapping the server"
 ssh -t "$TARGET" 'cd ~/eve && bash scripts/ops/bootstrap-server.sh'
+if [ "$FUNNEL" = 1 ]; then
+  echo "publishing through Tailscale Funnel"
+  ssh -t "$TARGET" 'cd ~/eve && bash scripts/ops/enable-funnel.sh' || echo "Funnel not enabled. Run scripts/ops/enable-funnel.sh on the server once Tailscale is logged in."
+fi
 
 cat <<EOF
 
