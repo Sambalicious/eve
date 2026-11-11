@@ -78,6 +78,10 @@ const F4 = { id: "6f1c0e8a-4444-4a6b-9a01-000000000004", text: "Cut release cycl
 const F2 = { id: "6f1c0e8a-2222-4a6b-9a01-000000000002", text: "Senior Frontend Engineer at Brightwave Ltd, 2021–2024", sourceQuote: null }
 const V1 = [{ id: "s1", kind: "experience", title: "Senior Frontend Engineer", organization: "Brightwave Ltd", period: "2021–2024", sourceQuote: null, facts: [F1, F2, F3, F4] }]
 
+/** A fact whose text is nowhere else, so a log line that carries fact text can be caught (AC 12.5). */
+const F5 = { id: "6f1c0e8a-5555-4a6b-9a01-000000000005", text: "Led the Zorvex billing migration at Brightwave Ltd", sourceQuote: null }
+const V1_WITH_F5 = [{ ...V1[0]!, facts: [F1, F2, F3, F4, F5] }]
+
 /** outreach-kinds-and-budgets.feature, "the usual reply" for each kind. */
 const USUAL_REFERRAL = {
   sentences: [
@@ -114,6 +118,17 @@ const BLOCKED_REFERRAL = {
 }
 const BLOCKED_SENTENCE = "I built the merchant dashboard in Angular."
 
+/** The usual Referral reply with its Ask naming another Application's own role and company (AC 9.5, AC 9.6). */
+const usualReferralFor = (role: string, company: string) => ({
+  sentences: [
+    USUAL_REFERRAL.sentences[0]!,
+    USUAL_REFERRAL.sentences[1]!,
+    { kind: "ask", text: `Would you be open to referring me for the ${role} role at ${company}, with no pressure at all if the answer is no?`, factIds: [] as string[] },
+  ],
+})
+const referralBodyFor = (role: string, company: string) =>
+  `${USUAL_REFERRAL.sentences[0]!.text} ${USUAL_REFERRAL.sentences[1]!.text} Would you be open to referring me for the ${role} role at ${company}, with no pressure at all if the answer is no?`
+
 /** A judge answer that supports every line it is sent (the documents suites' fixture). */
 const SUPPORTS_ALL = { results: Array.from({ length: 200 }, (_, id) => ({ id, supported: true })) }
 
@@ -127,6 +142,20 @@ const BODY_INTRODUCTION =
 
 /** contract 7.3: every figure in this epic counts Unicode code points, a line break counting as one. */
 const codePoints = (text: string) => Array.from(text).length
+
+/** Every object key in a response body, at any depth (AC 13.2: no Outreach field anywhere). */
+function keysOf(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(keysOf)
+  if (value === null || typeof value !== "object") return []
+  return Object.entries(value as Record<string, unknown>).flatMap(([key, nested]) => [key, ...keysOf(nested)])
+}
+
+/** The field names that exist only on the Outreach routes (contract 5.2 and 5.3). */
+const OUTREACH_ONLY_KEYS = ["outreach", "outreachItems", "outreachMessages", "outreachKind", "outreachStatus", "outreachText", "readerName", "firstFailedSentence", "lastFailure"]
+
+/** What a log value may be (architecture r1 D7): an event, a row key, a closed enum, a count or a flag. */
+const CLOSED_LOG_VALUE =
+  /^(outreach\.[a-z_]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|referral_request|introduction|application_note|ready|blocked|over_budget|paused|failed:[a-z_]+|stored|none|not_approved|not_configured|provider_error|timed_out|invalid_output|no_career_profile|interrupted|unexpected)$/
 
 /**
  * A sentence of exactly `length` code points built from whole words only, so a budget test never
@@ -183,6 +212,8 @@ const NOW = new Date("2026-11-10T09:00:00.000Z")
 const POSTING_ID = "00000000-0000-4000-8000-000000000e14"
 const APPLICATION_ID = "00000000-0000-4000-8000-000000000a14"
 const OTHER_APPLICATION_ID = "00000000-0000-4000-8000-000000000b14"
+const PASTED_POSTING_ID = "00000000-0000-4000-8000-000000000f14"
+const PASTED_APPLICATION_ID = "00000000-0000-4000-8000-000000000c14"
 
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(), "ja-outreach-int-"))
@@ -257,6 +288,11 @@ beforeEach(async () => {
   await insertApplication(APPLICATION_ID, database.operatorId)
 })
 
+// The Run's log line is captured by one test; nothing else in this file spies.
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 afterAll(async () => {
   await app?.close()
   google?.close()
@@ -265,28 +301,27 @@ afterAll(async () => {
   await rm(storage, { recursive: true, force: true })
 })
 
-async function insertApplication(id: string, candidateId: string, detailsDeleted = false): Promise<void> {
-  await database.db
-    .insertInto("application")
-    .values({
-      id,
-      candidate_id: candidateId,
-      job_posting_id: POSTING_ID,
-      application_url: "https://boards.greenhouse.io/northwind/jobs/14",
-      requisition_id: id.slice(-4),
-      company: "Northwind Labs",
-      role_title: "Senior Frontend Engineer",
-      state: "documents_ready",
-      career_profile_version: 1,
-      blocked_document: null,
-      blocked_claim: null,
-      failure: null,
-      details_deleted_at: detailsDeleted ? NOW : null,
-      final_status: detailsDeleted ? "documents_ready" : null,
-      created_at: NOW,
-      updated_at: NOW,
-    })
-    .execute()
+async function insertApplication(id: string, candidateId: string, detailsDeleted = false, overrides: Partial<Insertable<ApplicationTable>> = {}): Promise<void> {
+  const row: Insertable<ApplicationTable> = {
+    id,
+    candidate_id: candidateId,
+    job_posting_id: POSTING_ID,
+    application_url: "https://boards.greenhouse.io/northwind/jobs/14",
+    requisition_id: id.slice(-4),
+    company: "Northwind Labs",
+    role_title: "Senior Frontend Engineer",
+    state: "documents_ready",
+    career_profile_version: 1,
+    blocked_document: null,
+    blocked_claim: null,
+    failure: null,
+    details_deleted_at: detailsDeleted ? NOW : null,
+    final_status: detailsDeleted ? "documents_ready" : null,
+    created_at: NOW,
+    updated_at: NOW,
+    ...overrides,
+  }
+  await database.db.insertInto("application").values(row).execute()
 }
 
 /** The approved Career Profile and provider approval a Run needs, unless a test removes one. */
@@ -432,6 +467,28 @@ describe("outreach-section.feature / outreach-availability.feature: the read", (
     `.execute(database.db)
     const item = itemOf((await readOutreach()).items, "referral_request")
     expect(item).toMatchObject({ status: "idle", lastFailure: "interrupted", firstFailedSentence: null })
+  })
+})
+
+describe("outreach-section.feature: the Application summary and detail are unchanged (AC 13.2)", () => {
+  it("adds no Outreach field to either response, and both strict schemas still parse them", async () => {
+    await readyToWrite()
+    await seedOutreach(APPLICATION_ID, "referral_request", { readerName: "Amara Okafor", body: BODY_REFERRAL, lastFailure: "blocked", firstFailedSentence: BLOCKED_SENTENCE })
+    const listResponse = await candidate.get("/v1/applications").expect(200)
+    const detailResponse = await candidate.get(`/v1/applications/${APPLICATION_ID}`).expect(200)
+
+    // Parsing is the assertion: either schema refuses an unknown key, so a new field would fail here.
+    const listed = applicationsResponseSchema.parse(listResponse.body).applications.find((application) => application.id === APPLICATION_ID)
+    expect(listed).toBeDefined()
+    const detail = applicationDetailSchema.parse(detailResponse.body)
+    expect(detail.id).toBe(APPLICATION_ID)
+    expect(applicationDetailSchema.safeParse({ ...detailResponse.body, outreach: [] }).success).toBe(false)
+
+    // No Outreach field sits at any depth of either body, with a Ready and a blocked text stored.
+    for (const body of [listResponse.body, detailResponse.body]) {
+      const keys = new Set(keysOf(body))
+      for (const key of OUTREACH_ONLY_KEYS) expect(keys).not.toContain(key)
+    }
   })
 })
 
@@ -773,6 +830,36 @@ describe("outreach-truth-rule.feature: the truth rule end to end", () => {
     await settle("referral_request")
     for (const request of anthropic.requests) expect(JSON.stringify(request.body)).not.toContain("Zorvex")
   })
+
+  // outreach-truth-rule.feature, "Only approved facts, the role, the company and the posting reach Anthropic".
+  // Every stored answer, pay figure, Outcome and other Application is given a word that is nowhere else,
+  // so one leak into either call's body names the field it came from.
+  it("sends no approved answer, salary, Outcome or other Application to Anthropic (AC 2.2)", async () => {
+    await readyToWrite()
+    await database.db
+      .insertInto("approved_answer")
+      .values({ id: randomUUID(), candidate_id: database.operatorId, answer_group: "standard", topic: "notice_period", skill: null, question: null, answer_key: "standard:notice_period", value: "Quibbleforth, thirty days", created_at: NOW, updated_at: NOW })
+      .execute()
+    await database.db
+      .insertInto("gross_salary_answer")
+      .values({ candidate_id: database.operatorId, kind: "gross_salary_policy", amount: "483921.00", currency: "NGN", period: "year", updated_at: NOW })
+      .execute()
+    await database.db
+      .insertInto("outcome")
+      .values({ id: randomUUID(), candidate_id: database.operatorId, application_id: APPLICATION_ID, type: "offer", excerpt: "A Vexingly generous offer", created_at: NOW, updated_at: NOW })
+      .execute()
+    await insertApplication(OTHER_APPLICATION_ID, database.operatorId, false, { company: "Marzipan Holdings", role_title: "Marzipan Platform Engineer" })
+
+    scriptRun(USUAL_REFERRAL)
+    await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(202)
+    await settle("referral_request")
+
+    // The Run really called the model with this Application's own target, so the absences below mean something.
+    expect(anthropic.requests.length).toBeGreaterThan(0)
+    const sent = anthropic.requests.map((request) => JSON.stringify(request.body)).join("\n")
+    expect(sent).toContain("Northwind Labs")
+    for (const secret of ["Quibbleforth", "483921", "Vexingly", "Marzipan"]) expect(sent).not.toContain(secret)
+  })
 })
 
 describe("outreach-kinds-and-budgets.feature: the 400 code-point sentence limit and budget arithmetic", () => {
@@ -904,6 +991,74 @@ describe("outreach-availability.feature: a Run needs an approved profile, approv
   })
 })
 
+describe("outreach-availability.feature: each Application has its own texts, and a posting-less one still writes", () => {
+  // outreach-availability.feature, "Each Application has its own three texts" and "A missing posting text
+  // does not stop a Run" (AC 9.5, AC 9.6). The contract's documented outcome for a Run whose posting row
+  // is unavailable is a normal ready Run built from the role and the company alone (section 8, row 9.6).
+  it("writes the second Application without touching the first, and writes with no posting text (AC 9.5, AC 9.6)", async () => {
+    await readyToWrite()
+    await seedOutreach(APPLICATION_ID, "referral_request", { readerName: "Amara Okafor", body: BODY_REFERRAL })
+    await insertApplication(OTHER_APPLICATION_ID, database.operatorId, false, { role_title: "Staff Engineer" })
+
+    // The second Application at the same company starts with its own three Not written items.
+    for (const item of (await readOutreach(OTHER_APPLICATION_ID)).items) {
+      expect(item).toMatchObject({ status: "idle", readerName: null, text: null, profileVersion: null, writtenAt: null, lastFailure: null, firstFailedSentence: null })
+    }
+    scriptRun(usualReferralFor("Staff Engineer", "Northwind Labs"))
+    await candidate.post(writePath(OTHER_APPLICATION_ID, "referral_request")).expect(202)
+    const second = await settle("referral_request", OTHER_APPLICATION_ID)
+    expect(second).toMatchObject({ lastFailure: null, firstFailedSentence: null })
+    expect(second.text).toBe(`Hello,\n\n${referralBodyFor("Staff Engineer", "Northwind Labs")}`)
+    // Nothing was shared, copied across or reused: the first Application keeps its own text and name.
+    expect(itemOf((await readOutreach()).items, "referral_request")).toMatchObject({ readerName: "Amara Okafor", text: `Hi Amara Okafor,\n\n${BODY_REFERRAL}` })
+
+    // A pasted Application whose posting row is unavailable: the Run uses the role and company only.
+    await insertPostingFor(database.db, database.operatorId, {
+      id: PASTED_POSTING_ID,
+      application_url: `urn:eve:pasted:${PASTED_POSTING_ID}`,
+      requisition_id: `pasted:${PASTED_POSTING_ID}`,
+      apply_url: `urn:eve:pasted:${PASTED_POSTING_ID}`,
+      application_system: "none",
+      apply_mode: "manual",
+      origin: "pasted_description",
+      employer_board_id: null,
+      remote_board_key: null,
+      attribution_name: null,
+      attribution_url: null,
+      owner_candidate_id: database.operatorId,
+      title: "Pasted Platform Engineer",
+      company: "Pasteboard Ltd",
+      posting_text: "A private pasted description that must not reach the model.",
+      status: "ranked",
+      skip_reason: null,
+      skip_detail: null,
+      evaluation_failure: null,
+      role_family: "senior_frontend",
+      discovered_at: NOW,
+      evaluated_at: NOW,
+    })
+    await insertApplication(PASTED_APPLICATION_ID, database.operatorId, false, {
+      job_posting_id: PASTED_POSTING_ID,
+      application_url: `urn:eve:pasted:${PASTED_POSTING_ID}`,
+      requisition_id: `pasted:${PASTED_POSTING_ID}`,
+      company: "Pasteboard Ltd",
+      role_title: "Pasted Platform Engineer",
+    })
+    // contracts 9.6: "the posting row is unavailable", so `findPosting` finds no Candidate-Posting row.
+    await database.db.deleteFrom("candidate_posting").where("candidate_id", "=", database.operatorId).where("job_posting_id", "=", PASTED_POSTING_ID).execute()
+
+    scriptRun(usualReferralFor("Pasted Platform Engineer", "Pasteboard Ltd"))
+    await candidate.post(writePath(PASTED_APPLICATION_ID, "referral_request")).expect(202)
+    const pasted = await settle("referral_request", PASTED_APPLICATION_ID)
+    expect(pasted.lastFailure).toBeNull()
+    expect(pasted.text).toBe(`Hello,\n\n${referralBodyFor("Pasted Platform Engineer", "Pasteboard Ltd")}`)
+    const sent = anthropic.requests.map((request) => JSON.stringify(request.body)).join("\n")
+    expect(sent).toContain("Pasted Platform Engineer")
+    expect(sent).toContain("Pasteboard Ltd")
+    expect(sent).not.toContain("private pasted description")
+  })
+})
+
 describe("outreach-write-again.feature: the stale line's version", () => {
   it("reports the newer approved version beside a text written from an older one", async () => {
     await readyToWrite({ approveProfile: false })
@@ -979,6 +1134,44 @@ describe("outreach-retention-and-ownership.feature: deletion and expiry", () => 
     expect(Number(stored.rows[0]?.n)).toBe(1)
   })
 
+  // outreach-retention-and-ownership.feature, "A Run that finishes after the details were deleted writes nothing".
+  // Deletion cannot reach a live Run (the 409 above), so the row is moved past the ten-minute window the busy
+  // check reads: the deletion goes through, and the held Run then finishes against a deleted Application.
+  it("writes nothing when a Run finishes after the details were deleted (AC 12.3)", async () => {
+    await readyToWrite()
+    await seedOutreach(APPLICATION_ID, "introduction", { body: BODY_INTRODUCTION })
+    await database.db
+      .insertInto("tailored_document")
+      .values({ id: randomUUID(), candidate_id: database.operatorId, application_id: APPLICATION_ID, kind: "resume", career_profile_version: 1, content: JSON.stringify({ text: "A stored resume." }), pdf_storage_name: `${randomUUID()}.pdf`, docx_storage_name: `${randomUUID()}.docx`, pdf_sha256: "x", docx_sha256: "x", created_at: NOW })
+      .execute()
+
+    anthropic.replyWithObjectWhenReleased(USUAL_REFERRAL)
+    anthropic.replyWithObject(SUPPORTS_ALL)
+    await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(202)
+    await anthropic.waitForHeld(1)
+    await database.db
+      .updateTable("outreach_message")
+      .set({ run_started_at: new Date(NOW.getTime() - 11 * 60_000) })
+      .where("application_id", "=", APPLICATION_ID)
+      .where("kind", "=", "referral_request")
+      .execute()
+
+    await candidate.post(DELETE_DETAILS_PATH).send({ applicationIds: [APPLICATION_ID] }).expect(200)
+    // The Run's reply arrives after the deletion: it may not write a text, a cause or a sentence.
+    anthropic.releaseHeld()
+    await app.get(OutreachService).settled()
+
+    // The Run reached the model before the deletion; its finisher then found the details gone.
+    expect(anthropic.requests.length).toBeGreaterThan(0)
+    const stored = await sql<{ n: string }>`select count(*)::text as n from outreach_message where application_id = ${APPLICATION_ID}`.execute(database.db)
+    expect(Number(stored.rows[0]?.n)).toBe(0)
+    const documents = await sql<{ n: string }>`select count(*)::text as n from tailored_document where application_id = ${APPLICATION_ID}`.execute(database.db)
+    expect(Number(documents.rows[0]?.n)).toBe(0)
+    expect((await candidate.get(outreachPath(APPLICATION_ID)).expect(404)).body).toEqual(NOT_FOUND)
+    expect((await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(404)).body).toEqual(NOT_FOUND)
+    expect((await candidate.put(namePath(APPLICATION_ID, "introduction")).send({ readerName: "Amara Okafor" }).expect(404)).body).toEqual(NOT_FOUND)
+  })
+
   it("carries the owning Candidate's id on every outreach row (AC 12.4)", async () => {
     await readyToWrite()
     await seedOutreach(APPLICATION_ID, "referral_request", { body: BODY_REFERRAL })
@@ -986,6 +1179,57 @@ describe("outreach-retention-and-ownership.feature: deletion and expiry", () => 
     const rows = await sql<{ candidate_id: string }>`select candidate_id from outreach_message where application_id = ${APPLICATION_ID}`.execute(database.db)
     expect(rows.rows).toHaveLength(2)
     for (const row of rows.rows) expect(row.candidate_id).toBe(database.operatorId)
+  })
+})
+
+describe("outreach-retention-and-ownership.feature: logs carry counts and enums only (AC 12.5)", () => {
+  // AC 12.5 and AC 11.6, the log half: an Outreach text, a Reader name and a stored first failed
+  // sentence never reach a log line. One Run drops a sentence and writes, one blocks and stores its
+  // sentence, one writes with no drop, so every logged ending is covered.
+  it("logs no model text, Reader name or fact text for a Run that drops, one that blocks and one that succeeds", async () => {
+    const logged: string[] = []
+    const capture = (message: unknown) => void logged.push(String(message))
+    vi.spyOn(Logger.prototype, "log").mockImplementation(capture)
+    vi.spyOn(Logger.prototype, "error").mockImplementation(capture)
+
+    await readyToWrite({ approveProfile: false })
+    await database.db
+      .insertInto("career_profile_version")
+      .values({ candidate_id: database.operatorId, version: 1, status: "approved", source: "edit", resume_upload_id: null, sections: JSON.stringify(V1_WITH_F5), created_at: NOW, approved_at: NOW })
+      .execute()
+    await candidate.put(namePath(APPLICATION_ID, "referral_request")).send({ readerName: "Zephyrine Quillfeather" }).expect(200)
+
+    scriptRun({ sentences: [...USUAL_REFERRAL.sentences, { kind: "statement", text: "I mentored 12 junior developers.", factIds: ["F3"] }] })
+    await candidate.post(writePath(APPLICATION_ID, "referral_request")).expect(202)
+    expect((await settle("referral_request")).lastFailure).toBeNull()
+
+    scriptRun(BLOCKED_REFERRAL)
+    await candidate.post(writePath(APPLICATION_ID, "introduction")).expect(202)
+    expect(await settle("introduction")).toMatchObject({ lastFailure: "blocked", firstFailedSentence: BLOCKED_SENTENCE })
+
+    scriptRun(USUAL_NOTE)
+    await candidate.post(writePath(APPLICATION_ID, "application_note")).expect(202)
+    expect((await settle("application_note")).lastFailure).toBeNull()
+
+    const lines = logged.filter((line) => line.includes('"event":"outreach.')).map((line) => JSON.parse(line) as Record<string, unknown>)
+    const finished = lines.filter((line) => line["event"] === "outreach.run_finished")
+    expect(finished.map((line) => line["outcome"])).toEqual(expect.arrayContaining(["ready", "blocked"]))
+    expect(finished).toContainEqual(expect.objectContaining({ outcome: "blocked", quote: "stored" }))
+    expect(lines.some((line) => line["event"] === "outreach.sentences_dropped")).toBe(true)
+
+    // A number, a flag or a closed enum; never a free string.
+    for (const line of lines) {
+      for (const value of Object.values(line)) {
+        if (typeof value === "number" || typeof value === "boolean") continue
+        expect(value).toMatch(CLOSED_LOG_VALUE)
+      }
+    }
+
+    // And in the whole captured output: the stored sentence, the dropped sentence, the name, fact text and the posting.
+    const captured = logged.join("\n")
+    for (const secret of ["Zorvex", "Angular", "12 junior", "Zephyrine", "Quillfeather", "Brightwave", "merchant dashboard", "Build design systems"]) {
+      expect(captured).not.toContain(secret)
+    }
   })
 })
 

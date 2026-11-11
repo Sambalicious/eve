@@ -624,6 +624,35 @@ describe("Outreach section: Copy and Open in email (AC 6.1 to 6.4)", () => {
   })
 })
 
+describe("Outreach section: Copy and Open in email make no request (AC 6.5)", () => {
+  it("sends no fetch, XHR or beacon when Copy is used and when the mailto link is followed", async () => {
+    const { user } = await openPanel({
+      items: { referral_request: readyItem("referral_request", { readerName: "Amara Okafor" }) },
+    })
+    const referral = await panel()
+
+    // Installed after the page's own read has settled, so only Copy and the link are under observation.
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    const xhrSpy = vi.spyOn(XMLHttpRequest.prototype, "send")
+    const beacon = vi.fn(() => true)
+    Object.defineProperty(navigator, "sendBeacon", { value: beacon, configurable: true })
+    try {
+      await user.click(within(referral).getByRole("button", { name: `Copy, ${KIND}` }))
+      expect(clipboardWrite).toHaveBeenCalledWith(`Hi Amara Okafor,\n\n${OUTREACH_BODIES.referral_request}`)
+
+      const link = within(referral).getByRole("link", { name: `Open in email, ${KIND}` })
+      expect(link.getAttribute("href")).toMatch(/^mailto:\?/)
+      await user.click(link)
+
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(xhrSpy).not.toHaveBeenCalled()
+      expect(beacon).not.toHaveBeenCalled()
+    } finally {
+      Reflect.deleteProperty(navigator, "sendBeacon")
+    }
+  })
+})
+
 describe("Outreach section: writing, polling and outcomes (AC 7.1 to 7.7)", () => {
   it("Write shows the writing line and a busy button, then polls every 2,000 ms until the item is idle", async () => {
     const { user, api, referral } = await openPanel(
