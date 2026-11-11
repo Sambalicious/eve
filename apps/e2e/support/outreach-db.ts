@@ -33,7 +33,7 @@ export const OUTREACH = {
   openInEmail: "Open in email", // C-OM-43
   copied: "Copied", // C-OM-42
   blockedCause:
-    "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile.", // C-OM-26, {kind} introduction
+    "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.", // C-OM-26, {kind} introduction
   blockedQuoteLabel: "The first sentence that failed Eve's checks:", // C-OM-53
   count: (n: number, max: number) => `${n} of ${max} characters`, // C-OM-39
 } as const

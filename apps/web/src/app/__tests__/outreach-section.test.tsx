@@ -912,3 +912,247 @@ describe("Outreach section: keyboard only (design spec section 12)", () => {
     expect(within(referral).getByRole("button", { name: `Write again, ${KIND}` })).toHaveFocus()
   })
 })
+
+/**
+ * Designer review r1, F1. jsdom lays nothing out, so the no-clipping rule is
+ * asserted on the classes that decide it: three equal `1fr` cells (a column
+ * cannot grow past its share, so the list cannot overflow and centre-clip the
+ * ends), and triggers that may shrink, wrap their full label and drop the
+ * status icon to a second line. The label text itself is asserted whole, so a
+ * shortened or truncated label fails here too.
+ */
+describe("Outreach section: the kind tablist never clips a label (design review F1)", () => {
+  const LABELS = ["Referral request", "Introduction", "Application note"]
+
+  function atWidth(width: number) {
+    const original = window.innerWidth
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+    window.dispatchEvent(new Event("resize"))
+    return () => Object.defineProperty(window, "innerWidth", { configurable: true, value: original })
+  }
+
+  function expectNoClipping(iconCount: number) {
+    const tablist = screen.getByRole("tablist", { name: "Kind of text" })
+    // Three equal cells, full width: no `w-fit` row that can be wider than the gutter.
+    expect(tablist).toHaveClass("grid", "grid-cols-3", "w-full")
+    expect(tablist).not.toHaveClass("w-fit")
+
+    const tabs = within(tablist).getAllByRole("tab")
+    expect(tabs).toHaveLength(3)
+
+    for (const tab of tabs) {
+      expect(tab).toHaveClass("min-w-0", "flex-wrap", "whitespace-normal")
+      expect(tab).not.toHaveClass("truncate")
+      expect(tab).not.toHaveClass("overflow-hidden")
+      // The label is its own wrapping, shrinkable cell, never a fixed width.
+      const label = tab.querySelector("span:not(.sr-only)")
+      expect(label).not.toBeNull()
+      expect(label).toHaveClass("min-w-0")
+      expect(label).not.toHaveClass("truncate")
+    }
+
+    // Every label is whole in the DOM, in the fixed order (AC 1.1).
+    expect(tabs.map((tab) => (tab.textContent ?? "").replace(/, (Needs a look|Writing)$/, ""))).toEqual(LABELS)
+
+    // The status icons are kept, `aria-hidden`, with their sr-only suffix.
+    const statusTabs = tabs.filter((tab) => (tab.textContent ?? "").endsWith("Needs a look"))
+    expect(statusTabs).toHaveLength(iconCount)
+    for (const tab of statusTabs) {
+      expect(tab.querySelector("svg")).not.toBeNull()
+      expect(tab.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+    }
+
+    // ARIA tablist semantics are untouched.
+    expect(tabs.filter((tab) => tab.getAttribute("aria-selected") === "true")).toHaveLength(1)
+    for (const tab of tabs) expect(tab).toHaveAttribute("aria-controls")
+  }
+
+  for (const width of [320, 375]) {
+    it(`keeps all three labels whole with two status icons at ${width}px`, async () => {
+      const restore = atWidth(width)
+      try {
+        await openPanel({
+          items: {
+            referral_request: { ...readyItem("referral_request"), lastFailure: "provider_error" },
+            introduction: { ...readyItem("introduction"), lastFailure: "timed_out" },
+          },
+        })
+        expectNoClipping(2)
+      } finally {
+        restore()
+      }
+    })
+
+    it(`keeps all three labels whole with three status icons at ${width}px`, async () => {
+      const restore = atWidth(width)
+      try {
+        await openPanel(
+          { items: { referral_request: readyItem("referral_request") } },
+          { controls: { controls: controls({ globalPaused: true }) } }
+        )
+        expectNoClipping(3)
+      } finally {
+        restore()
+      }
+    })
+  }
+})
+
+/**
+ * Designer review r1, F2. `aria-disabled` stays so focus survives; with the
+ * Button's `focusableWhenDisabled` the control also carries `data-disabled`,
+ * which is where the shared dim lives (`data-disabled:opacity-50`).
+ */
+describe("Outreach section: a control that cannot be used looks disabled (design review F2)", () => {
+  function expectDimmed(control: HTMLElement) {
+    expect(control).toHaveAttribute("aria-disabled", "true")
+    expect(control).toHaveAttribute("data-disabled")
+    // The same hook the shared Button styles the dim with (button.test.tsx).
+    expect(control).toHaveClass("data-disabled:opacity-50", "data-disabled:pointer-events-none")
+    expect(control).not.toBeDisabled()
+    control.focus()
+    expect(control).toHaveFocus()
+  }
+
+  it("Save name is dimmed and focusable while the name is unchanged", async () => {
+    await openPanel()
+    const referral = await panel()
+
+    expectDimmed(within(referral).getByRole("button", { name: "Save name" }))
+  })
+
+  it("Copy is dimmed and focusable while the name is unsaved, and the dim lifts on save", async () => {
+    const { user } = await openPanel({
+      items: { referral_request: readyItem("referral_request", { readerName: "Amara Okafor" }) },
+    })
+    const referral = await panel()
+
+    await user.type(within(referral).getByRole("textbox", { name: "Their name" }), "a")
+    expectDimmed(within(referral).getByRole("button", { name: `Copy, ${KIND}` }))
+
+    await user.click(within(referral).getByRole("button", { name: "Save name" }))
+    const saved = await within(referral).findByRole("button", { name: `Copy, ${KIND}` })
+    await waitFor(() => expect(saved).toHaveAttribute("aria-disabled", "false"))
+    expect(saved).not.toHaveAttribute("data-disabled")
+  })
+
+  it("Write is dimmed and focusable under a pause, while Copy keeps working", async () => {
+    await openPanel(
+      { items: { referral_request: readyItem("referral_request") } },
+      { controls: { controls: controls({ globalPaused: true }) } }
+    )
+    const referral = await panel()
+
+    expectDimmed(within(referral).getByRole("button", { name: `Write again, ${KIND}` }))
+    expect(within(referral).getByRole("button", { name: `Copy, ${KIND}` })).not.toHaveAttribute("data-disabled")
+  })
+
+  it("Write is dimmed and focusable while a Run is in flight", async () => {
+    const { user } = await openPanel({
+      items: { referral_request: notWritten("referral_request") },
+      script: { referral_request: [{ outcome: { status: "ready", body: "A new body." }, pollsUntilDone: 99 }] },
+    })
+    const referral = await panel()
+
+    await user.click(within(referral).getByRole("button", { name: `Write, ${KIND}` }))
+    expectDimmed(await within(referral).findByRole("button", { name: `Writing…, ${KIND}` }))
+  })
+})
+
+/**
+ * Designer review r1, F3 and PRD AC 12.1: another tab deletes the details, the
+ * next request answers 404, the page swaps to the minimal record view and focus
+ * moves to its title instead of falling to `<body>`.
+ */
+describe("Outreach section: the details are deleted while the page is open (AC 12.1)", () => {
+  it("swaps to the minimal record view and moves focus to its title", async () => {
+    const view = await openPanel({ items: { referral_request: readyItem("referral_request") } })
+    const referral = await panel()
+
+    // The delete route the page itself uses, so the record read answers the real deleted shape.
+    view.controls.state.applications.push(view.app)
+    const deleted = await fetch("/v1/applications/delete-details", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-csrf-token": TEST_CSRF_TOKEN },
+      body: JSON.stringify({ applicationIds: [view.app.id] }),
+    })
+    expect(deleted.status).toBe(200)
+    server.use(
+      http.post("/v1/applications/:id/outreach/:kind/write", () =>
+        HttpResponse.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 })
+      )
+    )
+
+    await view.user.click(within(referral).getByRole("button", { name: `Write again, ${KIND}` }))
+
+    const title = await screen.findByRole("heading", { level: 1, name: "Acme Payments" })
+    await waitFor(() => expect(title).toHaveFocus())
+    expect(screen.queryByRole("region", { name: "Outreach" })).not.toBeInTheDocument()
+  })
+})
+
+/** Designer review r1: F4 and the non-blocking gaps G1, G4, G5 and G6. */
+describe("Outreach section: design review r1 wording and detail fixes", () => {
+  it("F4: the blocked cause line ends with the approved reassurance, inside 36 words", async () => {
+    await openPanel({
+      items: {
+        referral_request: { ...readyItem("referral_request"), lastFailure: "blocked", firstFailedSentence: "I built it in Angular." },
+      },
+    })
+    const referral = await panel()
+
+    const line = within(referral).getByText(/The referral request wasn't kept/)
+    expect(line).toHaveTextContent("A new run can differ.")
+    expect((line.textContent ?? "").trim().split(/\s+/).length).toBeLessThanOrEqual(36)
+    // The label and the quote still follow the cause line.
+    expect(within(referral).getByText("The first sentence that failed Eve's checks:")).toBeVisible()
+  })
+
+  it("G1: the name-unsaved hint waits for a Ready text to exist", async () => {
+    const { user } = await openPanel({ items: { referral_request: notWritten("referral_request") } })
+    const referral = await panel()
+
+    const input = within(referral).getByRole("textbox", { name: "Their name" })
+    await user.type(input, "Amara")
+    expect(
+      within(referral).queryByText("Name not saved. Save it before you copy or email a text.")
+    ).not.toBeInTheDocument()
+    expect(within(referral).queryByRole("button", { name: `Copy, ${KIND}` })).not.toBeInTheDocument()
+  })
+
+  it("G4: a notice link keeps a 40px target", async () => {
+    await openPanel({
+      items: { referral_request: { ...readyItem("referral_request"), lastFailure: "not_approved" } },
+    })
+    const referral = await panel()
+
+    const link = within(referral).getByRole("link", { name: "Review and approve" })
+    expect(link).toHaveClass("min-h-10")
+    expect(link).toHaveAttribute("href", "/privacy#ai-provider")
+  })
+
+  it("G5: the meta line leaves no dangling separator when the version is missing", async () => {
+    await openPanel({
+      items: { referral_request: { ...readyItem("referral_request"), profileVersion: null } },
+    })
+    const referral = await panel()
+
+    const meta = within(referral).getByText(/characters/).closest("p")
+    expect(meta).not.toBeNull()
+    expect(meta?.textContent?.startsWith("·")).toBe(false)
+    expect(meta?.textContent?.match(/·/g)).toHaveLength(1)
+  })
+
+  it("G6: the quote's start rule meets non-text contrast", async () => {
+    await openPanel({
+      items: {
+        referral_request: { ...readyItem("referral_request"), lastFailure: "blocked", firstFailedSentence: "I built it in Angular." },
+      },
+    })
+    const referral = await panel()
+
+    const quote = within(referral).getByRole("blockquote")
+    expect(quote).toHaveClass("border-muted-foreground")
+    expect(quote).not.toHaveClass("border-border")
+  })
+})

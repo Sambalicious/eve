@@ -180,3 +180,22 @@ those fails; if the owner wants the protocol's fresh gate on the final commit, i
 - The AC 3.4 gate spec: 4/4 after adding the English instruction to `OUTREACH_SYSTEM_PROMPT`.
 
 Gates now running: Designer review at 375 and 1280, Security candidate review. Code review follows.
+
+## Security review outcomes and owner decisions (2026-11-11)
+
+Security candidate review: **no blockers**; all seven threats hold or hold with a note (test evidence: 102 API
+integration, 106 web, 80 contracts). The threat model was missing because an earlier design-time dispatch was
+cancelled. It was written retrospectively after the review, by the same session, and says so in its header —
+it adds no independent assurance, and the review's own section 0 still says it was absent.
+
+Owner-visible decisions, recorded:
+
+- **`names_target` stays off for outreach.** Confirmed by the product spec: PRD AC 2.6 and the Gherkin require
+  literal company and role names in an outreach message ("the role at <company>"). Shortened or altered names
+  still fail as unsupported words.
+- **A per-Candidate run cap (residual risk R4) is a follow-up, not part of this epic.** The shared spend
+  ceiling bounds cost; what it does not bound is fairness, since one session can loop writes across many
+  Applications. Needs a product decision on the limit and the UX, so it belongs in its own change.
+- **The privacy page does not mention that backups keep data for up to 30 days** (ADR 0004). This applies to
+  every table, not only outreach, so it is a separate copy change, not an EPIC-0014 blocker.
+- The remaining R1 to R3, R5 to R7 are backend follow-ups recorded in `threat-model.md`, none blocking.

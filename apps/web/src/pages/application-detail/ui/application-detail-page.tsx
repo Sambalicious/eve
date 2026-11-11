@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useCallback, useEffect, useRef, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileQuestion, Hand, Info, LoaderCircle, TriangleAlert, UserRound } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 
@@ -95,6 +95,13 @@ export function ApplicationDetailPage() {
   const app = query.data
   const name = app ? applicationName(app) : "Application"
   useDocumentTitle(name)
+  /**
+   * AC 12.1: a 404 from an Outreach route means the details went while the page
+   * was open. The swap to the minimal record view moves focus to its `h1`, the
+   * same focus-on-arrival the page already gives the title after "Prepare anyway".
+   */
+  const [focusDeletedTitle, setFocusDeletedTitle] = useState(false)
+  const handleDetailsDeleted = useCallback(() => setFocusDeletedTitle(true), [])
 
   if (hasErrorCode(query.error, "not_found")) return <NotFound />
   return (
@@ -118,9 +125,9 @@ export function ApplicationDetailPage() {
         {query.isError ? (
           <LoadErrorAlert onRetry={() => void query.refetch()} />
         ) : app?.detailsDeletedAt ? (
-          <MinimalRecordView app={app} deletedAt={app.detailsDeletedAt} />
+          <MinimalRecordView app={app} deletedAt={app.detailsDeletedAt} focusTitle={focusDeletedTitle} />
         ) : app ? (
-          <ApplicationRecord app={app} />
+          <ApplicationRecord app={app} onDetailsDeleted={handleDetailsDeleted} />
         ) : (
           <ApplicationDetailSkeleton />
         )}
@@ -129,7 +136,7 @@ export function ApplicationDetailPage() {
   )
 }
 
-function ApplicationRecord({ app }: { app: ApplicationDetail }) {
+function ApplicationRecord({ app, onDetailsDeleted }: { app: ApplicationDetail; onDetailsDeleted: () => void }) {
   const advanced = isAdvancedOn(useViewer())
   const posting = useQuery(jobPostingQueryOptions(app.jobPostingId))
   // PD-4.3 (MO:147): the decision comes from GET /v1/job-postings/{id}; a 404 (no longer held) shows no warning.
@@ -139,11 +146,12 @@ function ApplicationRecord({ app }: { app: ApplicationDetail }) {
   const line = submission ? statusLine(app, submission) : null
   const initialTab = useHashTab()
   const queryClient = useQueryClient()
-  // A 404 from any outreach route means the details are gone: the record read decides what shows.
-  const outreachUnavailable = useCallback(
-    () => void queryClient.invalidateQueries({ queryKey: applicationsQueryKey }),
-    [queryClient]
-  )
+  // A 404 from any outreach route means the details are gone: the record read decides what shows,
+  // and focus follows to the minimal view's title (AC 12.1).
+  const outreachUnavailable = useCallback(() => {
+    onDetailsDeleted()
+    void queryClient.invalidateQueries({ queryKey: applicationsQueryKey })
+  }, [onDetailsDeleted, queryClient])
   useFocusHash(app.state === "documents_ready", submission !== undefined)
   const titleRef = useFocusTitleOnArrival()
   // "Generate again" also redoes ready documents (after a new Career Profile version, say) until the
@@ -516,16 +524,24 @@ const ANSWERS_TITLE = "Answers used"
  * line is C-RET-19 instead of C-DATA-3 (B5). No expiry date is shown.
  * Opened from an email link (any section hash), it also says C-DATA-6.
  */
-function MinimalRecordView({ app, deletedAt }: { app: ApplicationDetail; deletedAt: string }) {
+function MinimalRecordView({ app, deletedAt, focusTitle }: { app: ApplicationDetail; deletedAt: string; focusTitle: boolean }) {
   const advanced = isAdvancedOn(useViewer())
   const { hash } = useLocation()
   const record = useQuery(requisitionRecordsQueryOptions()).data?.find((r) => r.applicationId === app.id)
   const company = app.company ?? app.requisitionId
   const date = formatWatDate(deletedAt)
+  // AC 12.1: the details went while the Candidate was inside the page, so focus
+  // lands on the title of the view that replaced it. The same pattern as
+  // `useFocusTitleOnArrival`, and it runs once, on arrival at this view.
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (focusTitle) titleRef.current?.focus()
+  }, [focusTitle])
   return (
     <>
       <header className="flex flex-col gap-3 border-b pb-6">
         <h1
+          ref={titleRef}
           tabIndex={-1}
           className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] outline-none [overflow-wrap:anywhere] md:text-[2rem]"
         >

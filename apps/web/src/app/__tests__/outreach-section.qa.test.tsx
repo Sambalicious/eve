@@ -64,7 +64,7 @@ const C = {
   nameSaveFailed: "The name wasn't saved. Try again.",
   stale: (n: number, m: number) => `Written from Career Profile version ${n}. Your approved version is now ${m}. Write again to use it.`,
   blocked: (kind: string) =>
-    `The ${kind} wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile.`,
+    `The ${kind} wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.`,
   blockedQuoteLabel: "The first sentence that failed Eve's checks:",
   earlierKept: (kind: string) => `Your earlier ${kind} is unchanged.`,
   notApproved: (kind: string) => `The ${kind} wasn't written: Anthropic isn't approved, so no career data was sent.`,

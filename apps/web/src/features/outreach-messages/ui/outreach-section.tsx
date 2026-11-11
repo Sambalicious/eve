@@ -76,12 +76,28 @@ export function OutreachSection({ applicationId, applicationName, roleTitle, com
   return (
     <Section title={outreachCopy.heading} description={outreachCopy.description}>
       <Tabs defaultValue="referral_request">
-        <TabsList variant="line" aria-label={outreachCopy.tabsLabel} activateOnFocus className="w-full max-w-[72ch] gap-2">
+        {/*
+          Three equal cells, never a centred row that overflows: a `1fr` grid
+          column cannot grow past its share, so a wide label or a status icon
+          cannot push the first and last tab outside the gutter (design review
+          F1). Each label keeps its full text and wraps; the status icon drops
+          to its own line when it no longer fits beside the label.
+        */}
+        <TabsList
+          variant="line"
+          aria-label={outreachCopy.tabsLabel}
+          activateOnFocus
+          className="grid w-full max-w-[72ch] grid-cols-3 items-stretch gap-2"
+        >
           {OUTREACH_KINDS.map((kind) => {
             const status = tabStatus(kind)
             return (
-              <TabsTrigger key={kind} value={kind} className="flex-1 px-1 text-center whitespace-normal">
-                {kindLabel(kind)}
+              <TabsTrigger
+                key={kind}
+                value={kind}
+                className="flex min-w-0 flex-wrap items-center justify-center gap-1 px-1 text-center whitespace-normal"
+              >
+                <span className="min-w-0 text-balance">{kindLabel(kind)}</span>
                 {status === "writing" && (
                   <>
                     <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" />

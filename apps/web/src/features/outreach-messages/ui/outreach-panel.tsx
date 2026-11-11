@@ -112,6 +112,20 @@ export function OutreachPanel({
   const stale = staleLine(item, approvedProfileVersion)
   const count = countLine(item)
   const written = writtenLine(item)
+  /**
+   * `C-OM-39`, "Profile version {n}" and `C-OM-40`, in that order. Each part
+   * carries the separator that precedes it, so an absent part (no version, no
+   * date) leaves no dangling "·" (design review G5).
+   */
+  const metaParts = [
+    count === null ? null : <span>{count}</span>,
+    item.profileVersion === null ? null : <span>{applicationCopy.profileVersion(item.profileVersion)}</span>,
+    written === null || item.writtenAt === null ? null : (
+      <span>
+        <WrittenDate written={written} writtenAt={item.writtenAt} />
+      </span>
+    ),
+  ].filter((part) => part !== null)
   const href = mailtoHref(item, roleTitle, company)
 
   const hintId = `${id}-hint`
@@ -208,7 +222,10 @@ export function OutreachPanel({
     }
   }
 
-  const describedBy = [hintId, dirty ? unsavedId : null, fieldProblem !== null ? problemId : null].filter(Boolean).join(" ")
+  // `C-OM-47` guards Copy and Open in email, which exist only with a Ready text,
+  // so the hint shows only then (CURRENT.md decision on the Copywriter's G3 note).
+  const unsaved = dirty && text !== null
+  const describedBy = [hintId, unsaved ? unsavedId : null, fieldProblem !== null ? problemId : null].filter(Boolean).join(" ")
 
   return (
     <div className="flex flex-col gap-4">
@@ -234,13 +251,19 @@ export function OutreachPanel({
               aria-invalid={fieldProblem === "refused" ? true : undefined}
               className="w-48 min-w-0 flex-1"
             />
-            <Button type="submit" variant="outline" size="sm" aria-disabled={!dirty || pending === "name"}>
+            {/*
+              `focusableWhenDisabled` keeps focus on the control (design spec
+              12) and still gives it the house dim through `data-disabled`: a
+              hand-set `aria-disabled` alone renders like an enabled button
+              (design review F2).
+            */}
+            <Button type="submit" variant="outline" size="sm" disabled={!dirty || pending === "name"} focusableWhenDisabled>
               {pending === "name" && <ButtonSpinner />}
               {pending === "name" ? outreachCopy.name.saving : outreachCopy.name.save}
             </Button>
           </div>
           <FieldDescription id={hintId}>{outreachCopy.name.hint}</FieldDescription>
-          {dirty && (
+          {unsaved && (
             <FieldDescription id={unsavedId} className="flex items-center gap-1.5">
               <Info aria-hidden="true" className="size-4 shrink-0" />
               {outreachCopy.name.unsaved}
@@ -260,7 +283,8 @@ export function OutreachPanel({
             <Button
               variant="outline"
               size="sm"
-              aria-disabled={dirty}
+              disabled={dirty}
+              focusableWhenDisabled
               aria-describedby={dirty ? unsavedId : undefined}
               onClick={() => void copyText()}
             >
@@ -314,17 +338,12 @@ export function OutreachPanel({
             className="max-w-[72ch] min-h-0 resize-none rounded-xl border-0 bg-muted/60 px-4 py-3.5 text-sm leading-normal text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 forced-colors:border"
           />
           <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-muted-foreground tabular-nums">
-            {count !== null && <span>{count}</span>}
-            {count !== null && item.profileVersion !== null && <span aria-hidden="true">·</span>}
-            {item.profileVersion !== null && <span>{applicationCopy.profileVersion(item.profileVersion)}</span>}
-            {written !== null && item.writtenAt !== null && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <WrittenDate written={written} writtenAt={item.writtenAt} />
-                </span>
-              </>
-            )}
+            {metaParts.map((part, index) => (
+              <span key={index} className="inline-flex items-center gap-x-1.5">
+                {index > 0 && <span aria-hidden="true">·</span>}
+                {part}
+              </span>
+            ))}
           </p>
           <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">{outreachCopy.linkNote}</p>
           {stale !== null && (
@@ -351,7 +370,8 @@ export function OutreachPanel({
           variant="ghost"
           size="sm"
           className="-ml-2.5"
-          aria-disabled={writing || pause !== null}
+          disabled={writing || pause !== null}
+          focusableWhenDisabled
           onClick={() => void write()}
         >
           {writing ? (

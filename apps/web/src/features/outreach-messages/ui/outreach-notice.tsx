@@ -27,14 +27,18 @@ export function OutreachNotice({ notice }: { notice: CauseNotice }) {
             <blockquote
               aria-labelledby={labelId}
               dir="auto"
-              className="max-w-[72ch] border-l-2 border-border pl-3 text-sm leading-normal whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] [unicode-bidi:isolate]"
+              // The rule is a shape, not decoration only: a 2px line needs 3:1
+              // against the alert's surface (WCAG 1.4.11), and `--border` is
+              // about 1.2:1 there, so the muted text shade carries it (F6).
+              className="max-w-[72ch] border-l-2 border-muted-foreground pl-3 text-sm leading-normal whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] [unicode-bidi:isolate]"
             >
               {notice.quote}
             </blockquote>
           </div>
         )}
         {notice.link && (
-          <a href={notice.link.to} className="text-sm underline underline-offset-4">
+          // A 40px minimum target, as every other control in the section (spec 12).
+          <a href={notice.link.to} className="inline-flex min-h-10 items-center text-sm underline underline-offset-4">
             {notice.link.label}
           </a>
         )}
@@ -58,7 +62,7 @@ export function OutreachPauseNote({ pause, kind }: { pause: PauseKind; kind: Out
       <AlertTitle className="font-normal text-pretty [overflow-wrap:anywhere]">{note.line}</AlertTitle>
       {note.link && (
         <AlertDescription>
-          <a href={note.link.to} className="underline underline-offset-4">
+          <a href={note.link.to} className="inline-flex min-h-10 items-center underline underline-offset-4">
             {note.link.label}
           </a>
         </AlertDescription>

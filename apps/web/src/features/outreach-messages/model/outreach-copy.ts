@@ -65,7 +65,7 @@ export const outreachCopy = {
       `The ${kind} wasn't written: Anthropic's reply wasn't in a form Eve could use, so nothing was kept. Write it again.`,
     noProfile: (kind: string) => `The ${kind} wasn't written: you don't have an approved Career Profile yet.`,
     blocked: (kind: string) =>
-      `The ${kind} wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile.`,
+      `The ${kind} wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.`,
     overBudget: (kind: string, max: number) =>
       `The ${kind} wasn't kept: it came out longer than ${max} characters, and Eve doesn't cut sentences short. Write it again.`,
     interrupted: (kind: string) =>
