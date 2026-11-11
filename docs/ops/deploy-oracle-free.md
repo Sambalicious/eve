@@ -30,6 +30,24 @@ Create a compute instance with:
 "Out of host capacity" is common. Try another availability domain, then another region. If it keeps
 failing, take the same steps on a Hetzner CX22 and continue at step 3.
 
+## Automated path
+
+Steps 2 to 7, plus the timers, are scripted. After the instance exists and `.env` is filled in:
+
+```sh
+scripts/ops/deploy.sh ubuntu@<instance-ip> --dry-run   # prints what it would do
+scripts/ops/deploy.sh ubuntu@<instance-ip>
+```
+
+It refuses a `.env` with placeholder or empty required values, rsyncs the checkout without `.git`
+or `epics/`, copies `.env` with mode 600, installs Docker and the firewall rules, starts the stack,
+waits for `/v1/health`, and installs the backup and health timers. The manual steps below are the
+same work done by hand.
+
+Set `RCLONE_REMOTE`, `HOST_BACKUP_CHECK_URL` and `HOST_API_CHECK_URL` in the server environment
+(`/etc/environment` or an `EnvironmentFile`) before running it if you want the off-box copy and the
+uptime pings wired automatically.
+
 ## 2. Base software
 
 ```sh
