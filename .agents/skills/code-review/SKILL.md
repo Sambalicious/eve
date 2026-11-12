@@ -79,6 +79,10 @@ For frontend changes, check relevant Vitest, React Testing Library (RTL), and MS
 For backend changes, seek real integration evidence through service and persistence boundaries; mocks alone cannot prove those contracts.
 For changed user journeys, inspect relevant Playwright E2E evidence. Respect manual scenarios and required human checks.
 Require only tests justified by changed behavior and repo policy, not new frameworks or unrelated coverage expansion.
+Hold evidence to `.agents/qa.md` "Proof proportional to the defect":
+For appearance-only changes, require candidate-bound before/after captures and do not request a new automated test when the captures already prove the change. A missing capture is the finding.
+For a claimed regression test, confirm it fails on the base for the stated reason. A test that passes on the base proves nothing about the fix.
+Do not require the same behavior again at another tier or in the web and mobile copy of shared logic. One check at the owning layer satisfies the requirement.
 Independently inspect CI check metadata, logs, test selection, and results for the exact candidate SHA.
 If CI tests a synthetic merge SHA, record it and its parents. Do not relabel that result as a direct head-SHA run.
 CI on committed HEAD does not validate dirty changes. Bind local results to the captured dirty snapshot instead.

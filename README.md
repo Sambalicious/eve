@@ -50,12 +50,52 @@ scripts/ci/api-image-smoke.sh           # job "api image smoke (node:22)"
 - Concurrency: a newer push to a pull request cancels the older run. Pushes to `main` queue, so every `main` commit gets a result.
 - On a loaded machine add `--concurrency=1`. Timing budgets in some tests can still fail under heavy load; rerun those files alone.
 
+### Pre-handoff check
+
+`pnpm check:changed` runs the checks your diff actually affects, so an agent can
+reach a green tree before opening a pull request without paying for the whole repo:
+
+```sh
+pnpm check:changed                      # typecheck, lint, test in changed packages + dependents
+pnpm check:changed --tasks typecheck,lint
+pnpm check:changed --base main
+pnpm check:changed --list               # show the diff it would use, then stop
+```
+
+- The comparison base is `origin/main` when present, else `main`, resolved through
+  `git merge-base` with `HEAD`, so a stale local `main` does not inflate the diff.
+  Tracked and untracked changes are both included; untracked files map to their
+  owning workspace package explicitly, because turbo's git filter cannot see them.
+- A change to a root manifest, the lockfile, the workspace or turbo config, or a
+  shared TypeScript config runs every package. Root-level code files outside a
+  package are listed as unowned; docs and other assets select no package checks.
+- It stops the run after `--timeout` seconds (default 900) and exits `124`.
+- It does not replace CI. It skips Playwright e2e and the api image smoke job,
+  which need Docker and a built image, and it never proves the full suite passes.
+
 ## Docs
 
 - [Backups and restore](docs/ops/backups.md): nightly encrypted backups, restore, the monthly restore drill, and off-box copies.
 - [Monitoring](docs/ops/monitoring.md): the log lines to alert on, such as scheduled feed reads with failed Candidates.
 - [Architecture decisions](docs/adr/): one ADR per decision.
 - [Agent policy](AGENTS.md): the team's roles, cost reporting policy, and pipeline rules.
+
+## Software factory
+
+The AI team's controller lives in [`factory/`](factory/PROTOCOL.md). To use this
+checkout as a shared factory from another project, start with
+[`factory/EXTERNAL.md`](factory/EXTERNAL.md): it defines `FACTORY_ROOT`,
+`PROJECT_ROOT`, and `RUN_ROOT`, version pinning, and path boundaries. To point an
+agent at it, add this to the file your client loads and replace the checkout path:
+
+```text
+When I ask to use the AI team from https://github.com/Sambalicious/ai-workflow,
+read /absolute/path/to/ai-team/factory/EXTERNAL.md first.
+Use /absolute/path/to/ai-team as FACTORY_ROOT and this project's root as PROJECT_ROOT.
+Confirm a separate private RUN_ROOT for the task using that entry.
+Follow the target's rules and the scope of my actual request.
+If the checkout is unavailable, stop and ask before creating one.
+```
 
 ## The team's skills
 
