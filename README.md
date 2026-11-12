@@ -50,6 +50,29 @@ scripts/ci/api-image-smoke.sh           # job "api image smoke (node:22)"
 - Concurrency: a newer push to a pull request cancels the older run. Pushes to `main` queue, so every `main` commit gets a result.
 - On a loaded machine add `--concurrency=1`. Timing budgets in some tests can still fail under heavy load; rerun those files alone.
 
+### Pre-handoff check
+
+`pnpm check:changed` runs the checks your diff actually affects, so an agent can
+reach a green tree before opening a pull request without paying for the whole repo:
+
+```sh
+pnpm check:changed                      # typecheck, lint, test in changed packages + dependents
+pnpm check:changed --tasks typecheck,lint
+pnpm check:changed --base main
+pnpm check:changed --list               # show the diff it would use, then stop
+```
+
+- The comparison base is `origin/main` when present, else `main`, resolved through
+  `git merge-base` with `HEAD`, so a stale local `main` does not inflate the diff.
+  Tracked and untracked changes are both included; untracked files map to their
+  owning workspace package explicitly, because turbo's git filter cannot see them.
+- A change to a root manifest, the lockfile, the workspace or turbo config, or a
+  shared TypeScript config runs every package. Root-level code files outside a
+  package are listed as unowned; docs and other assets select no package checks.
+- It stops the run after `--timeout` seconds (default 900) and exits `124`.
+- It does not replace CI. It skips Playwright e2e and the api image smoke job,
+  which need Docker and a built image, and it never proves the full suite passes.
+
 ## Docs
 
 - [Backups and restore](docs/ops/backups.md): nightly encrypted backups, restore, the monthly restore drill, and off-box copies.
