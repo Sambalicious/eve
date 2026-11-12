@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/Sambalicious/ai-workflow",
-  "commit": "7008c19c1f8aa9ba2486e972ac8a11b0bb5cf9c3",
+  "commit": "50228119d9529f5840ab3aeff53f3257f7d56cb3",
   "files": {
     ".agents/skills/spec-check.mjs": "a2b46f5cd3e8d91c1ccd99d4d275b2223425c949badc7edf51c8c048e6e0090c",
     ".agents/skills/spec-check.test.mjs": "f3d9a536f98f19c27dea4907adfe588f783b413af46b48c74c7add7518d3a96c",
@@ -24,11 +24,13 @@
     "scripts/agents/ledger.mjs": "321432c5a8ccaa24a73f6f0021f212cfabd89bb45c2431cfdde0c7517048fb9f",
     "scripts/agents/ledger.test.mjs": "59c6a84fcdc6005ae7bb089ba77b54adf0963c9e5045c3fd49280c2301e2e920",
     "scripts/agents/policy.mjs": "576353bf6264312bc7d75e62e1ac379ca6c7ddf754763d4720ce3a6f6537866e",
-    "scripts/agents/policy.test.mjs": "1b10893771a1812ee5e8fecff266e59fa8a37cd5741738003e12bd035cf43e95",
+    "scripts/agents/policy.test.mjs": "1178cbaee0b97e6146065a29bf92dbe98632c19e968c1e426e1163e355da32b5",
     "scripts/agents/preflight.mjs": "5df0e75fa66458e00f661bf592dd84fc48774776041ace5cd064545b4b174e73",
     "scripts/agents/preflight.test.mjs": "1dd2f853c601978ddf8c9ce0212535ee3e97bffde0f810b3588bb51101d87b0c",
     "scripts/agents/stale.mjs": "5398860d8429dd0effdc2584c173dcd55daf17b46116d410323b8438234ffbf0",
     "scripts/agents/stale.test.mjs": "17a9588c79885e3783138b7bba41bba4ddfb1816ff0402490979cc5543e743fc",
+    "scripts/agents/sync-skills.mjs": "2a2fdc34fa2cdf28db6df54faa05eb1ea40f39b8d539d612d41efc97380177ee",
+    "scripts/agents/sync-skills.test.mjs": "589b6d5b06320749509f5d2c227a44be818f4e2722c80cbb69b90e87c220ab3c",
     "scripts/agents/sync.mjs": "2ea1150d991ead9a3562b65bee3a6d98f9f4cea5d740cccba3c8962fca7014c2",
     "scripts/agents/sync.test.mjs": "509b4aaf4f49720c53358c0a14239dd5922bff9906e37365f4ca3675255b3c22",
     "scripts/agents/which-model.mjs": "a5480ce0fa28f37174c4293fa0aa151d527db0d81b72e650a957c3e6abd4337e",
