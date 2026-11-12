@@ -30,7 +30,20 @@ pnpm turbo run typecheck lint test build
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. It needs no secrets and no repository settings. It has four jobs, and you can run them locally with Node 24 (`.nvmrc`) and Docker running:
+`.github/workflows/ci.yml` runs on every pull request, on pushes to `main`, and nightly. It needs no secrets and no repository settings.
+
+A first job, `what changed` (`scripts/ci/changes.mjs`), decides which other jobs the diff needs, so CI minutes go only to what could break:
+
+| Change | Runs |
+| --- | --- |
+| Docs, epics or agent files only | `agent rules` |
+| A package (`apps/*`, `packages/*`), or a file its code quotes such as an `epics/` copy deck or contract | typecheck, lint and tests for that package and its dependents, plus e2e; the api integration and image jobs only when `@eve/api` is affected |
+| Lockfile, root build config, `.github/` or `scripts/ci/` | everything |
+| Nightly | everything, when `main` changed in the last day |
+
+Check what a branch would run with `node scripts/ci/changes.mjs --base origin/main`, and start a full run from the Actions tab (`workflow_dispatch`).
+
+You can run the jobs locally with Node 24 (`.nvmrc`) and Docker running:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -42,6 +55,7 @@ pnpm --filter @eve/api test:int         # job "api integration tests"
 pnpm --filter @eve/e2e exec playwright install chromium
 pnpm turbo run e2e                      # job "e2e (Playwright)"
 scripts/ci/api-image-smoke.sh           # job "api image smoke (node:22)"
+pnpm agents:check && pnpm agents:test  # job "agent rules"
 ```
 
 - The api integration tests start their own `postgres:17-alpine` with Testcontainers, so they need Docker but no database settings.
