@@ -125,6 +125,7 @@ async function seedOperatorRows(): Promise<void> {
 function concretePath(entry: RegistryCase, id: string | undefined): string {
   return entry.path
     .replace(":id", id ?? NEVER.application)
+    .replace(":jobPostingId", id ?? NEVER.posting)
     .replace(":version", id ?? NEVER["career-profile-version"])
     .replace(":note", "improve_results")
     .replace(":key", "remoteok")
@@ -191,7 +192,7 @@ describe("foreign ID: B's call with A's ID answers as a never-existed ID, and A'
   it.each(byKind("foreign-id").map(label))("%s", async (_name, entry) => {
     const resource = entry.resource!
     const before = await snapshotOfA()
-    const viaPath = entry.path.includes(":id") || entry.path.includes(":version")
+    const viaPath = entry.path.includes(":id") || entry.path.includes(":jobPostingId") || entry.path.includes(":version")
     const foreign = await send(kofi, entry, concretePath(entry, viaPath ? A[resource] : undefined), entry.body?.(A[resource]))
     const never = await send(kofi, entry, concretePath(entry, viaPath ? NEVER[resource] : undefined), entry.body?.(NEVER[resource]))
     expect(await snapshotOfA()).toBe(before)

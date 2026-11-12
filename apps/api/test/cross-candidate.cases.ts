@@ -170,6 +170,11 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "POST", path: "/v1/applications/:id/outreach/:kind/write", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; no Run starts" },
   { method: "PUT", path: "/v1/applications/:id/outreach/:kind/reader-name", kind: "foreign-id", resource: "application", body: () => ({ readerName: "B" }), proof: "A's Application ID is 404 for B; no Reader name is saved" },
 
+  // v1.29.0 lead pipeline: the Candidate's own stages; a posting B does not hold answers as one that never existed.
+  { method: "GET", path: "/v1/leads", kind: "own-scope", proof: "B's leads; none of A's" },
+  { method: "PUT", path: "/v1/leads/:jobPostingId", kind: "foreign-id", resource: "posting", body: () => ({ stage: "saved" }), proof: "A's posting ID that B does not hold is 404; no lead is created" },
+  { method: "DELETE", path: "/v1/leads/:jobPostingId", kind: "foreign-id", resource: "posting", status: 204, proof: "A's posting ID sent by B gets the same 204 as an unknown ID; A's rows are unchanged" },
+
   // ── Slice 5: submission and samples (guarded before slice E) ────────
   { method: "GET", path: "/v1/submission/status", kind: "own-scope", guarded: true, proof: "Operator only before E (409 for B); B never reads A's gate state" },
   { method: "PUT", path: "/v1/submission/automatic", kind: "own-scope", guarded: true, proof: "409 for B; A's switch is unchanged", send: { enabled: false } },
