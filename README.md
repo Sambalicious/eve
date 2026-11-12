@@ -1,6 +1,6 @@
 # Eve
 
-Eve is a personal assistant, built with Mastra AI, that works for one Candidate. It finds remote and relocation software jobs, tailors truthful application documents from the Candidate's approved Career Profile, applies through employer career sites, and reports every submission by email. Product rules and domain language are in [CONTEXT.md](CONTEXT.md).
+Eve is a personal assistant, built with Mastra AI, that works for one Candidate. It finds remote and relocation software jobs, tailors truthful application documents from the Candidate's approved Career Profile, applies through employer career sites, and reports every submission by email. Eve is open source and self-hosted: one Candidate per installation, your data on your machine. Product rules and domain language are in [CONTEXT.md](CONTEXT.md).
 
 ## Quick start
 
@@ -181,3 +181,8 @@ Each skill's body loads on demand. The description is what the agent sees until 
 The orchestrator's rules, including the [role activation policy](AGENTS.md#role-activation-policy),
 live in [AGENTS.md](AGENTS.md), with the procedure in
 [`.agents/reference/orchestrator.md`](.agents/reference/orchestrator.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Security reports go through [SECURITY.md](SECURITY.md); contributing
+rules are in [CONTRIBUTING.md](CONTRIBUTING.md).

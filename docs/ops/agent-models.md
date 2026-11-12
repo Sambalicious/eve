@@ -39,16 +39,11 @@ rather than in a post-mortem.
 | 1 | api-contract | advisor | anthropic/claude-opus-5-5 | `api-contract.md` | done |
 | 2 | backend-engineer (bulk) | worker | opencode-go/deepseek-v4.1-flash | `outreach.repository.ts` | running |
 
-## Local provider setup
+## Provider setup
 
-Anthropic models are served by the local CLIProxyAPI pool, not by an API key in this repo:
+The `anthropic` provider must be configured in your own OpenCode config, pointing at whatever
+Anthropic-compatible endpoint you use (a local proxy, a gateway, or the API directly). Nothing about
+that endpoint is committed here.
 
-- proxy: `http://127.0.0.1:8317`, config `/opt/homebrew/etc/cliproxyapi.conf`
-- provider block: `~/.config/opencode/opencode.json`, key `provider.anthropic`, `baseURL`
-  `http://127.0.0.1:8317/v1`
-- health check: a one-token `POST /v1/messages` with `x-api-key` from the proxy config and
-  `anthropic-version: 2023-06-01`, expecting a reply, not a 401 or a spend-limit error
-
-If the proxy is down, the lead and advisor tiers are unavailable. Record that and stop; do not
-silently downgrade a role. `opencode-go/deepseek-v4.1-flash` remains available for `swarm` and
-`worker`.
+If the provider is unreachable, the lead and advisor tiers are unavailable. Record that and stop;
+do not silently downgrade a role. The `swarm` and `worker` tiers stay available.
