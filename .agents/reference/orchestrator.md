@@ -1,4 +1,4 @@
-# Running an epic
+# Running a feature
 
 Procedure for the orchestrator. Reached from `AGENTS.md`, which carries only the pointers and the
 policies that must never be missed.
@@ -84,7 +84,7 @@ routed as usual. Preview does not replace [6b] on the real candidate.
   the `AGENTS.md` sections it needs (usually the role activation and cost reporting
   policies). Do not pass the whole orchestrator or other roles' files. Roles load
   skills when their trigger applies, not up front.
-- **Epic digest.** Each epic folder carries a `CURRENT.md` (about 2.5K tokens): the
+- **Feature digest.** Each feature folder carries a `CURRENT.md` (about 2.5K tokens): the
   latest revision of every artifact, key decisions, and a heading index with line
   numbers. Roles read it first and open only the section a task needs, using
   offset and limit. Older `.rN` files are superseded; open one only when a task
@@ -126,19 +126,19 @@ If 3 rounds end with blockers left, stop and surface them to the user.
 
 **Re-run prompt:** `.agents/reference/revision-prompt.md`.
 
-## Artifacts live in the epic, not in a worktree
+## Artifacts live in the feature, not in a worktree
 
-Every review writes under `epics/active/<EPIC>/reviews/` inside the branch that will ship:
+Every review writes under `features/active/<EPIC>/reviews/` inside the branch that will ship:
 `design-review.md`, `security-review.md`, `code-review.md`, `test-plan.md`.
 The tree in [output-files.md](output-files.md) shows the same folder. Screenshots and captured
 reports go beside them in the same folder, named for the state they show. A review written into a
-throwaway worktree is evidence that disappears with `worktree remove`, which happened on EPIC-0014:
+throwaway worktree is evidence that disappears with `worktree remove`, which happened on FEAT-0014:
 the security re-check and 58 screenshots existed only there.
 
 ## Dispatch in the background
 
 Long roles run in the background and are reported from the completion notice. A foreground dispatch
-is cancelled by the next message from the owner; six runs died that way in EPIC-0014. Short,
+is cancelled by the next message from the owner; six runs died that way in FEAT-0014. Short,
 mechanical dispatches may stay in the foreground.
 
 ## Invoking the full pipeline
@@ -151,12 +151,12 @@ I have a product idea. Run the full startup team pipeline on it.
 Idea: [your idea here]
 
 Steps:
-1. Derive the next EPIC-XXXX ID from epics/active/ and epics/completed/, plus a 2–4 word slug. Create epics/active/EPIC-XXXX-slug/.
+1. Derive the next FEAT-XXXX ID from features/active/ and features/completed/, plus a 2–4 word slug. Create features/active/FEAT-XXXX-slug/.
 2. Follow AGENTS.md Instructions steps 1–8 in order, using the enabled defaults. The pipeline diagram is in .agents/reference/pipeline.md.
 3. Invoke the Copywriter and the SEO Specialist only when their fast-lane triggers apply.
 4. Route blockers through bounded repairs and report verification results and remaining blockers, not release approval.
 
-Use AGENTS.md role defaults. Save enabled agents' outputs under epics/active/EPIC-XXXX-slug/ and give me the verification summary.
+Use AGENTS.md role defaults. Save enabled agents' outputs under features/active/FEAT-XXXX-slug/ and give me the verification summary.
 ```
 
 To enable one role, add an explicit request such as: "Also run Growth to produce
@@ -171,4 +171,4 @@ The output folder layout is in `.agents/reference/output-files.md`.
 Create only enabled outputs and needed revisions. QA, Security, and independent
 code-review reports supply the default verification evidence. `release-report.md`
 is a go/no-go summary only when Release Manager ran; its absence is not approval.
-Reference ideas by their ID (e.g. "continue EPIC-0002") to resume or hand off work.
+Reference ideas by their ID (e.g. "continue FEAT-0002") to resume or hand off work.

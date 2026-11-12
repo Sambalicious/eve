@@ -5,7 +5,7 @@
 For an external project, read `factory/EXTERNAL.md` from this factory checkout
 before dispatch. Pass absolute `FACTORY_ROOT`, `PROJECT_ROOT`, and `RUN_ROOT` to
 every role. Shared `.agents/` and `factory/` references below resolve from
-`FACTORY_ROOT`; application operations and existing `epics/` paths resolve from
+`FACTORY_ROOT`; application operations and existing `features/` paths resolve from
 `PROJECT_ROOT`. Target rules remain authoritative. In external runs, save new
 handoff reports under `RUN_ROOT/reports/`, overriding the relative report locations
 in pipeline examples below. Keep state outside source and the factory read-only.
@@ -40,13 +40,13 @@ first, every run, before any role is dispatched.
    against the worker boundary, so a brief that quietly widens scope still fails.
 7. `pnpm agents:stale` before the first dispatch. A branch more than 30 commits behind
    `origin/main`, or whose `.agents/models.json` differs from it, runs without the current
-   policy; EPIC-0014 spent its first hours on rules the repo had already fixed.
+   policy; FEAT-0014 spent its first hours on rules the repo had already fixed.
 8. A Claude dispatch runs `pnpm agents:preflight <role> --record <run>` first, then
    `pnpm agents:ledger add ...`. The ledger refuses a lead or advisor dispatch without a
    receipt younger than ten minutes, so the sequence cannot be skipped by habit.
-9. A gate runs only when its inputs exist: `pnpm agents:artifacts --run <epic> --gate
+9. A gate runs only when its inputs exist: `pnpm agents:artifacts --run <feature> --gate
 <qa|design|security|code-review>`. A missing threat model went unnoticed for a whole
-   epic. Use `pnpm test:file --filter <pkg> --file <path>` rather than `vitest -t`, which
+   feature. Use `pnpm test:file --filter <pkg> --file <path>` rather than `vitest -t`, which
    filters titles and can run zero tests while exiting green. Inherited reds are listed in
    `docs/ops/known-failures.md`; compare against it instead of re-deriving them.
 
@@ -259,7 +259,7 @@ wiring drifts.
   the design. Race and integration tests must pass twice in a row. Pull a task type
   back to the lead tier when its rewrite rate passes about 1 in 7 over ten tasks.
 
-Keep `metrics.md` in the epic folder (or beside the task notes) and update it after
+Keep `metrics.md` in the feature folder (or beside the task notes) and update it after
 each reviewed result: `worker_tasks`; `rewrites` (with a one-line reason each);
 `self_fixes`; `advisor_calls` (with a reason each); `advisor_share` =
 advisor_calls / (worker_tasks + self_fixes + advisor_calls); `rewrite_rate` =
@@ -280,16 +280,16 @@ tier, and tiering never skips or weakens a check.
 The orchestrator session is the largest cost line (about 41% of past spend): every
 step re-reads its whole history. Keep it lean:
 
-- One epic per orchestrator session. Start a fresh session for the next epic and
-  resume from `epics/active/EPIC-XXXX-slug/` and the controller run state.
+- One feature per orchestrator session. Start a fresh session for the next feature and
+  resume from `features/active/FEAT-XXXX-slug/` and the controller run state.
 - Delegate file-heavy reading, log triage, and check runs to the swarm-tier
   `explore` and `audit` agents and keep only their TL;DR in the main chat.
 - Pass roles file paths and TL;DRs, not pasted file contents or full reports.
-- At each repair wave close, update the epic's `CURRENT.md` with gate status, open
+- At each repair wave close, update the feature's `CURRENT.md` with gate status, open
   blockers, and the next step, then start a fresh session. Resume with
   `.agents/reference/resume-prompt.md`. A session reset cannot be enforced by the
   repository; the wave-close checkpoint is the record that it happened.
-- At most one Opus session runs at once per epic: the Security candidate review
+- At most one Opus session runs at once per feature: the Security candidate review
   (step 7), then the independent code review (step 8), serialized rather than
   parallel. When the session limit is reached, dispatch no more Opus roles, record the
   pending gate in `CURRENT.md`, and resume after the reset. Gates are deferred, never
@@ -316,7 +316,7 @@ step re-reads its whole history. Keep it lean:
 | Data Analyst (opt-in)     | `.agents/data-analyst.md`             | Turns PRD + backend spec into a measurement and instrumentation plan                                    |
 | Release Manager (opt-in)  | `.agents/release-manager.md`          | Aggregates enabled outputs and required evidence into a go/no-go decision                               |
 
-## Running an epic
+## Running a feature
 
 The pipeline, the bounded implementation loop, the instructions, the handoff rules and the revision
 loop live in [.agents/reference/orchestrator.md](.agents/reference/orchestrator.md). Read it before
@@ -325,30 +325,30 @@ dispatching the first role of a run, not from memory: it changes more often than
 Two conventions it carries that cost a whole run when missed:
 
 - every review artifact (`design-review.md`, `security-review.md`, `code-review.md`, `test-plan.md`)
-  and its screenshots is written under `epics/active/<EPIC>/reviews/`, never into a worktree that
+  and its screenshots is written under `features/active/<EPIC>/reviews/`, never into a worktree that
   will be deleted;
 - long roles are dispatched in the background and reported from the completion notice, so a message
   from the owner cannot cancel a run in flight.
 
-## Epic ID format
+## Feature ID format
 
-Every idea is assigned a Jira-style ID: `EPIC-XXXX` where `XXXX` is a zero-padded 4-digit number auto-incremented from the highest existing epic.
+Every idea is assigned a Jira-style ID: `FEAT-XXXX` where `XXXX` is a zero-padded 4-digit number auto-incremented from the highest existing feature.
 
 **How to derive the next ID:**
 
-1. List all folders under `epics/active/` AND `epics/completed/` that match the pattern `EPIC-XXXX-*`.
-2. Extract the highest number found across both directories. If no epics exist yet, start at `0001`.
+1. List all folders under `features/active/` AND `features/completed/` that match the pattern `FEAT-XXXX-*`.
+2. Extract the highest number found across both directories. If no features exist yet, start at `0001`.
 3. Increment by 1 and zero-pad to 4 digits.
 
-**Folder name format:** `EPIC-XXXX-short-slug`
+**Folder name format:** `FEAT-XXXX-short-slug`
 
-- `EPIC-XXXX` — the auto-incremented ID
+- `FEAT-XXXX` — the auto-incremented ID
 - `short-slug` — 2–4 lowercase hyphen-separated words derived from the idea
 
-Examples: `EPIC-0001-water-intake-tracker`, `EPIC-0002-ai-git-diff-cli`, `EPIC-0003-habit-streak-app`
+Examples: `FEAT-0001-water-intake-tracker`, `FEAT-0002-ai-git-diff-cli`, `FEAT-0003-habit-streak-app`
 
-**Epic lifecycle:**
+**Feature lifecycle:**
 
-- Active epics live under `epics/active/EPIC-XXXX-slug/`
-- Completed epics (deployed to production) live under `epics/completed/EPIC-XXXX-slug/`
-- Use the `/complete-epic` skill to move an epic from active → completed
+- Active features live under `features/active/FEAT-XXXX-slug/`
+- Completed features (deployed to production) live under `features/completed/FEAT-XXXX-slug/`
+- Use the `/complete-feature` skill to move a feature from active → completed

@@ -102,7 +102,7 @@ File: `scripts/agents/artifacts.mjs:8-25`.
   Security and [8] code review in parallel. The gate either refuses the code review or forces the
   two to run one after the other.
 - `orchestrator.md:124-130`, new in this PR, places `security-review.md` and the other review files
-  in `epics/active/<EPIC>/reviews/`. `artifacts.mjs` looks only in the epic root. With
+  in `features/active/<EPIC>/reviews/`. `artifacts.mjs` looks only in the feature root. With
   `reviews/security-review.md` present, I got:
 
   ```
@@ -114,9 +114,9 @@ File: `scripts/agents/artifacts.mjs:8-25`.
   strings change (`AGENTS.md`, Role activation policy).
 - Every gate requires `prd`. But the bug route runs on "an approved bug brief" with no new PRD
   (`orchestrator.md:17-20`).
-- On the real epics, EPIC-0012, EPIC-0013 and EPIC-F2 are refused for every gate:
-  - EPIC-0012 and EPIC-0013 use `scope.md` and `design-decisions.md`.
-  - EPIC-0001, 0005, 0008 and 0009 are refused for `code-review` only because `security-review` is
+- On the real features, FEAT-0012, FEAT-0013 and FEAT-F2 are refused for every gate:
+  - FEAT-0012 and FEAT-0013 use `scope.md` and `design-decisions.md`.
+  - FEAT-0001, 0005, 0008 and 0009 are refused for `code-review` only because `security-review` is
     missing.
 - A gate that blocks legitimate runs will be bypassed. Creating an empty `copy-deck.md` is the
   obvious workaround, and it works (see m3).
@@ -172,8 +172,8 @@ dispatching, now gets `ledger: no fresh preflight receipt`.
   - `orchestrator.md:124-136` covers reviews in `reviews/` and dispatching in the background. The
     `AGENTS.md:313-324` pointer summarises them.
   - The `reviews/` rule contradicts `.agents/reference/output-files.md:24-39`, which keeps
-    `security-review.md`, `design-review.md` and `code-review.md` in the epic root. It also
-    contradicts every existing epic and `artifacts.mjs` (see M2).
+    `security-review.md`, `design-review.md` and `code-review.md` in the feature root. It also
+    contradicts every existing feature and `artifacts.mjs` (see M2).
 - The pointer itself is well worded and says when to read the file.
 
 **M6. The split broke a test that CI never runs.**
@@ -260,7 +260,7 @@ File: `apps/api/eslint.config.js:370-375`.
 - One caveat: `scripts/` is not in any `tsconfig` include either. The harness's
   `new DocumentsService(repository as any, ...)` is therefore neither linted for `any` nor
   type-checked.
-- If the service signature drifts, the live check, which is cited as evidence in the EPIC-0012
+- If the service signature drifts, the live check, which is cited as evidence in the FEAT-0012
   decisions, can break or mislead silently. A file-level disable plus a `tsconfig` that includes
   the harness would be tighter.
 
