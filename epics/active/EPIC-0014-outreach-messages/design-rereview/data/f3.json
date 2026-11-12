@@ -1,0 +1,560 @@
+{
+ "name-input-enter@320": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 320
+ },
+ "write-again-click@320": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 320
+ },
+ "referral-tab@320": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 320
+ },
+ "name-input-enter@375": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 375
+ },
+ "write-again-click@375": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 375
+ },
+ "referral-tab@375": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 375
+ },
+ "name-input-enter@1280": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": true,
+    "outline": "none 1px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 1280
+ },
+ "write-again-click@1280": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 1280
+ },
+ "referral-tab@1280": {
+  "loadFocus": "BODY",
+  "samples": [
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   },
+   {
+    "tag": "H1",
+    "text": "Northwind Labs",
+    "h1": "Northwind Labs",
+    "h1Tabindex": "-1",
+    "h1Focused": true,
+    "focusVisible": false,
+    "outline": "none 3px",
+    "outreachH2": false,
+    "outreachRegion": false,
+    "tabs": 0,
+    "liveText": [],
+    "scrollY": 0
+   }
+  ],
+  "scrollW": 1280
+ }
+}

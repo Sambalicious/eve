@@ -1,0 +1,101 @@
+{
+ "text-dirty@320": {
+  "hintShown": true,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in.",
+   "Name not saved. Save it before you copy or email a text."
+  ],
+  "hasText": true,
+  "copyButton": true
+ },
+ "text-dirty@375": {
+  "hintShown": true,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in.",
+   "Name not saved. Save it before you copy or email a text."
+  ],
+  "hasText": true,
+  "copyButton": true
+ },
+ "text-dirty@1280": {
+  "hintShown": true,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in.",
+   "Name not saved. Save it before you copy or email a text."
+  ],
+  "hasText": true,
+  "copyButton": true
+ },
+ "text-clean@320": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": true,
+  "copyButton": true
+ },
+ "text-clean@375": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": true,
+  "copyButton": true
+ },
+ "text-clean@1280": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": true,
+  "copyButton": true
+ },
+ "empty-dirty@320": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": false,
+  "copyButton": false
+ },
+ "empty-dirty@375": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": false,
+  "copyButton": false
+ },
+ "empty-dirty@1280": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": false,
+  "copyButton": false
+ },
+ "blocked-no-text-dirty@320": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": false,
+  "copyButton": false
+ },
+ "blocked-no-text-dirty@375": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": false,
+  "copyButton": false
+ },
+ "blocked-no-text-dirty@1280": {
+  "hintShown": false,
+  "describedByTexts": [
+   "Optional. Used in the greeting. Eve never fills this in."
+  ],
+  "hasText": false,
+  "copyButton": false
+ }
+}
