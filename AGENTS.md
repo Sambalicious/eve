@@ -227,8 +227,11 @@ searches. Workers never plan, decide design, or touch contracts and security rul
 and never run or replace the QA, Security, or code review gates.
 
 Dispatch with `.agents/skills/dispatch-worker/SKILL.md`. The `worker-guard`
-`PreToolUse` hook (`scripts/agents/worker-guard.mjs`) warns, without blocking, when
-an `Agent` call starts implementation on the lead tier.
+`PreToolUse` hook (`scripts/agents/worker-guard.mjs`) blocks an `Agent` call that
+starts implementation on the lead tier. Set `EVE_ALLOW_LEAD=1` for a deliberate
+override, which downgrades the block to a warning. `pnpm agents:check` runs
+`scripts/agents/policy.mjs`, which fails when the tier policy, this rule or the hook
+wiring drifts.
 
 - Each sub-task states goal, files in scope, acceptance check, and what not to
   touch. Pass only that and the relevant paths, not the session history.
