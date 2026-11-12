@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/Sambalicious/ai-workflow",
-  "commit": "50228119d9529f5840ab3aeff53f3257f7d56cb3",
+  "commit": "e7afa3c0dd9e2abf1a6ecdcd096e5edb5907cde5",
   "files": {
     ".agents/skills/spec-check.mjs": "a2b46f5cd3e8d91c1ccd99d4d275b2223425c949badc7edf51c8c048e6e0090c",
     ".agents/skills/spec-check.test.mjs": "f3d9a536f98f19c27dea4907adfe588f783b413af46b48c74c7add7518d3a96c",
@@ -21,8 +21,8 @@
     "scripts/agents/factory-lock.test.mjs": "12a5c2fdbb6e4cbcc944f54f8cf436fe58cdcce2e3a99e42aba0d92edaaebee9",
     "scripts/agents/known-failures.mjs": "9bf48fe1d54d6188df3d668d3cc6d562cef71dabd4a84855fe5d5ee861e63a48",
     "scripts/agents/known-failures.test.mjs": "ba6d971dfbccf35ace1273024d56d0699b64edcbf178c7df92a5b2c05182962d",
-    "scripts/agents/ledger.mjs": "321432c5a8ccaa24a73f6f0021f212cfabd89bb45c2431cfdde0c7517048fb9f",
-    "scripts/agents/ledger.test.mjs": "59c6a84fcdc6005ae7bb089ba77b54adf0963c9e5045c3fd49280c2301e2e920",
+    "scripts/agents/ledger.mjs": "9eda13867d541c7cfb7ab7771b0decda1ba004c620a2c00371d95eaaa4005c30",
+    "scripts/agents/ledger.test.mjs": "55120f99c79ae23c2b2d16913535d50903a206b43d3c54d882e91cdd7489ebc2",
     "scripts/agents/policy.mjs": "576353bf6264312bc7d75e62e1ac379ca6c7ddf754763d4720ce3a6f6537866e",
     "scripts/agents/policy.test.mjs": "1178cbaee0b97e6146065a29bf92dbe98632c19e968c1e426e1163e355da32b5",
     "scripts/agents/preflight.mjs": "5df0e75fa66458e00f661bf592dd84fc48774776041ace5cd064545b4b174e73",
