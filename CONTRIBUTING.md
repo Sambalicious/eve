@@ -43,9 +43,6 @@ pnpm turbo run e2e
 State what changed, why, and how you verified it. Include the test counts, and name anything you did
 not run. Reviews are for correctness, scope and security, not for style preferences.
 
-This repository also vendors an agent pipeline under `.agents/` and `factory/`. You can ignore it
-completely when contributing by hand; it does not affect the build.
-
 ## Releases
 
 This repository is generated. The maintainer works in a private tree that also holds the epics,

@@ -27,7 +27,7 @@ for path in .env; do
 done
 
 echo "Secret-shaped strings"
-needles='(^[A-Z0-9_]+=(replace-with|change-me)|sk-ant-[A-Za-z0-9]{20,}|tskey-auth-[A-Za-z0-9]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AGE-SECRET-KEY-1)'
+needles='(^[A-Z0-9_]+=(replace-with|change-me)|sk-ant-[A-Za-z0-9]{20,}|tskey-auth-[A-Za-z0-9]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AGE-SECRET-KEY-1|/Users/[A-Za-z0-9._-]+/|cliproxy)'
 if command -v rg >/dev/null; then
   hits="$(rg -l --hidden --no-ignore -g '!pnpm-lock.yaml' -g '!.env.example' -e "$needles" "$DIR" 2>/dev/null || true)"
 else

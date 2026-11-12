@@ -32,6 +32,9 @@ ALLOW=(
 # Inside an allowed folder, these do not ship.
 DENY=(
   docs/ops/agent-models.md
+  docs/ops/guardrails-review.md
+  docs/ops/token-budget.md
+  docs/ops/known-failures.md
   scripts/ops/publish.sh
   scripts/ops/publish-check.sh
 )
