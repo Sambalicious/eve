@@ -1,7 +1,9 @@
 {
   "source": "https://github.com/Sambalicious/ai-workflow",
-  "commit": "96e7f07b55f4cdd0717fc4c3246a8b412c61076d",
+  "commit": "7008c19c1f8aa9ba2486e972ac8a11b0bb5cf9c3",
   "files": {
+    ".agents/skills/spec-check.mjs": "a2b46f5cd3e8d91c1ccd99d4d275b2223425c949badc7edf51c8c048e6e0090c",
+    ".agents/skills/spec-check.test.mjs": "f3d9a536f98f19c27dea4907adfe588f783b413af46b48c74c7add7518d3a96c",
     "factory/EXTERNAL.md": "6fca95d564f6318d975d7706817665136525b6efb5c6d5826528d534d21f56d2",
     "factory/PROTOCOL.md": "b102ee109df9e714ed6a576fd3225df828e6d2fd70167aab80386aaf020689cc",
     "factory/adapters/claude-code/prices.json": "e4c6ea8d2bf14258c1e1d324f56920a2988e2d0da13f1a76cf69fa1bf19778bb",
@@ -15,8 +17,8 @@
     "factory/store.mjs": "9ba8a246d3386d8ccf8435a421d9a735d19b1857e7b43f3bb666be55a51a8714",
     "scripts/agents/artifacts.mjs": "3ea60d4562d2c595e76b597383b489749b594284ae742c846f5a973e2a87338a",
     "scripts/agents/artifacts.test.mjs": "2b4c4747046f11f16f4f6717c970e8ed7a7bca5d09495475cc88e06d16c72eef",
-    "scripts/agents/factory-lock.mjs": "9226645618d458827278211e6b48aa4248dd5e412f003dba83d5343c90c42bc6",
-    "scripts/agents/factory-lock.test.mjs": "243801256db708f4d9481d26ee7af65a7f855830df2773f85423330c4b180def",
+    "scripts/agents/factory-lock.mjs": "ac5082ec17ae7464aabd4eb5f97ef56f82694f04fb72ed76953d1ed8cc2d112b",
+    "scripts/agents/factory-lock.test.mjs": "12a5c2fdbb6e4cbcc944f54f8cf436fe58cdcce2e3a99e42aba0d92edaaebee9",
     "scripts/agents/known-failures.mjs": "9bf48fe1d54d6188df3d668d3cc6d562cef71dabd4a84855fe5d5ee861e63a48",
     "scripts/agents/known-failures.test.mjs": "ba6d971dfbccf35ace1273024d56d0699b64edcbf178c7df92a5b2c05182962d",
     "scripts/agents/ledger.mjs": "321432c5a8ccaa24a73f6f0021f212cfabd89bb45c2431cfdde0c7517048fb9f",
