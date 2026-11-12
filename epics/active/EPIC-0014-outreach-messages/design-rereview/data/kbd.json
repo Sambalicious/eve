@@ -1,0 +1,76 @@
+{
+ "seq": [
+  {
+   "key": "ArrowRight",
+   "selected": [
+    "Introduction, Needs "
+   ],
+   "focus": "Introduction, Needs ",
+   "tabindex": [
+    "-1",
+    "0",
+    "-1"
+   ]
+  },
+  {
+   "key": "ArrowRight",
+   "selected": [
+    "Application note"
+   ],
+   "focus": "Application note",
+   "tabindex": [
+    "-1",
+    "-1",
+    "0"
+   ]
+  },
+  {
+   "key": "ArrowRight",
+   "selected": [
+    "Referral request"
+   ],
+   "focus": "Referral request",
+   "tabindex": [
+    "0",
+    "-1",
+    "-1"
+   ]
+  },
+  {
+   "key": "ArrowLeft",
+   "selected": [
+    "Application note"
+   ],
+   "focus": "Application note",
+   "tabindex": [
+    "-1",
+    "-1",
+    "0"
+   ]
+  },
+  {
+   "key": "End",
+   "selected": [
+    "Application note"
+   ],
+   "focus": "Application note",
+   "tabindex": [
+    "-1",
+    "-1",
+    "0"
+   ]
+  },
+  {
+   "key": "Home",
+   "selected": [
+    "Referral request"
+   ],
+   "focus": "Referral request",
+   "tabindex": [
+    "0",
+    "-1",
+    "-1"
+   ]
+  }
+ ]
+}

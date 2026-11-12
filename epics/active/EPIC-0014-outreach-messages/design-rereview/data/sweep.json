@@ -1,0 +1,17 @@
+{
+ "long-quote@320": {
+  "docScrollW": 320,
+  "inner": 320,
+  "bqOverflow": false
+ },
+ "long-quote@375": {
+  "docScrollW": 375,
+  "inner": 375,
+  "bqOverflow": false
+ },
+ "long-quote@1280": {
+  "docScrollW": 1280,
+  "inner": 1280,
+  "bqOverflow": false
+ }
+}

@@ -1,0 +1,110 @@
+{
+ "review-and-approve@320": [
+  {
+   "text": "Review and approve",
+   "href": "/privacy#ai-provider",
+   "w": 128.8,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "flex",
+   "pointerCoarse": true,
+   "gapAbove": null
+  }
+ ],
+ "review-and-approve@375": [
+  {
+   "text": "Review and approve",
+   "href": "/privacy#ai-provider",
+   "w": 128.8,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "flex",
+   "pointerCoarse": true,
+   "gapAbove": null
+  }
+ ],
+ "review-and-approve@1280": [
+  {
+   "text": "Review and approve",
+   "href": "/privacy#ai-provider",
+   "w": 128.8,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "flex",
+   "pointerCoarse": false,
+   "gapAbove": null
+  }
+ ],
+ "career-profile@320": [
+  {
+   "text": "Go to Career Profile",
+   "href": "/profile",
+   "w": 125.7,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "flex",
+   "pointerCoarse": true,
+   "gapAbove": null
+  }
+ ],
+ "career-profile@375": [
+  {
+   "text": "Go to Career Profile",
+   "href": "/profile",
+   "w": 125.7,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "flex",
+   "pointerCoarse": true,
+   "gapAbove": null
+  }
+ ],
+ "career-profile@1280": [
+  {
+   "text": "Go to Career Profile",
+   "href": "/profile",
+   "w": 125.7,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "flex",
+   "pointerCoarse": false,
+   "gapAbove": null
+  }
+ ],
+ "cost-ceiling@320": [
+  {
+   "text": "Review cost ceiling",
+   "href": "/pause-and-cost#cost",
+   "w": 123,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "inline-flex",
+   "pointerCoarse": true,
+   "gapAbove": null
+  }
+ ],
+ "cost-ceiling@375": [
+  {
+   "text": "Review cost ceiling",
+   "href": "/pause-and-cost#cost",
+   "w": 123,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "inline-flex",
+   "pointerCoarse": true,
+   "gapAbove": null
+  }
+ ],
+ "cost-ceiling@1280": [
+  {
+   "text": "Review cost ceiling",
+   "href": "/pause-and-cost#cost",
+   "w": 123,
+   "h": 40,
+   "minHeight": "40px",
+   "display": "inline-flex",
+   "pointerCoarse": false,
+   "gapAbove": null
+  }
+ ]
+}

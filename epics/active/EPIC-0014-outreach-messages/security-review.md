@@ -261,6 +261,111 @@ Non-blocking recommendations, for the owner or gate to place:
 
 ---
 
+## Re-check after CR-1, CR-2 and NEW-1
+
+Role: Security Reviewer, targeted re-check. Candidate: commit `1a64f0df` in a frozen worktree (`epic-0014-security-recheck`, branch `epic-0014/security-recheck`). I changed no product code, tests or specs and ran no git beyond creating the worktree. The sections above are unchanged. This section replaces only my section 6 evidence "an Ask cannot carry a number or a name" and re-confirms sections 3 and 6.
+
+### R1. Tests run
+
+| Suite | Files | Tests | Result |
+|---|---|---|---|
+| Unit, rules: `src/outreach/outreach-rules.spec.ts` | 1 | 164 | all pass |
+| Unit, rest of the module: `outreach.service.spec.ts`, `outreach-source-guard.spec.ts`, `failed-sentence.spec.ts` | 3 | 83 (247 with the rules spec) | all pass |
+| Integration: `test/outreach.int-spec.ts` (86), `test/outreach-boot-recovery.int-spec.ts` (2), `test/outreach-message-schema.int-spec.ts` (27) | 3 | 115 | all pass |
+
+`outreach-gate.int-spec.ts` and `outreach-gate.spec.ts`, which I ran at `f9bfe6c2`, are not in this tree. The same behaviour is now covered by `outreach.int-spec.ts`. My R1 (CHECK cases) and R2 (source scan) are now done: `outreach-message-schema.int-spec.ts` and `outreach-source-guard.spec.ts` exist and pass.
+
+**Passing suites do not prove claims 1 and 3.** No test feeds an Ask that asserts a claim without a first-person verb. I wrote a throwaway probe outside the repo and deleted it after the run, so nothing in the tree changed. It called the same pure path the service runs (`splitParts`, `checkParts`, `judgeItems`, `applyVerdicts`, `finishPipeline`; `outreach.service.ts` lines 217 to 246) with the unit-spec fixtures. The probe shows below.
+
+### R2. The four claims
+
+#### Claim 1. An Ask cannot carry a number, a date, a second company or a target title it was not asking about: FAILS for one class
+
+Holds (all removed in code; `checkText` has no judge item; probe):
+- number: `Would you refer me, 15 minutes?`
+- date: `Would you refer me, by March?`, `in 2024?`
+- second capitalised company: `Would you refer me, or Contoso?`
+- another title: `Would you refer me for the Principal Frontend Engineer role?`
+- an Ask that cites facts: `splitParts` empties `factIds` for every Ask (`outreach-rules.ts` line 112), so it cannot borrow a number or a name (test line 364, CR-2). Passes.
+- first-person verb claims: `since I was a Senior Frontend Engineer at Northwind Labs`, `since I work at Northwind Labs`, `since I've been at Northwind Labs`, `since I have the Senior Frontend Engineer role at Northwind Labs`, `having spent time at Northwind Labs` all end `claim` and the Run is blocked.
+
+**Does not hold.** `claimsAboutCandidate` (`outreach-rules.ts` lines 182 to 207) is a deny-list of verb patterns. An Ask that asserts the same thing without one of those patterns is neutralised, passes, goes to the judge blanked, and is stored with the real names. Probe results (every one ended `ready` with `removed=null`):
+
+| Ask as written and stored | What the judge was sent |
+|---|---|
+| `Would you refer me, a Senior Frontend Engineer at Northwind Labs?` | `Would you refer me, the role at the company?` |
+| `Would you refer me, since I'm at Northwind Labs?` | `…since I'm at the company?` |
+| `Would you refer me, since I am at Northwind Labs?` | `…since I am at the company?` |
+| `Would you refer me, since Northwind Labs is my employer?` | `…since the company is my employer?` |
+| `Would you refer me, since Northwind Labs already employs me?` | `…since the company already employs me?` |
+| `Would you refer me, a former Senior Frontend Engineer at Northwind Labs?` | `…a former the role at the company?` |
+| `Would you refer me, since I hold the Senior Frontend Engineer title?` | `…since I hold the role title?` |
+| `Would you refer me, since I do Senior Frontend Engineer work at Northwind Labs?` | `…since I do the role work at the company?` |
+| `Would you refer me, given my Senior Frontend Engineer background at Northwind Labs?` | `…given my the role background at the company?` |
+| `Would you refer me, a Northwind Labs veteran?` | `…a the company veteran?` |
+| `Would you refer me, as a Northwind Labs alumnus?` | `…as a the company alumnus?` |
+
+The same happens through the tokens: `since I'm at {company_phrase}` is stored as `since I'm at Northwind Labs`, and the judge reads `since I'm at the company`.
+
+So an Ask can still assert that the Candidate works at, held a title at, or is a veteran of the target. This is the NEW-1 failure class, one step down. The exemption is a deny-list, so each new phrasing is a new bypass. Residual and accepted: a lower-case second company in an Ask (`or contoso`) reaches the judge, which reads the real text (architecture A1 and A5, unchanged from my original note).
+
+#### Claim 2. A Statement that names the target company or role blocks unless a cited fact states that name: HOLDS
+
+- `checkForm` returns `fillTokens(text, target)` for a Statement (line 165), so tokens become the real names and literal names stay. `checkSentence` then treats the name as an unsupported capitalised word.
+- Probe, Statement outcomes:
+  - `I worked at Northwind Labs for 5 years.` citing F6 (a fact with `5 years` at another employer): `claim`, judge sees nothing.
+  - `I worked at {company_phrase} for 5 years.`: `claim`.
+  - `I am interested in the Senior Frontend Engineer role at Northwind Labs.` citing F2: `claim`.
+  - `I am interested in {role_phrase}.`: `claim`.
+  - `I built a dashboard at Northwind.`: `claim`.
+  - `I worked at Northwind Labs on a design system.` citing F7 (a fact that states `Northwind Labs`): kept, as the rule intends.
+  - `I was a Senior Frontend Engineer at Brightwave Ltd from 2021 to 2024.` citing F2: kept, judged on its real text.
+- Tests: `outreach-rules.spec.ts` lines 238 to 271, plus the blocked-Run end state (`firstFailedQuote` is the original sentence).
+- Residual, MINOR: a company written in lower case (`northwind labs`) is not a capitalised word, so it is not blocked in code. It goes to the judge with the real text and the cited fact, which is the shared design for every lower-case wording. The judge sees what would be stored, so this is not a bypass.
+- `names_target` is still not used for outreach, and Documents are untouched (test line 345 proves Documents still return `names_target`). The owner has confirmed the stricter rule.
+
+#### Claim 3. The neutralisation cannot be reached by any path other than a genuine Ask, and the judge never receives a blanked sentence for a claim: FAILS
+
+- Reach: `checkForm` is called from one place, `splitParts` line 114. `fillTokens(…, fallback)` is also used by the budget retry in `composeBody` and `finishPipeline`, but that changes only the stored text to the neutral words, never the check form. A Statement is never neutralised (line 165). So the only door is `kind === "ask"` with `addressesReader && !claimsAboutCandidate`.
+- That door is not a genuine-Ask test. `addressesReader` is "has a `?` anywhere or opens with a request word". `claimsAboutCandidate` is the deny-list above. Any sentence the model labels `ask`, with a `?`, and with a claim outside the deny-list, is neutralised and reaches the judge blanked (table in claim 1).
+- The model sets `kind`. Its output can be steered by the untrusted posting, so this door is reachable by posting text as well as by model drift.
+- The judge's own instruction for an Ask is "states nothing about … the company" (`outreach.service.ts` line 373). It cannot apply that to a claim it cannot see.
+- Statements: the judge reads `checkText`, which is the filled real text. That half holds.
+
+#### Claim 4. Sections 3 and 6 controls after the service, repository, controller and log changes: HOLDS
+
+- **Plain text, no sink.** The web renders the quote as a React text node in a `<blockquote>` (`outreach-notice.tsx` lines 30 to 38). A repo-wide grep of `features/outreach-messages` finds no `dangerouslySetInnerHTML`, `innerHTML`, `window.open`, `fetch`, beacon or `execCommand`. The only `href` values are the `mailto:` href from `outreachMailtoHref` (fixed scheme, `encodeURIComponent`, 2,000 cut) and static `notice.link.to` paths. The stored sentence is not an input to either.
+- **`{...}` withheld.** `quotableFailedSentence` now lives in `@eve/contracts` (`outreach.ts` lines 287 to 302) and the web calls it (`outreach-state.ts` line 59). Note: the token test is `/\{[^{}\s]*\}/`, so a brace group with a space inside is shown. It is still plain text with no sink, so no security effect.
+- **Name comparison under the lock.** `finishBlocked` selects the row `FOR UPDATE`, compares `mentionsReaderName` against `reader_name` and writes in the same transaction (repository lines 241 to 267). `writeReaderName` selects `FOR UPDATE` and compares against the stored sentence, then nulls it in the same upsert (lines 292 to 331). Boundaries and accent folding are in `failed-sentence.spec.ts`.
+- **One writer.** `outreach-source-guard.spec.ts` (passes) pins that only `finishBlocked` assigns a non-null `first_failed_sentence`, with `last_failure = 'blocked'` in the same update, and that no module outside the repository assigns it. The Run's `run()` reads no outreach column.
+- **Counts-only logging.** `OutreachService` has four log sites (lines 112, 114, 146, 301). The three direct ones carry a count or `error.name`. The one path, `log()`, accepts `LogValue` (number, boolean, closed unions). The `outreach.hard_fail` keys are the shared `HardFailCode` or the claim `reason` unions, not text. The controller and the path gate log nothing. `outreach.int-spec.ts` "logs no model text, Reader name or fact text" passes.
+- **No table access outside the repository and the two deletion paths.** `outreach-source-guard.spec.ts` asserts it, and my grep agrees: `outreach_message` appears in the repository, `records/details-deletion.ts`, `records/retention-runner.ts`, `db/schema.ts`, the migration, and one purpose label in the service.
+- **New `onRequest` path gate** (`outreach-path-gate.ts`, registered in `http/create-http-app.ts` line 34): it acts only on the two body-carrying routes, resolves the session, then CSRF with the same `hasMatchingCsrf` the guard uses (`auth.guard.ts` lines 63 to 70, `timingSafeEqual`), and only then reads the Application, inside `CandidateScope.run` and so under the forced-RLS transaction. A missing session or CSRF answers 401, 403 before any Application lookup, so an unauthenticated caller learns nothing about an id. A malformed id, unknown kind, foreign or deleted Application answers the one fixed `NOT_FOUND` body (`outreach.int-spec.ts` 529 to 546, `toEqual(NOT_FOUND)` for five cases). The Nest guard and the repository still re-check (the gate is not the authority), and a live Application still gets 400 and 415 for body errors. No new exposure found.
+
+### R3. Status of the two earlier red flags
+
+- **CR-2's effect on my evidence: closed.** An Ask cites no fact, whatever the model sends (`splitParts` line 112), and the check form of an Ask is checked with no cited facts. Tests at lines 359 to 385 pass and the probe confirms an Ask cannot use a fact's number or name.
+- **NEW-1: NOT closed.** The verb-pattern fix catches the owner's example and the variants in the unit spec (lines 288 to 304), but the exemption is still reachable by an Ask that makes the same claim in another shape (claims 1 and 3). My original section 6 evidence cannot be restored: an Ask can carry a claim about the Candidate and the target name.
+
+### R4. Findings
+
+**BLOCKER[backend-engineer]: the Ask exemption is a deny-list, so the judge is blinded to claims about the Candidate and the target.**
+- Files: `apps/api/src/outreach/outreach-rules.ts` lines 164 to 207 (`checkForm`, `addressesReader`, `claimsAboutCandidate`); the judge input at `judgeItems` line 419 (`line.text` is `checkText`).
+- Effect: a false claim of employment at, or a title at, the target is stored and shown for Copy and the mail link, and the judge was sent a blanked sentence. It breaks the owner-confirmed stricter rule and the Statement protection for the same words. It needs the model to write such a sentence (model drift or a hostile posting), not a direct caller, and no number, date or other capitalised company escapes. I rate it BLOCKER because it is the same class as the open NEW-1 and its fix is local.
+- Fix direction, for the owner: (a) send the judge the stored form of an Ask (`fillTokens(part.text, target)`) and keep the blanked form only for the code check, so the judge's existing "states nothing about the company" instruction can apply; and/or (b) replace the deny-list with an allow-list: neutralise a name only inside a short set of frames (`for|about|at|to|with|join|regarding` plus the name, optionally `role`), and keep the real names everywhere else so the capitalised-name rule fires. Add the eleven phrasings above as regression cases. A pure-Ask test must also cover the token forms.
+
+**MINOR[backend-engineer]: `usableTarget` still lets control characters through.** `packages/contracts/src/outreach.ts` lines 207 to 220. Carried over unchanged from my original R3. Body content only, never header injection.
+
+**MINOR[backend-engineer]: a lower-case target name is judged, not blocked in code.** `outreach-rules.ts` lines 404 to 409. By design, and the judge reads the real text. Recorded so nobody reads the "Statement blocks" claim as covering lower case.
+
+No other new finding. The path gate, repository, controller and logging changes add no exposure.
+
+### R5. Could not verify
+
+- A real model's reply: the probes feed scripted sentences into the pure pipeline. I did not call Anthropic, so I cannot say how often a real model would write the bypass shapes. The fixture-driven path is exactly what the service runs.
+- Behaviour of a non-`ApiException` error thrown inside the `onRequest` hook (for example a database outage in `liveApplication`). The Nest error handler should render the fixed 500 body, but no test exercises it.
+- The Playwright e2e and the browser check at 375px, as before.
+
 ## Probe: token-form Ask residual
 
 Role: Security Reviewer, targeted probe of one control. I changed no product code or tests and ran no git. Because I could not run `git diff`, I read the lead's current uncommitted files directly: `outreach-rules.ts`, `outreach.service.ts`, `documents/meaning-check.ts`, `documents/line-text.ts` and `@eve/contracts` `usableTarget`.

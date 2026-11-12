@@ -1,0 +1,334 @@
+{
+ "meta@320": {
+  "text": "281 of 600 characters·Profile version 1·Written 11 Nov 2026",
+  "lines": [
+   [
+    "281 of 600 characters",
+    "·Profile version 1"
+   ],
+   [
+    "·Written 11 Nov 2026"
+   ]
+  ],
+  "lineCount": 2,
+  "anyLineEndsWithSeparator": false,
+  "anyLineStartsWithSeparator": true,
+  "items": [
+   {
+    "text": "281 of 600 characters",
+    "top": 1474,
+    "left": 16,
+    "right": 148,
+    "hasSep": false,
+    "sepTop": null,
+    "sepAndTextSameLine": null
+   },
+   {
+    "text": "·Profile version 1",
+    "top": 1474,
+    "left": 154,
+    "right": 257,
+    "hasSep": true,
+    "sepTop": 1474,
+    "sepAndTextSameLine": true
+   },
+   {
+    "text": "·Written 11 Nov 2026",
+    "top": 1495,
+    "left": 16,
+    "right": 147,
+    "hasSep": true,
+    "sepTop": 1495,
+    "sepAndTextSameLine": true
+   }
+  ],
+  "metaW": 288,
+  "scrollW": 320,
+  "inner": 320
+ },
+ "meta@375": {
+  "text": "281 of 600 characters·Profile version 1·Written 11 Nov 2026",
+  "lines": [
+   [
+    "281 of 600 characters",
+    "·Profile version 1"
+   ],
+   [
+    "·Written 11 Nov 2026"
+   ]
+  ],
+  "lineCount": 2,
+  "anyLineEndsWithSeparator": false,
+  "anyLineStartsWithSeparator": true,
+  "items": [
+   {
+    "text": "281 of 600 characters",
+    "top": 1398,
+    "left": 16,
+    "right": 148,
+    "hasSep": false,
+    "sepTop": null,
+    "sepAndTextSameLine": null
+   },
+   {
+    "text": "·Profile version 1",
+    "top": 1398,
+    "left": 154,
+    "right": 257,
+    "hasSep": true,
+    "sepTop": 1398,
+    "sepAndTextSameLine": true
+   },
+   {
+    "text": "·Written 11 Nov 2026",
+    "top": 1419,
+    "left": 16,
+    "right": 147,
+    "hasSep": true,
+    "sepTop": 1419,
+    "sepAndTextSameLine": true
+   }
+  ],
+  "metaW": 343,
+  "scrollW": 375,
+  "inner": 375
+ },
+ "names@375": [
+  "button: \"Generate again\"",
+  "button: \"Toggle Sidebar\"",
+  "button: \"Pause automation\"",
+  "button: \"Switch to dark mode\"",
+  "link: \"Open employer page (opens in a new tab)\"",
+  "button: \"Record Outcome\"",
+  "button: \"More actions\"",
+  "tab: \"Resume\"",
+  "tab: \"Cover letter\"",
+  "tab: \"Referral request\"",
+  "tab: \"Introduction\"",
+  "tab: \"Application note\"",
+  "button: \"Copy , referral request\"",
+  "link: \"Open in email , referral request\"",
+  "button: \"Write again , referral request\"",
+  "link: \"Applications\"",
+  "link: \"Senior Frontend Engineer at Northwind Labs\"",
+  "button: \"Save name\""
+ ],
+ "meta@1280": {
+  "text": "281 of 600 characters·Profile version 1·Written 11 Nov 2026",
+  "lines": [
+   [
+    "281 of 600 characters",
+    "·Profile version 1"
+   ],
+   [
+    "·Written 11 Nov 2026"
+   ]
+  ],
+  "lineCount": 2,
+  "anyLineEndsWithSeparator": false,
+  "anyLineStartsWithSeparator": true,
+  "items": [
+   {
+    "text": "281 of 600 characters",
+    "top": 951,
+    "left": 906,
+    "right": 1037,
+    "hasSep": false,
+    "sepTop": null,
+    "sepAndTextSameLine": null
+   },
+   {
+    "text": "·Profile version 1",
+    "top": 951,
+    "left": 1043,
+    "right": 1147,
+    "hasSep": true,
+    "sepTop": 951,
+    "sepAndTextSameLine": true
+   },
+   {
+    "text": "·Written 11 Nov 2026",
+    "top": 972,
+    "left": 906,
+    "right": 1037,
+    "hasSep": true,
+    "sepTop": 972,
+    "sepAndTextSameLine": true
+   }
+  ],
+  "metaW": 342,
+  "scrollW": 1280,
+  "inner": 1280
+ },
+ "names@1280": [
+  "button: \"Generate again\"",
+  "button: \"Toggle Sidebar\"",
+  "button: \"Pause automation\"",
+  "button: \"Switch to dark mode\"",
+  "link: \"Open employer page (opens in a new tab)\"",
+  "button: \"Record Outcome\"",
+  "link: \"Eve\"",
+  "button: \"Candidate\"",
+  "button: \"More actions\"",
+  "tab: \"Resume\"",
+  "tab: \"Cover letter\"",
+  "tab: \"Referral request\"",
+  "tab: \"Introduction\"",
+  "tab: \"Application note\"",
+  "button: \"Copy , referral request\"",
+  "link: \"Open in email , referral request\"",
+  "button: \"Write again , referral request\"",
+  "link: \"Home\"",
+  "link: \"Jobs\"",
+  "link: \"Find jobs\"",
+  "link: \"Applications\"",
+  "link: \"Pipeline\"",
+  "link: \"Profile\"",
+  "link: \"Settings\"",
+  "link: \"Check first sends\"",
+  "link: \"Blocked\"",
+  "link: \"Unsure sends\"",
+  "link: \"Form answers\"",
+  "link: \"Pause and cost\"",
+  "link: \"Applications\"",
+  "link: \"Senior Frontend Engineer at Northwind Labs\"",
+  "button: \"Save name\""
+ ],
+ "meta@360": {
+  "text": "281 of 600 characters·Profile version 1·Written 11 Nov 2026",
+  "lines": [
+   [
+    "281 of 600 characters",
+    "·Profile version 1"
+   ],
+   [
+    "·Written 11 Nov 2026"
+   ]
+  ],
+  "lineCount": 2,
+  "anyLineEndsWithSeparator": false,
+  "anyLineStartsWithSeparator": true,
+  "items": [
+   {
+    "text": "281 of 600 characters",
+    "top": 1448,
+    "left": 16,
+    "right": 148,
+    "hasSep": false,
+    "sepTop": null,
+    "sepAndTextSameLine": null
+   },
+   {
+    "text": "·Profile version 1",
+    "top": 1448,
+    "left": 154,
+    "right": 257,
+    "hasSep": true,
+    "sepTop": 1448,
+    "sepAndTextSameLine": true
+   },
+   {
+    "text": "·Written 11 Nov 2026",
+    "top": 1469,
+    "left": 16,
+    "right": 147,
+    "hasSep": true,
+    "sepTop": 1469,
+    "sepAndTextSameLine": true
+   }
+  ],
+  "metaW": 328,
+  "scrollW": 360,
+  "inner": 360
+ },
+ "meta@414": {
+  "text": "281 of 600 characters·Profile version 1·Written 11 Nov 2026",
+  "lines": [
+   [
+    "281 of 600 characters",
+    "·Profile version 1",
+    "·Written 11 Nov 2026"
+   ]
+  ],
+  "lineCount": 1,
+  "anyLineEndsWithSeparator": false,
+  "anyLineStartsWithSeparator": false,
+  "items": [
+   {
+    "text": "281 of 600 characters",
+    "top": 1366,
+    "left": 16,
+    "right": 148,
+    "hasSep": false,
+    "sepTop": null,
+    "sepAndTextSameLine": null
+   },
+   {
+    "text": "·Profile version 1",
+    "top": 1366,
+    "left": 154,
+    "right": 257,
+    "hasSep": true,
+    "sepTop": 1366,
+    "sepAndTextSameLine": true
+   },
+   {
+    "text": "·Written 11 Nov 2026",
+    "top": 1366,
+    "left": 263,
+    "right": 395,
+    "hasSep": true,
+    "sepTop": 1366,
+    "sepAndTextSameLine": true
+   }
+  ],
+  "metaW": 382,
+  "scrollW": 414,
+  "inner": 414
+ },
+ "meta@1100": {
+  "text": "281 of 600 characters·Profile version 1·Written 11 Nov 2026",
+  "lines": [
+   [
+    "281 of 600 characters",
+    "·Profile version 1",
+    "·Written 11 Nov 2026"
+   ]
+  ],
+  "lineCount": 1,
+  "anyLineEndsWithSeparator": false,
+  "anyLineStartsWithSeparator": false,
+  "items": [
+   {
+    "text": "281 of 600 characters",
+    "top": 1129,
+    "left": 280,
+    "right": 412,
+    "hasSep": false,
+    "sepTop": null,
+    "sepAndTextSameLine": null
+   },
+   {
+    "text": "·Profile version 1",
+    "top": 1129,
+    "left": 418,
+    "right": 521,
+    "hasSep": true,
+    "sepTop": 1129,
+    "sepAndTextSameLine": true
+   },
+   {
+    "text": "·Written 11 Nov 2026",
+    "top": 1129,
+    "left": 527,
+    "right": 659,
+    "hasSep": true,
+    "sepTop": 1129,
+    "sepAndTextSameLine": true
+   }
+  ],
+  "metaW": 788,
+  "scrollW": 1100,
+  "inner": 1100
+ }
+}

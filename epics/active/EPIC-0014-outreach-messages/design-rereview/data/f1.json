@@ -1,0 +1,1082 @@
+{
+ "zero@320": {
+  "inner": 320,
+  "visual": 320,
+  "docScrollW": 320,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 16,
+   "right": 304,
+   "w": 288,
+   "scrollW": 288,
+   "clientW": 288,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "90.6562px 90.6719px 90.6562px"
+  },
+  "sectionScrollW": 288,
+  "sectionClientW": 288,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 16,
+    "right": 106.7,
+    "w": 90.7,
+    "h": 51,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 114.7,
+    "right": 205.3,
+    "w": 90.7,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 213.3,
+    "right": 304,
+    "w": 90.7,
+    "h": 51,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request\" [selected]\n  - tab \"Introduction\"\n  - tab \"Application note\""
+ },
+ "zero@375": {
+  "inner": 375,
+  "visual": 375,
+  "docScrollW": 375,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 16,
+   "right": 359,
+   "w": 343,
+   "scrollW": 343,
+   "clientW": 343,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "109px 109px 109px"
+  },
+  "sectionScrollW": 343,
+  "sectionClientW": 343,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 16,
+    "right": 125,
+    "w": 109,
+    "h": 44,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 133,
+    "right": 242,
+    "w": 109,
+    "h": 44,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 250,
+    "right": 359,
+    "w": 109,
+    "h": 44,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request\" [selected]\n  - tab \"Introduction\"\n  - tab \"Application note\""
+ },
+ "zero@1280": {
+  "inner": 1280,
+  "visual": 1280,
+  "docScrollW": 1280,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 905.7,
+   "right": 1248,
+   "w": 342.3,
+   "scrollW": 342,
+   "clientW": 342,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "108.781px 108.781px 108.781px"
+  },
+  "sectionScrollW": 342,
+  "sectionClientW": 342,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 905.7,
+    "right": 1014.4,
+    "w": 108.8,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 1022.4,
+    "right": 1131.2,
+    "w": 108.8,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 1139.2,
+    "right": 1248,
+    "w": 108.8,
+    "h": 51,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request\" [selected]\n  - tab \"Introduction\"\n  - tab \"Application note\""
+ },
+ "two@320": {
+  "inner": 320,
+  "visual": 320,
+  "docScrollW": 320,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 16,
+   "right": 304,
+   "w": 288,
+   "scrollW": 288,
+   "clientW": 288,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "90.6562px 90.6719px 90.6562px"
+  },
+  "sectionScrollW": 288,
+  "sectionClientW": 288,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 16,
+    "right": 106.7,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Writing"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 114.7,
+    "right": 205.3,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 213.3,
+    "right": 304,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Writing\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note\""
+ },
+ "two@375": {
+  "inner": 375,
+  "visual": 375,
+  "docScrollW": 375,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 16,
+   "right": 359,
+   "w": 343,
+   "scrollW": 343,
+   "clientW": 343,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "109px 109px 109px"
+  },
+  "sectionScrollW": 343,
+  "sectionClientW": 343,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 16,
+    "right": 125,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Writing"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 133,
+    "right": 242,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 250,
+    "right": 359,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Writing\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note\""
+ },
+ "two@1280": {
+  "inner": 1280,
+  "visual": 1280,
+  "docScrollW": 1280,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 905.7,
+   "right": 1248,
+   "w": 342.3,
+   "scrollW": 342,
+   "clientW": 342,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "108.781px 108.781px 108.781px"
+  },
+  "sectionScrollW": 342,
+  "sectionClientW": 342,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 905.7,
+    "right": 1014.4,
+    "w": 108.8,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Writing"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 1022.4,
+    "right": 1131.2,
+    "w": 108.8,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 1139.2,
+    "right": 1248,
+    "w": 108.8,
+    "h": 51,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [],
+    "svgCount": 0,
+    "srText": [],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Writing\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note\""
+ },
+ "three-mixed@320": {
+  "inner": 320,
+  "visual": 320,
+  "docScrollW": 320,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 16,
+   "right": 304,
+   "w": 288,
+   "scrollW": 288,
+   "clientW": 288,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "90.6562px 90.6719px 90.6562px"
+  },
+  "sectionScrollW": 288,
+  "sectionClientW": 288,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 16,
+    "right": 106.7,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Writing"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 114.7,
+    "right": 205.3,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 213.3,
+    "right": 304,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Writing\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note , Needs a look\""
+ },
+ "three-mixed@375": {
+  "inner": 375,
+  "visual": 375,
+  "docScrollW": 375,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 16,
+   "right": 359,
+   "w": 343,
+   "scrollW": 343,
+   "clientW": 343,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "109px 109px 109px"
+  },
+  "sectionScrollW": 343,
+  "sectionClientW": 343,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 16,
+    "right": 125,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Writing"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 133,
+    "right": 242,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 250,
+    "right": 359,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Writing\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note , Needs a look\""
+ },
+ "three-mixed@1280": {
+  "inner": 1280,
+  "visual": 1280,
+  "docScrollW": 1280,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 905.7,
+   "right": 1248,
+   "w": 342.3,
+   "scrollW": 342,
+   "clientW": 342,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "108.781px 108.781px 108.781px"
+  },
+  "sectionScrollW": 342,
+  "sectionClientW": 342,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 905.7,
+    "right": 1014.4,
+    "w": 108.8,
+    "h": 71,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Writing"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 1022.4,
+    "right": 1131.2,
+    "w": 108.8,
+    "h": 71,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 1139.2,
+    "right": 1248,
+    "w": 108.8,
+    "h": 71,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Writing\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note , Needs a look\""
+ },
+ "three-paused@320": {
+  "inner": 320,
+  "visual": 320,
+  "docScrollW": 320,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 16,
+   "right": 304,
+   "w": 288,
+   "scrollW": 288,
+   "clientW": 288,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "90.6562px 90.6719px 90.6562px"
+  },
+  "sectionScrollW": 288,
+  "sectionClientW": 288,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 16,
+    "right": 106.7,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 114.7,
+    "right": 205.3,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 213.3,
+    "right": 304,
+    "w": 90.7,
+    "h": 71,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Needs a look\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note , Needs a look\""
+ },
+ "three-paused@375": {
+  "inner": 375,
+  "visual": 375,
+  "docScrollW": 375,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 16,
+   "right": 359,
+   "w": 343,
+   "scrollW": 343,
+   "clientW": 343,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "109px 109px 109px"
+  },
+  "sectionScrollW": 343,
+  "sectionClientW": 343,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 16,
+    "right": 125,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 133,
+    "right": 242,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 250,
+    "right": 359,
+    "w": 109,
+    "h": 51,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Needs a look\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note , Needs a look\""
+ },
+ "three-paused@1280": {
+  "inner": 1280,
+  "visual": 1280,
+  "docScrollW": 1280,
+  "horizontalScroll": false,
+  "tablist": {
+   "x": 905.7,
+   "right": 1248,
+   "w": 342.3,
+   "scrollW": 342,
+   "clientW": 342,
+   "overflowX": "visible",
+   "scrollLeft": 0,
+   "display": "grid",
+   "cols": "108.781px 108.781px 108.781px"
+  },
+  "sectionScrollW": 342,
+  "sectionClientW": 342,
+  "tabs": [
+   {
+    "label": "Referral request",
+    "x": 905.7,
+    "right": 1014.4,
+    "w": 108.8,
+    "h": 71,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "true",
+    "insideViewport": true
+   },
+   {
+    "label": "Introduction",
+    "x": 1022.4,
+    "right": 1131.2,
+    "w": 108.8,
+    "h": 71,
+    "labelLines": 1,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   },
+   {
+    "label": "Application note",
+    "x": 1139.2,
+    "right": 1248,
+    "w": 108.8,
+    "h": 71,
+    "labelLines": 2,
+    "labelClipped": false,
+    "tabScrollOverflow": false,
+    "overflow": "visible",
+    "textOverflow": "clip",
+    "whiteSpace": "normal",
+    "svgInside": true,
+    "svgAriaHidden": [
+     "true"
+    ],
+    "svgCount": 1,
+    "srText": [
+     ", Needs a look"
+    ],
+    "selected": "false",
+    "insideViewport": true
+   }
+  ],
+  "equalCells": true,
+  "widthSpread": 0,
+  "tabsInsideTablist": true,
+  "aria": "- tablist \"Kind of text\":\n  - tab \"Referral request , Needs a look\" [selected]\n  - tab \"Introduction , Needs a look\"\n  - tab \"Application note , Needs a look\""
+ }
+}

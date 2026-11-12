@@ -1,0 +1,137 @@
+{
+ "light@375": {
+  "borderLeft": "2px solid oklch(0.5 0.014 258)",
+  "rule": [
+   94,
+   100,
+   107,
+   1
+  ],
+  "noticeBg": [
+   246,
+   247,
+   249,
+   1
+  ],
+  "ratioVsNotice": 5.59,
+  "ratioVsPage": 5.98,
+  "quoteText": {
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "14px",
+   "weight": "400"
+  },
+  "label": {
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "13px",
+   "weight": "600"
+  },
+  "primary": "oklch(0.53 0.19 262)",
+  "mutedFg": "oklch(0.5 0.014 258)"
+ },
+ "light@1280": {
+  "borderLeft": "2px solid oklch(0.5 0.014 258)",
+  "rule": [
+   94,
+   100,
+   107,
+   1
+  ],
+  "noticeBg": [
+   246,
+   247,
+   249,
+   1
+  ],
+  "ratioVsNotice": 5.59,
+  "ratioVsPage": 5.98,
+  "quoteText": {
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "14px",
+   "weight": "400"
+  },
+  "label": {
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "13px",
+   "weight": "600"
+  },
+  "primary": "oklch(0.53 0.19 262)",
+  "mutedFg": "oklch(0.5 0.014 258)"
+ },
+ "dark@375": {
+  "borderLeft": "2px solid oklch(0.71 0.012 258)",
+  "rule": [
+   157,
+   162,
+   169,
+   1
+  ],
+  "noticeBg": [
+   24,
+   27,
+   31,
+   1
+  ],
+  "ratioVsNotice": 6.74,
+  "ratioVsPage": 7.37,
+  "quoteText": {
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(24,27,31)",
+   "ratio": 15.01,
+   "size": "14px",
+   "weight": "400"
+  },
+  "label": {
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(24,27,31)",
+   "ratio": 15.01,
+   "size": "13px",
+   "weight": "600"
+  },
+  "primary": "oklch(0.68 0.16 262)",
+  "mutedFg": "oklch(0.71 0.012 258)"
+ },
+ "dark@1280": {
+  "borderLeft": "2px solid oklch(0.71 0.012 258)",
+  "rule": [
+   157,
+   162,
+   169,
+   1
+  ],
+  "noticeBg": [
+   24,
+   27,
+   31,
+   1
+  ],
+  "ratioVsNotice": 6.74,
+  "ratioVsPage": 7.37,
+  "quoteText": {
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(24,27,31)",
+   "ratio": 15.01,
+   "size": "14px",
+   "weight": "400"
+  },
+  "label": {
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(24,27,31)",
+   "ratio": 15.01,
+   "size": "13px",
+   "weight": "600"
+  },
+  "primary": "oklch(0.68 0.16 262)",
+  "mutedFg": "oklch(0.71 0.012 258)"
+ },
+ "forcedColors": {
+  "borderLeft": "2px solid rgb(0, 0, 0)"
+ }
+}
