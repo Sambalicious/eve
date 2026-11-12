@@ -2,6 +2,24 @@
 
 Eve is a personal assistant, built with Mastra AI, that works for one Candidate. It finds remote and relocation software jobs, tailors truthful application documents from the Candidate's approved Career Profile, applies through employer career sites, and reports every submission by email. Product rules and domain language are in [CONTEXT.md](CONTEXT.md).
 
+## Quick start
+
+```sh
+git clone https://github.com/Sambalicious/eve.git
+cd eve
+scripts/ops/setup.sh
+```
+
+It generates the database passwords and an encryption key for backups, asks for four values you own
+(a Google OAuth client, an Anthropic key, and the Gmail address and app password for notifications),
+writes a valid `.env`, seeds your account from your Google subject id, starts the stack, and prints
+the dashboard URL and the exact OAuth redirect to register.
+
+You need Docker with Compose v2, `openssl`, and `age`. Everything else is in the containers.
+
+No domain is required. `scripts/ops/deploy.sh` puts the same stack on a VPS, and
+`docs/ops/deploy-oracle-free.md` walks through a free one.
+
 ## Layout
 
 A pnpm and Turborepo monorepo ([ADR 0002](docs/adr/0002-pnpm-turborepo-monorepo.md)):
@@ -34,12 +52,12 @@ pnpm turbo run typecheck lint test build
 
 A first job, `what changed` (`scripts/ci/changes.mjs`), decides which other jobs the diff needs, so CI minutes go only to what could break:
 
-| Change | Runs |
-| --- | --- |
-| Docs, epics or agent files only | `agent rules` |
+| Change                                                                                                  | Runs                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Docs, epics or agent files only                                                                         | `agent rules`                                                                                                                                |
 | A package (`apps/*`, `packages/*`), or a file its code quotes such as an `epics/` copy deck or contract | typecheck, lint and tests for that package and its dependents, plus e2e; the api integration and image jobs only when `@eve/api` is affected |
-| Lockfile, root build config, `.github/` or `scripts/ci/` | everything |
-| Nightly | everything, when `main` changed in the last day |
+| Lockfile, root build config, `.github/` or `scripts/ci/`                                                | everything                                                                                                                                   |
+| Nightly                                                                                                 | everything, when `main` changed in the last day                                                                                              |
 
 Check what a branch would run with `node scripts/ci/changes.mjs --base origin/main`, and start a full run from the Actions tab (`workflow_dispatch`).
 
