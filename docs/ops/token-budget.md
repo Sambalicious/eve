@@ -7,9 +7,9 @@ that spend least for the same output.
 ## Commands
 
 ```sh
-pnpm agents:preflight gherkin     # one max_tokens request; non-zero means do not dispatch
-pnpm agents:ledger add --run <dir> --round 1 --role gherkin --tier lead \
-  --model anthropic/claude-sonnet-5-5 --artifact gherkin/ --state running
+pnpm agents:preflight spec-writer # one max_tokens request; non-zero means do not dispatch
+pnpm agents:ledger add --run <dir> --round 1 --role spec-writer --tier lead \
+  --model anthropic/claude-sonnet-5-5 --artifact specs/ --state running
 pnpm agents:ledger check --run <dir>    # caps: 8 Claude dispatches, 2 running at once
 pnpm agents:ledger show --run <dir>
 ```

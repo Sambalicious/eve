@@ -10,9 +10,9 @@ epics/
 │   │   └── ...
 │   └── EPIC-0003-habit-streak-app/
 │       ├── prd.md
-│       ├── gherkin/
-│       │   ├── user-registration.feature
-│       │   └── water-logging.feature
+│       ├── specs/                      # behavioural spec, read by QA and the builders
+│       │   ├── S07-accurate-answers.md
+│       │   └── S08-ordering.md
 │       ├── architecture.md
 │       ├── design-spec.md
 │       ├── backend-spec.md

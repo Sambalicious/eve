@@ -132,7 +132,7 @@ Four rules bind every run, every client, and the orchestrator itself.
    the same suite twice against an unchanged candidate; a changed candidate invalidates
    the earlier evidence.
 3. **Authored specs before implementation.** Implementation starts only when the `[5e]`
-   QA spec files for its Gherkin exist on disk. A missing `[5e]` is `BLOCKER[qa]` at
+   QA test files for its spec cases exist on disk. A missing `[5e]` is `BLOCKER[qa]` at
    handoff, not a discovery at the gate.
 4. **Evidence in files, verdict in chat.** Test output, logs and full reports are written
    under the run root (`RUN_ROOT/reports`, `RUN_ROOT/logs`) and passed by path. The chat
@@ -174,8 +174,8 @@ The setup, the health check for the local provider and the ledger template are i
 | worker | opencode-go/deepseek-v4.1-flash | opencode-go/deepseek-v4.1-flash |
 <!-- tier-table:end -->
 
-- **Lead** (main session, decisions only): orchestration, Product Manager, Gherkin
-  authorship of new scenarios, Architect, Designer spec and review, Copywriter, SEO,
+- **Lead** (main session, decisions only): orchestration, Product Manager, spec
+  authorship, Architect, Designer spec and review, Copywriter, SEO,
   DevOps, the QA gate, the Security candidate review, and repair-wave decisions.
   The lead does not author implementation or tests; it scopes them and reviews them.
 
@@ -201,7 +201,7 @@ Keep advisor consults to a handful per task; each one loads its context fresh. A
 client's built-in advisor feature, where it has one, may replace the `advisor`
 agent for consults, never for gates.
 
-The lead checks each builder handoff against the contract, Gherkin, and fast-check
+The lead checks each builder handoff against the contract, spec, and fast-check
 results before passing it downstream, and sends gaps back to the same builder
 session. A builder that hits a design or contract question escalates to the lead
 rather than guessing.
@@ -210,7 +210,7 @@ rather than guessing.
 
 Code, tests, fixtures, refactors and mechanical edits to a document or a copy deck are authored on
 the worker tier and reviewed by the lead. Decisions, product language, contracts and gates are not:
-Product Manager, Gherkin authorship, Architect, Designer spec and review, Copywriter, SEO, the API
+Product Manager, spec authorship, Architect, Designer spec and review, Copywriter, SEO, the API
 contract, the QA gate, the Security review and the independent code review keep their lead or advisor
 tier.
 
@@ -297,12 +297,12 @@ step re-reads its whole history. Keep it lean:
 | Agent                     | File                                  | Role                                                                                                    |
 | ------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Product Manager           | `.agents/skills/product-manager.md`   | Turns raw idea into a PRD                                                                               |
-| Gherkin Spec Writer       | `.agents/gherkin.md`                  | Turns PRD into exhaustive Gherkin scenarios                                                             |
+| Spec Writer               | `.agents/spec-writer.md`              | Turns PRD into exhaustive spec cases                                                                    |
 | Architect                 | `.agents/skills/architect.md`         | Turns PRD into system design and key decisions                                                          |
 | Product Designer          | `.agents/skills/designer.md`          | Turns PRD into a design spec with blueprints, feedback matrix, and copy slots; reviews rendered screens |
 | Backend Engineer          | `.agents/backend-engineer.md`         | Publishes the API contract first, then delivers backend implementation and tests                        |
 | Frontend Engineer         | `.agents/frontend-engineer.md`        | Builds the UI against the contract in parallel with Backend, then integrates                            |
-| QA Engineer               | `.agents/qa.md`                       | Writes tests from Gherkin + contract during the build; a separate QA session runs them as the gate      |
+| QA Engineer               | `.agents/qa.md`                       | Writes tests from spec + contract during the build; a separate QA session runs them as the gate         |
 | DevOps Engineer           | `.agents/devops.md`                   | Turns architecture + API contract into infra and CI/CD config                                           |
 | Security Reviewer         | `.agents/security.md`                 | Writes a threat model from the contract, then reviews the actual candidate against it                   |
 | Independent Code Reviewer | `.agents/skills/code-review/SKILL.md` | Reviews the actual candidate and current QA evidence, in parallel with Security                         |
