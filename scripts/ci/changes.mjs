@@ -68,24 +68,29 @@ export function onlyAgentScriptsDiffer(before, after) {
   }
 }
 
-// Sorts changed files into: full run, changed packages, and other files.
+// Sorts changed files into: full run, changed packages, other files, and
+// Markdown inside a package (docs that count only if that package quotes them).
 export function classify(files, packages, { agentOnlyManifest = false } = {}) {
   const changed = new Set();
   const other = [];
+  const packageDocs = new Map(); // package dir -> [basename]
   let full = false;
   for (const file of files) {
     if (FULL_DIRS.some(dir => file.startsWith(dir))) full = true;
     else if (!file.includes('/')) {
       if (file.endsWith('.md') || OTHER_ROOT_FILES.has(file)) other.push(file);
-      else if (file === 'package.json' && agentOnlyManifest) other.push(file);
+      // Agent scripts only: no package can depend on that, so it is not searched.
+      else if (file === 'package.json' && agentOnlyManifest) other.push(null);
       else full = true;
     } else {
-      const name = packageOf(file, packages);
-      if (name) changed.add(name);
-      else other.push(file);
+      const dir = [...packages.keys()].find(d => file.startsWith(d));
+      if (!dir) other.push(file);
+      else if (file.endsWith('.md')) {
+        packageDocs.set(dir, [...(packageDocs.get(dir) ?? []), file.slice(file.lastIndexOf('/') + 1)]);
+      } else changed.add(packages.get(dir).name);
     }
   }
-  return { full, changed, other };
+  return { full, changed, other, packageDocs };
 }
 
 // Packages whose non-Markdown sources at `rev` quote one of `paths` the way code
@@ -94,9 +99,9 @@ export function classify(files, packages, { agentOnlyManifest = false } = {}) {
 export const referencePattern = path =>
   `['"\`/]${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
 
-export function referencingPackages(paths, packages, rev) {
+export function referencingPackages(paths, packages, rev, dirs = [...packages.keys()]) {
   const found = new Set();
-  const dirs = [...packages.keys()];
+  paths = [...new Set(paths.filter(Boolean))];
   if (!paths.length || !dirs.length) return found;
   for (let i = 0; i < paths.length; i += 200) {
     const patterns = paths.slice(i, i + 200).flatMap(path => ['-e', referencePattern(path)]);
@@ -161,9 +166,14 @@ export function decide({ event = '', base = '', head = 'HEAD', full = false }) {
     }
   };
   const agentOnlyManifest = files.includes('package.json') && onlyAgentScriptsDiffer(show(mergeBase), show(head));
-  const { full: wide, changed, other } = classify(files, packages, { agentOnlyManifest });
+  const { full: wide, changed, other, packageDocs } = classify(files, packages, { agentOnlyManifest });
   if (wide) return { mode: 'full', reason: 'build or CI configuration changed', head, base: mergeBase, files };
   for (const name of referencingPackages(other, packages, head)) changed.add(name);
+  // A package's own Markdown counts when its code quotes the file name, as a
+  // relative import ("./copy.md?raw") or a join(root, 'docs/api-contract.md').
+  for (const [dir, names] of packageDocs) {
+    for (const name of referencingPackages(names, packages, head, [dir])) changed.add(name);
+  }
   return {
     mode: 'scoped',
     reason: 'scoped to the diff',

@@ -161,3 +161,36 @@ test('nightly runs everything after a commit and nothing on a quiet day', () => 
     delete process.env.GIT_COMMITTER_DATE;
   }
 });
+
+test('Markdown inside a package counts only when that package quotes it', () => {
+  const r = repo();
+  try {
+    r.write('apps/api/docs/api-contract.md', 'v1');
+    r.write('apps/api/docs/runbook.md', 'v1');
+    r.write('apps/api/test/doc.spec.ts', "readFileSync(join(ROOT, 'docs/api-contract.md'))\n");
+    const base = r.commit('docs');
+    r.write('apps/api/docs/runbook.md', 'v2');
+    const head = r.commit('runbook');
+    assert.equal(inRepo(r, () => decide({ base, head })).affected.size, 0);
+    r.write('apps/api/docs/api-contract.md', 'v2');
+    const head2 = r.commit('contract');
+    assert.deepEqual([...inRepo(r, () => decide({ base: head, head: head2 })).affected], ['@eve/api']);
+  } finally {
+    r.rm();
+  }
+});
+
+test('a root manifest change to agent scripts alone selects no package', () => {
+  const r = repo();
+  try {
+    r.write('apps/web/src/version.ts', "import pkg from '../../package.json'\n");
+    const base = r.commit('reads manifest');
+    r.write('package.json', '{"name":"root","scripts":{"test":"turbo run test","agents:x":"y"}}');
+    const head = r.commit('agent script');
+    const d = inRepo(r, () => decide({ base, head }));
+    assert.equal(d.mode, 'scoped');
+    assert.equal(d.affected.size, 0);
+  } finally {
+    r.rm();
+  }
+});
