@@ -45,3 +45,12 @@ not run. Reviews are for correctness, scope and security, not for style preferen
 
 This repository also vendors an agent pipeline under `.agents/` and `factory/`. You can ignore it
 completely when contributing by hand; it does not affect the build.
+
+## Releases
+
+This repository is generated. The maintainer works in a private tree that also holds the epics,
+agent configuration and run artifacts, and publishes an allowlisted slice on each release tag.
+
+Practically: your pull request is welcome and will be merged into the private tree, then appears in
+the next release. Nothing you see here is overwritten by hand; if a file looks odd or stale, open an
+issue rather than editing it in a release branch.
