@@ -80,6 +80,23 @@ pnpm check:changed --list               # show the diff it would use, then stop
 - [Architecture decisions](docs/adr/): one ADR per decision.
 - [Agent policy](AGENTS.md): the team's roles, cost reporting policy, and pipeline rules.
 
+## Software factory
+
+The AI team's controller lives in [`factory/`](factory/PROTOCOL.md). To use this
+checkout as a shared factory from another project, start with
+[`factory/EXTERNAL.md`](factory/EXTERNAL.md): it defines `FACTORY_ROOT`,
+`PROJECT_ROOT`, and `RUN_ROOT`, version pinning, and path boundaries. To point an
+agent at it, add this to the file your client loads and replace the checkout path:
+
+```text
+When I ask to use the AI team from https://github.com/Sambalicious/ai-workflow,
+read /absolute/path/to/ai-team/factory/EXTERNAL.md first.
+Use /absolute/path/to/ai-team as FACTORY_ROOT and this project's root as PROJECT_ROOT.
+Confirm a separate private RUN_ROOT for the task using that entry.
+Follow the target's rules and the scope of my actual request.
+If the checkout is unavailable, stop and ask before creating one.
+```
+
 ## The team's skills
 
 Each skill's body loads on demand. The description is what the agent sees until it does.
