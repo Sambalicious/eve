@@ -15,7 +15,7 @@ note() { printf '  %s\n' "$1"; problems=$((problems + 1)); }
 echo "Publish check: $DIR"
 
 echo "Forbidden paths"
-for path in epics .agents factory .runs .opencode .claude scripts/agents docs/ops/agent-models.md AGENTS.md .env; do
+for path in epics .agents factory .runs .opencode .claude scripts/agents docs/ops/agent-models.md AGENTS.md .env node_modules .turbo; do
   if [ -e "$DIR/$path" ]; then
     note "present: $path"
   fi

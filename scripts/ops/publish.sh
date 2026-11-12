@@ -77,7 +77,7 @@ say "Copying the allowlist"
 copied=0
 for path in "${ALLOW[@]}"; do
   [ -e "$path" ] || { echo "  missing, skipped: $path"; continue; }
-  rsync -a --relative "$path" "$DEST/"
+  rsync -a --relative --exclude node_modules --exclude .turbo --exclude dist "$path" "$DEST/"
   copied=$((copied + 1))
 done
 echo "  $copied entries copied"
