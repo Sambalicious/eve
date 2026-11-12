@@ -176,13 +176,15 @@ The setup, the health check for the local provider and the ledger template are i
 
 - **Lead** (main session, decisions only): orchestration, Product Manager, spec
   authorship, Architect, Designer spec and review, Copywriter, SEO,
-  DevOps, the QA gate, the Security candidate review, and repair-wave decisions.
+  DevOps, the QA gate, and repair-wave decisions.
   The lead does not author implementation or tests; it scopes them and reviews them.
 
-- **Advisor**: the API contract and the fresh independent code review, plus advisor
-  consults. The Designer review, the QA gate and the Security candidate review run on
-  the lead tier; they are never optional consults, and independence holds because the
-  worker tier writes the code.
+- **Advisor**: the API contract, the Security candidate review, and the fresh
+  independent code review, plus advisor consults. The Designer review and the QA gate
+  run on the lead tier; they are never optional consults, and independence holds
+  because the worker tier writes the code. Security runs on the advisor tier because
+  a missed finding is silent — no cheaper gate contradicts it — and it is serialized
+  before the code review so that one Opus session runs at a time.
 - **Swarm**: repo maps and searches (`explore`), file inventories, log and
   test-output triage, and check runs (`audit`). Swarm output is a lead; the lead or
   advisor tier confirms it before it becomes a finding or evidence. Run a single
@@ -287,8 +289,9 @@ step re-reads its whole history. Keep it lean:
   blockers, and the next step, then start a fresh session. Resume with
   `.agents/reference/resume-prompt.md`. A session reset cannot be enforced by the
   repository; the wave-close checkpoint is the record that it happened.
-- At most one Opus session runs at once per epic (the independent code review, step
-  8). When the session limit is reached, dispatch no more Opus roles, record the
+- At most one Opus session runs at once per epic: the Security candidate review
+  (step 7), then the independent code review (step 8), serialized rather than
+  parallel. When the session limit is reached, dispatch no more Opus roles, record the
   pending gate in `CURRENT.md`, and resume after the reset. Gates are deferred, never
   waived. Sonnet and worker-tier work may continue.
 
@@ -305,7 +308,7 @@ step re-reads its whole history. Keep it lean:
 | QA Engineer               | `.agents/qa.md`                       | Writes tests from spec + contract during the build; a separate QA session runs them as the gate         |
 | DevOps Engineer           | `.agents/devops.md`                   | Turns architecture + API contract into infra and CI/CD config                                           |
 | Security Reviewer         | `.agents/security.md`                 | Writes a threat model from the contract, then reviews the actual candidate against it                   |
-| Independent Code Reviewer | `.agents/skills/code-review/SKILL.md` | Reviews the actual candidate and current QA evidence, in parallel with Security                         |
+| Independent Code Reviewer | `.agents/skills/code-review/SKILL.md` | Reviews the actual candidate, current QA evidence, and the security findings, after Security             |
 | Copywriter                | `.agents/copywriter.md`               | Fills the Designer's copy slots with a keyed copy deck and voice guide                                  |
 | SEO Specialist            | `.agents/seo.md`                      | Crawl pass from architecture + design spec; metadata pass from the copy deck                            |
 | Pentester (opt-in)        | `.agents/pentester.md`                | Attacks an authorized running candidate and reports reproduced findings                                 |
