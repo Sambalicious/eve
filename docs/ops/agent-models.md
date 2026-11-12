@@ -5,10 +5,10 @@ Role tiering is generated from `.agents/models.json`. That file assigns every ro
 model name from memory: resolve it.
 
 ```sh
-pnpm agents:model gherkin          # anthropic/claude-sonnet-5-5
+pnpm agents:model spec-writer      # anthropic/claude-sonnet-5-5
 pnpm agents:model api-contract     # anthropic/claude-opus-5-5
 pnpm agents:model worker           # opencode-go/deepseek-v4.1-flash
-pnpm agents:model gherkin --client claude-code
+pnpm agents:model spec-writer --client claude-code
 pnpm agents:model --json security-review
 ```
 
