@@ -74,6 +74,30 @@ independence requirements still apply. Framework migration is separate scope.
 3. Run Playwright E2E for in-scope user journeys against the running frontend and real backend with isolated real persistence. Keep first-party boundaries unmocked: no MSW, route interception, fake auth shortcuts, or canned first-party responses in these runs. Use the actual user/auth flow. Declare any third-party sandbox or test double and its limits; it cannot prove the live external integration.
 4. Collect required manual, accessibility, security, or operational checks not established by the automated tiers. Record who executed each check and the tested candidate. Mark a tier not applicable only with a recorded scope-based justification accepted by the controller under the approved gate policy, never to bypass a failure.
 
+## Proof proportional to the defect
+
+Choose the cheapest artifact that can prove this specific defect. Extra layers add
+maintenance cost without adding evidence.
+
+- A behavior defect needs an executable check at the lowest tier that fails on the
+  base commit. Record the base failure (command, exit code, failing assertion) before
+  recording the candidate pass. A check that passes on the base proves nothing about
+  the fix.
+- Do not repeat one behavior at several tiers, or in the web and mobile copies of the
+  same shared logic. One check at the owning layer satisfies the criterion; cite it
+  from the other layers instead of duplicating it.
+- Appearance-only changes need candidate-bound before/after captures, not a new
+  automated test: spacing, alignment, colour, z-order, layout shift, truncation.
+  Capture at the affected viewport, theme, and state, and record both images under
+  Execution evidence. Code review must not request a test when the captures already
+  prove the change.
+- Motion and timing changes need a short recording. Do not assert on elapsed time.
+- A capture proves appearance only. Accessibility, keyboard, focus, permission,
+  loading, empty, and error states are behavior and always need an executable check.
+  Do not trade an acceptance criterion for a screenshot.
+- `pnpm check:changed` output from the author is pre-handoff triage, not verification
+  evidence. The gate session still executes the required checks on the candidate.
+
 ## Output format
 
 Create authorized test files where coverage is missing, then report the following sections in markdown without a preamble. The test strategy and cases are accompanied by actual execution evidence.
@@ -94,7 +118,8 @@ Before writing test cases, audit the Gherkin spec:
 A table with columns: ID | Acceptance ID | Gherkin scenario / regression criterion | Test path and case | Steps | Expected result | Type | Observed result.
 - ID format: TC-001, TC-002, etc.
 - **Gherkin scenario**: the exact scenario name from the `.feature` file this test implements
-- Type is one of: static, unit, component, integration, e2e, manual
+- Type is one of: static, unit, component, integration, e2e, manual, capture, recording
+- `capture` and `recording` rows prove appearance or motion only, link their artifact and the candidate SHA, and never satisfy a behavioral acceptance criterion
 - Every in-scope Gherkin scenario and bug regression criterion must have at least one test case row
 - Steps must be specific enough that a new team member can execute them without asking questions
 
