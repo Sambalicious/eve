@@ -31,7 +31,9 @@ signal for each agent.
 
 Authoring is worker tier: implementation, tests and fixtures, refactors, migration pins, MSW
 handlers, and mechanical edits to a spec or a copy deck. `lead` is for decisions, product language,
-specs and the gates. `advisor` is for the contract and the final independent review, nothing else.
+specs and the QA and Designer gates. `advisor` is for the contract, the Security candidate review,
+and the final independent review, nothing else. Security runs before the code review, not beside
+it, because both are advisor tier and one Opus session runs at a time.
 
 The question to ask before every dispatch is whether the output needs a decision. If the decision is
 already recorded and the work is to apply it, it goes to the worker, and the lead reviews the diff.
