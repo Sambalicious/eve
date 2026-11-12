@@ -3,7 +3,8 @@ import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 import { STACK_POSTS_PATH } from "@eve/contracts"
 
-import { server, verifiedOn20Oct } from "@/shared/testing"
+import { createHiringSearchInputsApi, createStackPostsApi, server, verifiedOn20Oct } from "@/shared/testing"
+import { openDiscovery } from "./discovery-helpers"
 import { openHiring } from "./hiring-view-helpers"
 
 /**
@@ -80,6 +81,20 @@ describe("Find jobs tablist (EPIC-0015 design note sections 1 and 4)", () => {
   ])("FJ:AC-5.6 first load at %s opens %s", async (path, selected) => {
     openHiring({ path })
     await waitFor(() => expect(tab(selected)).toHaveAttribute("aria-selected", "true"))
+  })
+
+  it("FJ:AC-5.6 the hash #search-links selects Search and focuses the Search links heading", async () => {
+    openHiring({ path: "/find-jobs#search-links" })
+    const heading = await screen.findByRole("heading", { level: 2, name: "Search links" })
+    await waitFor(() => expect(heading).toHaveFocus())
+  })
+
+  it("FJ:AC-5.6 the hash #employer-list selects Set up alerts and focuses the Employer list heading", async () => {
+    // Job boards sit in Set up alerts; the Search tab and both feeds read too, so install their fakes before the first render.
+    server.use(...createStackPostsApi().handlers, ...createHiringSearchInputsApi().handlers)
+    openDiscovery("/find-jobs#employer-list")
+    const heading = await screen.findByRole("heading", { level: 2, name: "Employer list" })
+    await waitFor(() => expect(heading).toHaveFocus())
   })
 
   it("FJ:AC-5.6 a tab click writes no URL and adds no history entry", async () => {
