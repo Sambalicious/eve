@@ -161,7 +161,9 @@ if [ -n "$TAG" ]; then
   git -C "$DEST" tag -f -a "$TAG" -m "Release $TAG"
   echo "  tagged $TAG"
   if [ "$PUSH" = 1 ]; then
-    git -C "$DEST" push -q origin HEAD
+    # The clone may be detached (a tag checked out by hand), and a detached `push origin HEAD` fails.
+    # Name the public branch explicitly so the publish works from any checkout state.
+    git -C "$DEST" push -q origin "HEAD:main"
     git -C "$DEST" push -q origin "$TAG" --force
     echo "  pushed"
   else
