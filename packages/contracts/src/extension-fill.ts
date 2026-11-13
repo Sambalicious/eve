@@ -1,0 +1,85 @@
+import { z } from "zod"
+
+/**
+ * ADR 0016, slice 1: the browser extension reports the employer form it read
+ * in the Candidate's own tab, and Eve answers with the values it may type in.
+ *
+ * The extension never sends an answer, only what it saw: every `label` is page
+ * text, so it is capped and classified exactly as the automatic path classifies
+ * a label. The response is a plan, not a write: no Application, attempt, event
+ * or ledger row changes, and the Candidate still clicks the employer's Submit.
+ */
+
+/** The one extension route (ADR 0016 "One new endpoint"), behind the session cookie and `x-csrf-token`. */
+export const EXTENSION_FILL_PATH = "/v1/extension/fill"
+
+/** A page's control kinds. File inputs are read, never filled, in this slice. */
+export const extensionFillFieldKindSchema = z.enum(["text", "textarea", "select", "radio", "checkbox", "file"])
+export type ExtensionFillFieldKind = z.infer<typeof extensionFillFieldKindSchema>
+
+/** ADR 0016: "Field labels are treated as untrusted text and capped." */
+export const EXTENSION_FILL_MAX_URL_LENGTH = 2048
+export const EXTENSION_FILL_MAX_FIELDS = 200
+export const EXTENSION_FILL_MAX_REF_LENGTH = 64
+export const EXTENSION_FILL_MAX_LABEL_LENGTH = 300
+export const EXTENSION_FILL_MAX_OPTIONS = 100
+export const EXTENSION_FILL_MAX_OPTION_LENGTH = 200
+
+/** One control as the extension's reader saw it. `ref` is the extension's own handle for the control. */
+export const extensionFillFieldSchema = z
+  .object({
+    ref: z.string().min(1).max(EXTENSION_FILL_MAX_REF_LENGTH),
+    label: z.string().max(EXTENSION_FILL_MAX_LABEL_LENGTH),
+    kind: extensionFillFieldKindSchema,
+    required: z.boolean(),
+    options: z.array(z.string().max(EXTENSION_FILL_MAX_OPTION_LENGTH)).max(EXTENSION_FILL_MAX_OPTIONS).optional(),
+  })
+  .strict()
+export type ExtensionFillField = z.infer<typeof extensionFillFieldSchema>
+
+/** `POST /v1/extension/fill` body: the Candidate's page URL and the controls on it. */
+export const extensionFillRequestSchema = z
+  .object({
+    url: z.string().min(1).max(EXTENSION_FILL_MAX_URL_LENGTH),
+    fields: z.array(extensionFillFieldSchema).max(EXTENSION_FILL_MAX_FIELDS),
+  })
+  .strict()
+export type ExtensionFillRequest = z.infer<typeof extensionFillRequestSchema>
+
+/** The Application an Eve page matched, or null when the page is not one (ADR 0016 "Matching"). */
+export const extensionFillApplicationSchema = z
+  .object({
+    id: z.uuid(),
+    company: z.string().nullable(),
+    roleTitle: z.string().nullable(),
+  })
+  .strict()
+export type ExtensionFillApplication = z.infer<typeof extensionFillApplicationSchema>
+
+/** One value to type in, with the kind of control it belongs to. */
+export const extensionFillValueSchema = z
+  .object({
+    ref: z.string().min(1).max(EXTENSION_FILL_MAX_REF_LENGTH),
+    value: z.string(),
+    kind: extensionFillFieldKindSchema,
+  })
+  .strict()
+export type ExtensionFillValue = z.infer<typeof extensionFillValueSchema>
+
+/** A required control the plan could not answer, for the Candidate to fill in or answer in Eve. */
+export const extensionFillUnansweredSchema = z
+  .object({
+    ref: z.string().min(1).max(EXTENSION_FILL_MAX_REF_LENGTH),
+    label: z.string().max(EXTENSION_FILL_MAX_LABEL_LENGTH),
+  })
+  .strict()
+export type ExtensionFillUnanswered = z.infer<typeof extensionFillUnansweredSchema>
+
+export const extensionFillResponseSchema = z
+  .object({
+    application: extensionFillApplicationSchema.nullable(),
+    values: z.array(extensionFillValueSchema),
+    unanswered: z.array(extensionFillUnansweredSchema),
+  })
+  .strict()
+export type ExtensionFillResponse = z.infer<typeof extensionFillResponseSchema>

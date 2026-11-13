@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Eve fill",
+  "version": "0.1.0",
+  "description": "Fills the form you are on from your Eve answers. It never attaches documents, never signs in anywhere and never clicks Submit.",
+  "action": {
+    "default_title": "Eve fill",
+    "default_popup": "src/popup.html"
+  },
+  "background": {
+    "service_worker": "dist/background.js"
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"]
+}

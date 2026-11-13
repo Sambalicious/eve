@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Eve fill</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        width: 320px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 15px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      .muted {
+        color: #6b6b6b;
+      }
+      label {
+        display: block;
+        margin-bottom: 4px;
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 8px;
+        border: 1px solid #c7c7c7;
+        border-radius: 6px;
+        font: inherit;
+      }
+      button {
+        padding: 6px 10px;
+        border: 1px solid #c7c7c7;
+        border-radius: 6px;
+        background: #f4f4f4;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.5;
+      }
+      #fill {
+        width: 100%;
+        margin-bottom: 12px;
+        font-weight: 600;
+      }
+      .note {
+        padding-top: 10px;
+        border-top: 1px solid #e2e2e2;
+        font-weight: 600;
+      }
+      .limits {
+        color: #6b6b6b;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Eve fill</h1>
+    <p id="connection" class="muted">Not connected to Eve.</p>
+    <label for="origin">Eve address</label>
+    <div class="row">
+      <input id="origin" type="url" placeholder="https://eve.example.com" autocomplete="off" spellcheck="false" />
+      <button id="connect" type="button">Connect</button>
+    </div>
+    <button id="fill" type="button" disabled>Fill this form</button>
+    <p id="status" class="muted" role="status" aria-live="polite"></p>
+    <p class="note">Review, then click the employer's Submit yourself.</p>
+    <p class="limits">Eve fills text, choices and checkboxes from your approved answers. It never attaches documents, never signs in anywhere and never clicks or submits anything.</p>
+    <script src="../dist/popup.js"></script>
+  </body>
+</html>
