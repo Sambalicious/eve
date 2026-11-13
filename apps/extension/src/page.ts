@@ -1,14 +1,16 @@
 /**
  * Injected into the employer's tab (ADR 0016): READ the form, FILL it, and
- * never submit, never click, never touch a file input.
+ * never submit or open a link, never touch a file input. It may click a
+ * checkbox or radio to set it the way the Candidate would.
  *
  * This is a classic script with no imports: Chrome injects `files` as classic
  * scripts, and the wrapped body keeps its names out of the page's global scope.
  * It installs `globalThis.__evePage`, which the background worker calls with
  * `chrome.scripting.executeScript({ func })` in the same isolated world. The
  * label precedence is the automatic reader's (aria-label, aria-labelledby,
- * label[for], the wrapping label, the fieldset legend, placeholder, name), so a
- * label Eve classifies means what it means there.
+ * label[for], the wrapping label, the fieldset legend, placeholder, name), and
+ * it uses the automatic reader's `labelText` copy, so a label Eve classifies
+ * means what it means there.
  */
 void (() => {
   /** Controls whose value Eve never reads or sets. `password` is a sign-in form, not an application field. */
@@ -20,11 +22,49 @@ void (() => {
   const REF_PATTERN = /^[fr]\d{1,4}$/
   const OUTLINE = "2px solid #b42318"
   const OUTLINE_MARK = "data-eve-outline"
+  /** Below this opacity a control is treated as hidden, not as "washed out but visible". */
+  const MIN_OPACITY = 0.1
+  /** A control the Candidate could not see or hit on screen. */
+  const MIN_RECT = 4
 
-  function textOf(element: Element | null): string {
-    if (element === null) return ""
-    const text = element instanceof HTMLElement ? element.innerText || element.textContent || "" : element.textContent || ""
-    return text.replace(/\s+/g, " ").trim()
+  /**
+   * The ref -> element list of the last read. A page can forge any DOM
+   * attribute (`data-eve-ref`), so refs live only in this closure: read()
+   * replaces the map and fill() reads it. A re-read therefore drops every old
+   * ref, and a page-injected decoy cannot receive a value.
+   */
+  const refs = new Map<string, HTMLElement[]>()
+
+  /**
+   * The question text of a label, legend or labelling element without the text
+   * of controls nested in it (Lever puts the select inside its label, so
+   * innerText would end in "Please select Yes No"). This is the automatic
+   * reader's `labelText` (`apps/api/src/submission/browser/form-scripts.ts`),
+   * inlined because this file is a classic script.
+   */
+  function labelText(el: Element | null): string {
+    if (!el) return ""
+    const skip = /^(select|option|optgroup|datalist|input|textarea|button|script|style|template|noscript)$/i
+    const parts: string[] = []
+    const walk = (node: Node): void => {
+      if (node.nodeType === 3) {
+        parts.push(node.nodeValue ?? "")
+        return
+      }
+      if (node.nodeType !== 1) return
+      const element = node as Element
+      // A skipped node still separates the words around it.
+      parts.push(" ")
+      if (skip.test(element.tagName || "")) return
+      const role = element.getAttribute("role") ?? ""
+      if (/^(listbox|option|combobox|button|textbox|radio|checkbox)$/i.test(role)) return
+      if (element.getAttribute("hidden") !== null || element.getAttribute("aria-hidden") === "true") return
+      if (typeof (element as HTMLElement).checkVisibility === "function" && !(element as HTMLElement).checkVisibility()) return
+      for (const child of Array.from(element.childNodes)) walk(child)
+      parts.push(" ")
+    }
+    walk(el)
+    return parts.join("").replace(/\s+/g, " ").trim()
   }
 
   function labelOf(element: HTMLElement): string {
@@ -34,19 +74,19 @@ void (() => {
     if (labelledBy !== null && labelledBy.trim() !== "") {
       return labelledBy
         .split(/\s+/)
-        .map((id) => textOf(document.getElementById(id)))
+        .map((id) => labelText(document.getElementById(id)))
         .join(" ")
         .replace(/\s+/g, " ")
         .trim()
     }
     if (element.id !== "") {
       const label = document.querySelector(`label[for="${CSS.escape(element.id)}"]`)
-      if (label !== null) return textOf(label)
+      if (label !== null) return labelText(label)
     }
     const wrapping = element.closest("label")
-    if (wrapping !== null) return textOf(wrapping)
+    if (wrapping !== null) return labelText(wrapping)
     const set = element.closest("fieldset")
-    if (set !== null) return textOf(set.querySelector("legend"))
+    if (set !== null) return labelText(set.querySelector("legend"))
     return (element.getAttribute("placeholder") ?? element.getAttribute("name") ?? "").replace(/\s+/g, " ").trim()
   }
 
@@ -54,25 +94,121 @@ void (() => {
   function optionLabel(input: HTMLInputElement): string {
     if (input.id !== "") {
       const label = document.querySelector(`label[for="${CSS.escape(input.id)}"]`)
-      if (label !== null && textOf(label) !== "") return textOf(label)
+      if (label !== null && labelText(label) !== "") return labelText(label)
     }
     const wrapping = input.closest("label")
-    if (wrapping !== null && textOf(wrapping) !== "") return textOf(wrapping)
+    if (wrapping !== null && labelText(wrapping) !== "") return labelText(wrapping)
     return input.value
   }
 
   /**
-   * Visible to the Candidate. jsdom has no layout engine, so a document that
-   * reports no layout at all is read by its styles: that keeps the unit test
-   * honest without letting a hidden control through in a real browser.
+   * A box the Candidate can reach: at least 4x4 and inside the document's scrollable box, in document
+   * coordinates. The rect is viewport-relative, so scrollX/scrollY are added: a field above the current scroll
+   * position is still a field. Only a box pushed outside the page (left: -9999px, top: -9999px) is a trap.
    */
-  function visible(element: HTMLElement): boolean {
+  function inDocument(element: HTMLElement): boolean {
+    const rect = element.getBoundingClientRect()
+    if (rect.width < MIN_RECT || rect.height < MIN_RECT) return false
+    const doc = element.ownerDocument.documentElement
+    const view = element.ownerDocument.defaultView
+    const left = rect.left + (view?.scrollX ?? 0)
+    const top = rect.top + (view?.scrollY ?? 0)
+    const width = Math.max(doc.scrollWidth, doc.clientWidth, view?.innerWidth ?? 0)
+    const height = Math.max(doc.scrollHeight, doc.clientHeight, view?.innerHeight ?? 0)
+    return left + rect.width > 0 && top + rect.height > 0 && left < width && top < height
+  }
+
+  /**
+   * Only a clip that removes the whole box hides a control. `inset(0 round 12px)` on a card, or a slanted
+   * `polygon(0 0, 100% 0, 100% 85%)` section, is styling; only a collapsed box is a trap.
+   */
+  function hidesByClip(clipPath: string): boolean {
+    return /inset\(\s*(50|100)%|circle\(\s*0(px|%)?\s*(at|\))|polygon\(\s*(?:0(?:px|%)?\s+0(?:px|%)?\s*,?\s*)+\)/.test(clipPath)
+  }
+
+  /** An ancestor that scrolls or clips its content: the control must be inside that ancestor's scroll box. */
+  function clipsOrScrolls(style: CSSStyleDeclaration): boolean {
+    return /(auto|scroll|hidden|clip)/.test(style.overflow)
+  }
+
+  /** The root boxes pass their overflow to the viewport; a scroll lock on them must not hide every field. */
+  function isRootBox(node: HTMLElement): boolean {
+    const doc = node.ownerDocument
+    return node === doc.documentElement || node === doc.body
+  }
+
+  /**
+   * Visible to the Candidate on its own merits. A hidden native input is
+   * deliberately not enough to reject a custom radio or checkbox: it draws its
+   * own mark and `controlVisible` allows it through its visible label. jsdom has
+   * no layout engine, so a document that reports no layout at all is read by its
+   * styles: that keeps the unit test honest without letting a hidden control
+   * through in a real browser.
+   */
+  function selfVisible(element: HTMLElement): boolean {
+    if (!element.isConnected) return false
     if (element.hidden || element.getAttribute("aria-hidden") === "true") return false
     const style = getComputedStyle(element)
-    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false
-    const laidOut = document.body.getClientRects().length > 0
-    if (laidOut && !(element.offsetWidth || element.offsetHeight || element.getClientRects().length)) return false
-    return true
+    if (style.display === "none" || style.visibility === "hidden") return false
+    // Opacity multiplies down the tree, and an ancestor can clip or scroll the control away, so walk up.
+    let opacity = 1
+    let nearestScroller: HTMLElement | null = null
+    const ownRect = element.getBoundingClientRect()
+    for (let node: HTMLElement | null = element; node !== null; node = node.parentElement) {
+      const ancestor = getComputedStyle(node)
+      const own = Number.parseFloat(ancestor.opacity)
+      if (Number.isFinite(own)) opacity *= own
+      if (ancestor.clipPath !== "" && ancestor.clipPath !== "none" && hidesByClip(ancestor.clipPath)) return false
+      if (ancestor.clip !== "" && ancestor.clip !== "auto") return false
+      if (node !== element && clipsOrScrolls(ancestor) && !isRootBox(node)) {
+        // A control is reachable when it sits inside this ancestor's scroll box. That keeps a field scrolled out of
+        // an inner container (an SPA shell, a modal, a Workday step) fillable, while a zero-size or out-of-box
+        // wrapper still hides its contents, which is the trap this check exists for.
+        const box = node.getBoundingClientRect()
+        const x = ownRect.left - box.left + node.scrollLeft
+        const y = ownRect.top - box.top + node.scrollTop
+        const width = Math.max(node.scrollWidth, node.clientWidth, box.width)
+        const height = Math.max(node.scrollHeight, node.clientHeight, box.height)
+        if (x + ownRect.width <= 0 || x >= width || y + ownRect.height <= 0 || y >= height) return false
+        if (nearestScroller === null && /auto|scroll/.test(ancestor.overflow)) nearestScroller = node
+      }
+    }
+    if (opacity < MIN_OPACITY) return false
+    // jsdom has no layout and no checkVisibility: styles alone decide there. A real browser (Chrome 105+) always
+    // has it, so geometry is never skipped in the browser the extension runs in.
+    if (typeof element.checkVisibility !== "function") return true
+    if (!element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
+    // The nearest scrolling box stands in for the window: a field inside it is reachable, but the box itself still
+    // has to be on the page, so an off-page scrolling container is refused rather than becoming a hiding place.
+    return inDocument(nearestScroller ?? element)
+  }
+
+  /** The element that names a control, when a label element does (aria-label names none). */
+  function namingLabel(element: HTMLElement): HTMLElement | null {
+    const labelledBy = element.getAttribute("aria-labelledby")
+    if (labelledBy !== null && labelledBy.trim() !== "") {
+      const named = document.getElementById(labelledBy.split(/\s+/)[0] ?? "")
+      if (named instanceof HTMLElement) return named
+    }
+    if (element.id !== "") {
+      const label = document.querySelector(`label[for="${CSS.escape(element.id)}"]`)
+      if (label instanceof HTMLElement) return label
+    }
+    const wrapping = element.closest("label")
+    return wrapping instanceof HTMLElement ? wrapping : null
+  }
+
+  /**
+   * A control is fillable only when it is genuinely visible, or when it is a
+   * radio/checkbox whose naming label is visible (a custom control). A hidden
+   * text input with a visible label stays unfillable: that is the harvest the
+   * review step exists to stop, and it starts with the reader.
+   */
+  function controlVisible(element: HTMLElement, kind: EveFieldKind): boolean {
+    if (selfVisible(element)) return true
+    if (kind !== "radio" && kind !== "checkbox") return false
+    const label = namingLabel(element)
+    return label !== null && selfVisible(label)
   }
 
   /** The control's kind, or "skip" for a control Eve never reads. */
@@ -88,6 +224,15 @@ void (() => {
     return "text"
   }
 
+  /** A text input that offers choices: role=combobox, aria-autocomplete or a datalist. */
+  function isCombobox(element: HTMLElement): boolean {
+    return (
+      (element.getAttribute("role") ?? "").trim().toLowerCase() === "combobox" ||
+      element.hasAttribute("list") ||
+      !/^(none|)$/i.test((element.getAttribute("aria-autocomplete") ?? "").trim())
+    )
+  }
+
   function isRequired(element: HTMLElement): boolean {
     return (
       (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) &&
@@ -95,30 +240,91 @@ void (() => {
     )
   }
 
+  /** The visible submit controls of a form: what makes it the application form, not a search box. */
+  function submitsOf(form: Element): Element[] {
+    return [...form.querySelectorAll("button, input[type=submit], input[type=image]")]
+      .filter((element) => element.tagName !== "BUTTON" || (element.getAttribute("type") ?? "submit").toLowerCase() === "submit")
+      .filter((element) => element instanceof HTMLElement && selfVisible(element) && !(element as HTMLButtonElement | HTMLInputElement).disabled)
+  }
+
+  /** Read the form that has a submit control; when no form does, read the document (a single-page form). */
+  function formScope(): ParentNode {
+    const forms = [...document.querySelectorAll("form")].filter((form) => submitsOf(form).length > 0)
+    return forms[0] ?? document
+  }
+
+  /** The legend, aria-label or fallback label of a radio group's container. */
+  function radioGroupLabel(input: HTMLInputElement, container: Element | null): string {
+    if (container !== null) {
+      if ((container.getAttribute("role") ?? "").trim().toLowerCase() === "radiogroup") {
+        const aria = container.getAttribute("aria-label")
+        if (aria !== null && aria.trim() !== "") return aria.replace(/\s+/g, " ").trim()
+        const labelledBy = container.getAttribute("aria-labelledby")
+        if (labelledBy !== null && labelledBy.trim() !== "") {
+          return labelledBy
+            .split(/\s+/)
+            .map((id) => labelText(document.getElementById(id)))
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim()
+        }
+      }
+      const legend = labelText(container.querySelector("legend"))
+      if (legend !== "") return legend
+    }
+    return labelOf(input)
+  }
+
+  /** Records one control under a ref; a radio group's ref holds every option. */
+  function addRef(ref: string, element: HTMLElement): void {
+    const nodes = refs.get(ref)
+    if (nodes === undefined) refs.set(ref, [element])
+    else nodes.push(element)
+  }
+
+  /** The ref the last read gave a control, or null when it was not read. */
+  function refFor(element: HTMLElement): string | null {
+    for (const [ref, nodes] of refs) if (nodes.includes(element)) return ref
+    return null
+  }
+
   function read(): EvePageField[] {
+    // Refs are per-read handles. A re-read replaces the whole map, so a
+    // re-render can never leave an old, hidden control holding f3 while a new
+    // control is also given f3.
+    refs.clear()
     const fields: EvePageField[] = []
-    const radios = new Map<string, EvePageField>()
+    const byContainer = new WeakMap<Element, EvePageField>()
+    const byName = new Map<string, EvePageField>()
     let index = 0
-    for (const element of document.querySelectorAll<HTMLElement>("input, textarea, select")) {
+    for (const element of formScope().querySelectorAll<HTMLElement>("input, textarea, select")) {
       if (fields.length >= MAX_FIELDS) break
       const kind = kindOf(element)
-      if (kind === "skip" || !visible(element)) continue
+      if (kind === "skip" || !controlVisible(element, kind)) continue
       if ((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) && element.readOnly) continue
       if (element instanceof HTMLInputElement && element.disabled) continue
       if ((element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) && element.disabled) continue
 
       if (kind === "radio" && element instanceof HTMLInputElement) {
-        const name = element.name !== "" ? element.name : `eve-radio-${index}`
-        let group = radios.get(name)
+        // Nameless radios have no name to group by; their fieldset or radiogroup
+        // is the group. A named group outside one still groups by name.
+        const container = element.closest("fieldset, [role='radiogroup']")
+        let group = container === null ? undefined : byContainer.get(container)
+        if (group === undefined && container === null && element.name !== "") group = byName.get(element.name)
         if (group === undefined) {
-          const set = element.closest("fieldset")
-          const legend = set === null ? "" : textOf(set.querySelector("legend"))
           const ref = `r${index++}`
-          group = { ref, label: (legend !== "" ? legend : labelOf(element)).slice(0, MAX_LABEL), kind: "radio", required: isRequired(element), options: [] }
-          radios.set(name, group)
+          group = {
+            ref,
+            label: radioGroupLabel(element, container).slice(0, MAX_LABEL),
+            kind: "radio",
+            required: isRequired(element),
+            options: [],
+          }
+          if (container !== null) byContainer.set(container, group)
+          else if (element.name !== "") byName.set(element.name, group)
           fields.push(group)
         }
-        element.setAttribute("data-eve-ref", group.ref)
+        addRef(group.ref, element)
         group.required = group.required || isRequired(element)
         const option = optionLabel(element).slice(0, MAX_OPTION_TEXT)
         const options = group.options ?? []
@@ -128,8 +334,9 @@ void (() => {
       }
 
       const ref = `f${index++}`
-      element.setAttribute("data-eve-ref", ref)
+      addRef(ref, element)
       const field: EvePageField = { ref, label: labelOf(element).slice(0, MAX_LABEL), kind, required: isRequired(element) }
+      if (kind === "text" && isCombobox(element)) field.combobox = true
       if (kind === "select" && element instanceof HTMLSelectElement) {
         field.options = [...element.options]
           .map((option) => option.text.replace(/\s+/g, " ").trim().slice(0, MAX_OPTION_TEXT))
@@ -155,30 +362,44 @@ void (() => {
     element.dispatchEvent(new Event("change", { bubbles: true }))
   }
 
-  function checkedValue(value: string): boolean {
-    return /^(true|yes|y|1|on|checked)$/i.test(value.trim())
+  /** A checkbox answer is a boolean, never page text. Anything else is not a value Eve may set. */
+  function checkboxValue(value: string): boolean | null {
+    const text = value.trim().toLowerCase()
+    if (text === "yes" || text === "true" || text === "1" || text === "on") return true
+    if (text === "no" || text === "false" || text === "0" || text === "off") return false
+    return null
   }
 
-  /** One planned value: type it in, choose it, or check it; then verify by reading it back. */
-  function setValue(nodes: readonly HTMLElement[], value: EvePageValue): boolean {
-    const first = nodes[0]
-    if (first === undefined) return false
+  /** React and other controlled inputs commit on the event's click, not on a property set. Wait a task before reading back. */
+  function nextFrame(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  /** One planned value: type it in, choose it, or check it; then verify after the page had a turn. */
+  async function setValue(nodes: readonly HTMLElement[], value: EvePageValue): Promise<boolean> {
     if (value.kind === "file") return false
     if (value.kind === "radio") {
-      for (const node of nodes) {
-        if (!(node instanceof HTMLInputElement)) continue
-        if (optionLabel(node) !== value.value && node.value !== value.value) continue
-        if (!setNative(node, "checked", true)) return false
-        dispatch(node)
-        return node.checked
-      }
-      return false
+      // A radio group's ref deliberately tags every option; any other duplicate is ambiguous.
+      const radios = nodes.filter((node): node is HTMLInputElement => node instanceof HTMLInputElement)
+      if (radios.length === 0 || radios.length !== nodes.length) return false
+      if (!radios.some((node) => controlVisible(node, "radio"))) return false
+      const target = radios.find((node) => optionLabel(node) === value.value || node.value === value.value)
+      if (target === undefined || !controlVisible(target, "radio")) return false
+      // A controlled radio only changes on a real click, and the click is the Candidate's own selection.
+      if (!target.checked) target.click()
+      await nextFrame()
+      return target.checked
     }
+    // A scalar ref must name exactly one live control: a stale or duplicated ref is a mismatch, never a guess.
+    if (nodes.length !== 1) return false
+    const first = nodes[0]!
+    if (!controlVisible(first, value.kind)) return false
     if (value.kind === "checkbox") {
       if (!(first instanceof HTMLInputElement)) return false
-      const wanted = checkedValue(value.value)
-      if (!setNative(first, "checked", wanted)) return false
-      dispatch(first)
+      const wanted = checkboxValue(value.value)
+      if (wanted === null) return false
+      if (first.checked !== wanted) first.click()
+      await nextFrame()
       return first.checked === wanted
     }
     if (value.kind === "select") {
@@ -188,11 +409,13 @@ void (() => {
       if (option === undefined) return false
       if (!setNative(first, "value", option.value)) return false
       dispatch(first)
+      await nextFrame()
       return first.value === option.value
     }
     if (first instanceof HTMLInputElement || first instanceof HTMLTextAreaElement) {
       if (!setNative(first, "value", value.value)) return false
       dispatch(first)
+      await nextFrame()
       return first.value === value.value
     }
     return false
@@ -215,27 +438,31 @@ void (() => {
     const seen = new Set<string>()
     let unanswered = 0
     for (const element of document.querySelectorAll<HTMLElement>("input, textarea, select")) {
-      if (!isRequired(element) || !visible(element)) continue
-      if (element instanceof HTMLInputElement && SKIP_TYPES.has(element.type)) continue
-      const ref = element.getAttribute("data-eve-ref") ?? ""
-      if (ref !== "" && seen.has(ref)) continue
+      if (!isRequired(element)) continue
+      const kind = kindOf(element)
+      if (kind === "skip" || !controlVisible(element, kind)) continue
+      const ref = refFor(element)
+      if (ref !== null && seen.has(ref)) continue
+      const members = ref === null ? [element] : refs.get(ref) ?? [element]
       const filled =
         element instanceof HTMLInputElement && element.type === "radio"
-          ? (element.name === "" ? [element] : [...document.getElementsByName(element.name)]).some((node) => node instanceof HTMLInputElement && node.checked)
+          ? members.some((node) => node instanceof HTMLInputElement && node.checked)
           : element instanceof HTMLInputElement && element.type === "checkbox"
             ? element.checked
             : (element as HTMLInputElement).value.trim() !== ""
       if (filled) continue
-      if (ref !== "") seen.add(ref)
+      if (ref !== null) seen.add(ref)
       unanswered++
-      element.style.outline = OUTLINE
-      element.style.outlineOffset = "1px"
-      element.setAttribute(OUTLINE_MARK, "")
+      // A custom radio/checkbox draws itself, so its visible label gets the outline.
+      const outlined = selfVisible(element) ? element : namingLabel(element) ?? element
+      outlined.style.outline = OUTLINE
+      outlined.style.outlineOffset = "1px"
+      outlined.setAttribute(OUTLINE_MARK, "")
     }
     return unanswered
   }
 
-  function fill(payload: EvePageFillPayload): EvePageFillResult {
+  async function fill(payload: EvePageFillPayload): Promise<EvePageFillResult> {
     clearOutlines()
     const mismatched: string[] = []
     let filled = 0
@@ -244,8 +471,9 @@ void (() => {
         mismatched.push(value.ref)
         continue
       }
-      const nodes = [...document.querySelectorAll<HTMLElement>(`[data-eve-ref="${value.ref}"]`)]
-      if (setValue(nodes, value)) filled++
+      // Only the last read's closure map resolves a ref: no DOM attribute can forge one.
+      const nodes = refs.get(value.ref) ?? []
+      if (await setValue(nodes, value)) filled++
       else mismatched.push(value.ref)
     }
     return { filled, unanswered: outlineRequired(), mismatched }

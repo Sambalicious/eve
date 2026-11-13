@@ -1,16 +1,17 @@
 import { Module } from "@nestjs/common"
 
-import { SubmissionRepository } from "../submission/submission.repository.js"
 import { ExtensionController } from "./extension.controller.js"
 import { ExtensionService } from "./extension.service.js"
+import { SubmissionModule } from "../submission/submission.module.js"
 
 /**
  * ADR 0016 slice 1: the endpoint the side-loaded browser extension calls to
- * fill a form in the Candidate's own tab. It reuses the submission module's
- * answer sources, and adds no write path of its own.
+ * fill a form in the Candidate's own tab. It imports the submission module for
+ * its answer sources and adds no write path of its own.
  */
 @Module({
+  imports: [SubmissionModule],
   controllers: [ExtensionController],
-  providers: [ExtensionService, SubmissionRepository],
+  providers: [ExtensionService],
 })
 export class ExtensionModule {}

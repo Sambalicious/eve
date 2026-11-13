@@ -16,6 +16,8 @@ interface EvePageField {
   kind: EveFieldKind
   required: boolean
   options?: string[]
+  /** A text input that offers choices (role=combobox, aria-autocomplete or a datalist). */
+  combobox?: boolean
 }
 
 /** One value Eve planned, and the kind of control it belongs to. */
@@ -25,10 +27,16 @@ interface EvePageValue {
   kind: EveFieldKind
 }
 
-/** A required control Eve could not answer. */
+/** One planned value as the popup reviews it: the page's own label for the ref, and the value Eve would type. */
+interface EveFillPlanValue extends EvePageValue {
+  label: string
+}
+
+/** A control Eve could not answer, with the Candidate-facing reason when Eve sent one. */
 interface EvePageUnanswered {
   ref: string
   label: string
+  detail?: string | null
 }
 
 interface EvePageFillPayload {
@@ -45,7 +53,7 @@ interface EvePageFillResult {
 
 interface EvePageApi {
   read(): EvePageField[]
-  fill(payload: EvePageFillPayload): EvePageFillResult
+  fill(payload: EvePageFillPayload): Promise<EvePageFillResult>
 }
 
 /** `POST /v1/extension/fill` body and response, as the bridge exchanges them. */
@@ -76,10 +84,37 @@ interface EveBridgeApi {
   fill(body: EveFillBody): Promise<EveBridgeResult>
 }
 
-/** The popup's one request to the background worker. */
-type EveFillRequest = { type: "FILL_REQUEST" }
+/** The popup's first request: read the page and ask Eve what it would type, without typing anything. */
+type EveFillPlanRequest = { type: "FILL_PLAN" }
 
-/** The background worker's answer to the popup. */
+/** The popup's second request, after the Candidate reviewed and approved the listed refs. */
+type EveFillApplyRequest = { type: "FILL_APPLY"; refs: string[] }
+
+type EveExtensionRequest = EveFillPlanRequest | EveFillApplyRequest
+
+/** The plan the background stores between the two clicks, keyed to the tab and page it was read from. */
+interface EveStoredFillPlan {
+  tabId: number
+  url: string
+  fields: number
+  application: EveFillApplication
+  values: EveFillPlanValue[]
+  unanswered: EvePageUnanswered[]
+}
+
+/** The background's answer to FILL_PLAN: what it would type, joined to the page label, and what it cannot answer. */
+type EveFillPlanSummary =
+  | {
+      ok: true
+      application: EveFillApplication
+      fields: number
+      values: EveFillPlanValue[]
+      unanswered: EvePageUnanswered[]
+    }
+  | { ok: true; application: null; fields: number; values: []; unanswered: [] }
+  | { ok: false; error: string }
+
+/** The background's answer to FILL_APPLY. */
 type EveFillSummary =
-  | { ok: true; application: EveFillApplication | null; fields: number; filled: number; unanswered: number; mismatched: string[] }
+  | { ok: true; application: EveFillApplication; fields: number; filled: number; unanswered: number; mismatched: string[] }
   | { ok: false; error: string }

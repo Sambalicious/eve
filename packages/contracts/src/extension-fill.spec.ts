@@ -24,9 +24,16 @@ describe("extensionFillRequestSchema (ADR 0016)", () => {
         field({ ref: "f2", label: "Office", kind: "select", required: true, options: ["Lagos", "Abuja"] }),
         field({ ref: "r0", label: "Veteran status", kind: "radio", required: false, options: ["Yes", "No"] }),
         field({ ref: "f3", label: "Resume", kind: "file", required: false }),
+        field({ ref: "f4", label: "Role", kind: "text", required: false, combobox: true }),
       ],
     })
     expect(extensionFillRequestSchema.parse(body)).toEqual(body)
+  })
+
+  it("refuses two fields that share a ref", () => {
+    const result = extensionFillRequestSchema.safeParse(request({ fields: [field(), field({ label: "Email" })] }))
+    expect(result.success).toBe(false)
+    expect(result.error?.issues[0]?.path).toEqual(["fields", 1, "ref"])
   })
 
   it("keeps the URL and reference bounds inclusive and refuses one more", () => {
@@ -81,7 +88,16 @@ describe("extensionFillResponseSchema (ADR 0016)", () => {
     const body = {
       application: { id: "6f1c2a4e-0000-4000-8000-000000000001", company: "Acme Payments", roleTitle: "Senior Frontend Engineer" },
       values: [{ ref: "f0", value: "Ada", kind: "text" }],
-      unanswered: [{ ref: "f1", label: "What is your favourite colour?" }],
+      unanswered: [{ ref: "f1", label: "What is your favourite colour?", detail: "The form asks \"What is your favourite colour?\" and you have no Approved Answer for it. Nothing was guessed." }],
+    }
+    expect(extensionFillResponseSchema.parse(body)).toEqual(body)
+  })
+
+  it("accepts a null unanswered detail", () => {
+    const body = {
+      application: null,
+      values: [],
+      unanswered: [{ ref: "f1", label: "A field", detail: null }],
     }
     expect(extensionFillResponseSchema.parse(body)).toEqual(body)
   })
@@ -94,5 +110,6 @@ describe("extensionFillResponseSchema (ADR 0016)", () => {
   it("refuses extra keys and a value without its kind", () => {
     expect(extensionFillResponseSchema.safeParse({ application: null, values: [], unanswered: [], attempt: "x" }).success).toBe(false)
     expect(extensionFillResponseSchema.safeParse({ application: null, values: [{ ref: "f0", value: "Ada" }], unanswered: [] }).success).toBe(false)
+    expect(extensionFillResponseSchema.safeParse({ application: null, values: [], unanswered: [{ ref: "f1", label: "A field" }] }).success).toBe(false)
   })
 })

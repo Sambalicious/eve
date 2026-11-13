@@ -1,6 +1,8 @@
 import { Body, Controller, Header, HttpCode, Post } from "@nestjs/common"
 import { type ExtensionFillResponse, extensionFillRequestSchema } from "@eve/contracts"
 
+import { CurrentSession } from "../auth/current-session.decorator.js"
+import type { ActiveSession } from "../auth/session.service.js"
 import { parseRequest } from "../http/parse-body.js"
 import { ExtensionService } from "./extension.service.js"
 
@@ -18,7 +20,7 @@ export class ExtensionController {
   @Post("extension/fill")
   @HttpCode(200)
   @Header("cache-control", "no-store")
-  fill(@Body() body: unknown): Promise<ExtensionFillResponse> {
-    return this.service.fill(parseRequest(extensionFillRequestSchema, body))
+  fill(@CurrentSession() session: ActiveSession, @Body() body: unknown): Promise<ExtensionFillResponse> {
+    return this.service.fill(parseRequest(extensionFillRequestSchema, body), session.candidateId)
   }
 }

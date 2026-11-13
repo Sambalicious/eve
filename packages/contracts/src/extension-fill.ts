@@ -33,6 +33,8 @@ export const extensionFillFieldSchema = z
     kind: extensionFillFieldKindSchema,
     required: z.boolean(),
     options: z.array(z.string().max(EXTENSION_FILL_MAX_OPTION_LENGTH)).max(EXTENSION_FILL_MAX_OPTIONS).optional(),
+    /** A text input that offers choices (role=combobox, a datalist, aria-autocomplete). Never free text. */
+    combobox: z.boolean().optional(),
   })
   .strict()
 export type ExtensionFillField = z.infer<typeof extensionFillFieldSchema>
@@ -44,6 +46,14 @@ export const extensionFillRequestSchema = z
     fields: z.array(extensionFillFieldSchema).max(EXTENSION_FILL_MAX_FIELDS),
   })
   .strict()
+  .superRefine((value, ctx) => {
+    // A ref is the filler's only handle: two fields with one ref make the target ambiguous.
+    const seen = new Set<string>()
+    value.fields.forEach((field, index) => {
+      if (seen.has(field.ref)) ctx.addIssue({ code: "custom", message: "duplicate_ref", path: ["fields", index, "ref"] })
+      seen.add(field.ref)
+    })
+  })
 export type ExtensionFillRequest = z.infer<typeof extensionFillRequestSchema>
 
 /** The Application an Eve page matched, or null when the page is not one (ADR 0016 "Matching"). */
@@ -66,11 +76,13 @@ export const extensionFillValueSchema = z
   .strict()
 export type ExtensionFillValue = z.infer<typeof extensionFillValueSchema>
 
-/** A required control the plan could not answer, for the Candidate to fill in or answer in Eve. */
+/** A control the plan could not answer, for the Candidate to fill in or answer in Eve. */
 export const extensionFillUnansweredSchema = z
   .object({
     ref: z.string().min(1).max(EXTENSION_FILL_MAX_REF_LENGTH),
     label: z.string().max(EXTENSION_FILL_MAX_LABEL_LENGTH),
+    /** The Candidate-facing reason (a hard block's detail or a leftover's detail), never employer text alone. */
+    detail: z.string().nullable(),
   })
   .strict()
 export type ExtensionFillUnanswered = z.infer<typeof extensionFillUnansweredSchema>
