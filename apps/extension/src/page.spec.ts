@@ -267,6 +267,31 @@ describe("the page reader (ADR 0016: the extension reads labels with its own cop
     expect(page().read().map((field) => field.label)).toEqual(["Seen"])
   })
 
+  it("fills a field in a nested scroller inside an on-page app shell", () => {
+    document.body.innerHTML = `
+      <form>
+        <div id="shell" style="overflow:auto;height:600px">
+          <div id="inner" style="overflow:auto;height:300px">
+            <label for="nested">First name</label><input id="nested" />
+          </div>
+        </div>
+      </form>
+    `
+    showLayout()
+    const shell = document.getElementById("shell") as HTMLElement
+    Object.defineProperty(shell, "scrollHeight", { configurable: true, value: 5000 })
+    Object.defineProperty(shell, "clientHeight", { configurable: true, value: 600 })
+    shell.scrollTop = 1500
+    place(shell, rect(0, 0, 400, 600))
+    const inner = document.getElementById("inner") as HTMLElement
+    Object.defineProperty(inner, "scrollHeight", { configurable: true, value: 1000 })
+    Object.defineProperty(inner, "clientHeight", { configurable: true, value: 300 })
+    // Scrolled above the viewport, but inside the shell's scroll box.
+    place(inner, rect(10, -500, 380, 300))
+    place(document.getElementById("nested") as HTMLElement, rect(20, -490, 300, 24))
+    expect(page().read().map((field) => field.label)).toEqual(["First name"])
+  })
+
   it("refuses a field inside an off-page scrolling container", () => {
     document.body.innerHTML = '<form><div id="offpage" style="position:absolute;top:-9999px;overflow:auto;height:200px"><label for="hidden">Gender</label><input id="hidden" /></div><label for="seen">Seen</label><input id="seen" /></form>'
     showLayout()

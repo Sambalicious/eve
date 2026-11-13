@@ -152,7 +152,7 @@ void (() => {
     if (style.display === "none" || style.visibility === "hidden") return false
     // Opacity multiplies down the tree, and an ancestor can clip or scroll the control away, so walk up.
     let opacity = 1
-    let nearestScroller: HTMLElement | null = null
+    let outerScroller: HTMLElement | null = null
     const ownRect = element.getBoundingClientRect()
     for (let node: HTMLElement | null = element; node !== null; node = node.parentElement) {
       const ancestor = getComputedStyle(node)
@@ -170,7 +170,9 @@ void (() => {
         const width = Math.max(node.scrollWidth, node.clientWidth, box.width)
         const height = Math.max(node.scrollHeight, node.clientHeight, box.height)
         if (x + ownRect.width <= 0 || x >= width || y + ownRect.height <= 0 || y >= height) return false
-        if (nearestScroller === null && /auto|scroll/.test(ancestor.overflow)) nearestScroller = node
+        // Keep the outermost scrolling box: an inner box can sit above the viewport inside an on-page shell, and
+        // the loop already checked the field against each inner box's scroll box.
+        if (/auto|scroll/.test(ancestor.overflow)) outerScroller = node
       }
     }
     if (opacity < MIN_OPACITY) return false
@@ -178,9 +180,9 @@ void (() => {
     // has it, so geometry is never skipped in the browser the extension runs in.
     if (typeof element.checkVisibility !== "function") return true
     if (!element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
-    // The nearest scrolling box stands in for the window: a field inside it is reachable, but the box itself still
-    // has to be on the page, so an off-page scrolling container is refused rather than becoming a hiding place.
-    return inDocument(nearestScroller ?? element)
+    // The outermost scrolling box stands in for the window: a field inside it is reachable, but the box itself
+    // still has to be on the page, so an off-page scrolling container is refused rather than becoming a hiding place.
+    return inDocument(outerScroller ?? element)
   }
 
   /** The element that names a control, when a label element does (aria-label names none). */
