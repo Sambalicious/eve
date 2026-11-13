@@ -51,7 +51,11 @@ function stubChrome(options: StubOptions = {}) {
   }
 
   const stub = {
-    runtime: { onMessage: { addListener: (fn: MessageListener) => (listener = fn) } },
+    runtime: {
+      id: "eve-test-extension",
+      getURL: (path: string) => `chrome-extension://eve-test-extension/${path}`,
+      onMessage: { addListener: (fn: MessageListener) => (listener = fn) },
+    },
     storage: {
       local: { get: vi.fn(async () => (origin === null ? {} : { eveOrigin: origin })) },
       // chrome.storage.session is in-memory per browser session; this map stands in for it.
@@ -94,7 +98,7 @@ async function send(stub: Stub, message: EveExtensionRequest): Promise<unknown> 
   const listener = stub.getListener()
   if (listener === undefined) throw new Error("background.js did not register a message listener")
   return new Promise((resolve) => {
-    listener(message, {}, (response) => resolve(response))
+    listener(message, { id: "eve-test-extension", url: "chrome-extension://eve-test-extension/src/popup.html" }, (response) => resolve(response))
   })
 }
 
@@ -108,13 +112,30 @@ describe("only the popup may ask for a fill", () => {
     const listener = stub.getListener()
     if (listener === undefined) throw new Error("background.js did not register a message listener")
     let answered = false
-    const returned = listener({ type: "FILL_PLAN" }, { url: "https://employer.example/apply" }, () => {
+    const returned = listener({ type: "FILL_PLAN" }, { id: "eve-test-extension", url: "https://employer.example/apply" }, () => {
       answered = true
     })
     expect(returned).toBeUndefined()
     expect(answered).toBe(false)
     expect(stub.injectedTabs).toEqual([])
     expect(stub.sentUrls).toEqual([])
+  })
+
+  it("refuses a page that merely ends in /popup.html", async () => {
+    const stub = stubChrome()
+    ;(globalThis as unknown as { chrome: typeof chrome }).chrome = stub.chrome as unknown as typeof chrome
+    vi.resetModules()
+    // @ts-expect-error -- background.ts is a classic injected script and has no exports.
+    await import("./background.js")
+    const listener = stub.getListener()
+    if (listener === undefined) throw new Error("background.js did not register a message listener")
+    let answered = false
+    const returned = listener({ type: "FILL_PLAN" }, { url: "https://employer.example/popup.html" }, () => {
+      answered = true
+    })
+    expect(returned).toBeUndefined()
+    expect(answered).toBe(false)
+    expect(stub.injectedTabs).toEqual([])
   })
 })
 

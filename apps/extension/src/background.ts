@@ -25,10 +25,12 @@ void (() => {
   const LOAD_TIMEOUT_MS = 20_000
   const MAX_PAGE_URL = 2048
   const REF_PATTERN = /^[fr]\d{1,4}$/
+  const POPUP_URL = chrome.runtime.getURL("src/popup.html")
 
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse): boolean | undefined => {
-    // Only the popup may ask for a fill. A content script would carry its tab; the popup does not.
-    if (sender.url !== undefined && !sender.url.endsWith("/popup.html")) return undefined
+    // Only this extension's popup may ask for a fill: same extension id, no tab, and the popup's own URL.
+    // A content script carries its tab and the page's URL, both of which are refused here.
+    if (sender.id !== chrome.runtime.id || sender.tab !== undefined || sender.url !== POPUP_URL) return undefined
     if (!isExtensionRequest(message)) return undefined
     const answer = message.type === "FILL_PLAN" ? planFill() : applyFill(message.refs)
     answer.then(sendResponse, (error: unknown) => sendResponse({ ok: false, error: failure(error) }))

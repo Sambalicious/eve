@@ -31,8 +31,10 @@ pnpm --filter @eve/extension build   # tsc -> apps/extension/dist
    type. Nothing is filled yet.
 4. Read the list, then press **Fill these values**. Only the refs you reviewed
    are filled. Ordinary values are shown as they will be typed; values whose
-   label looks sensitive (gender, race, ethnicity, disability, veteran, salary,
-   date of birth) are masked and marked, but still listed.
+   label looks sensitive (gender, sex, sexual orientation, pronouns, race,
+   ethnicity, Hispanic/Latino, religion, disability, veteran, citizenship,
+   criminal history, social security, salary, date of birth, sponsorship, visa,
+   age) are masked and marked, but still listed.
 5. Answer (or remove) anything outlined in red, and click the employer's
    **Submit** yourself.
 
