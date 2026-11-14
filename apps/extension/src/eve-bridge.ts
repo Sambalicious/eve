@@ -39,14 +39,14 @@ void (() => {
   }
 
   /**
-   * A file name the Candidate can see unchanged: no path separator, control or
-   * format character (a right-to-left override can disguise an extension), and
+   * A file name the Candidate can see unchanged: no path separator, control
+   * (C0, DEL or C1) or format character (a right-to-left override can disguise an extension), and
    * no `..` segment. Leading dots and stray whitespace go; the rest, including a
    * literal `%` and the `.pdf` the server named, is left as sent.
    */
   function sanitiseFilename(raw: string): string {
     return raw
-      .replace(/[\\/\u0000-\u001f\u007f\p{Cf}]/gu, "")
+      .replace(/[\\/\u0000-\u001f\u007f-\u009f\p{Cf}]/gu, "")
       .replace(/\.{2,}/g, ".")
       .replace(/^[\s.]+/u, "")
       .trim()

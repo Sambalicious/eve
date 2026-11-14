@@ -118,6 +118,15 @@ describe("the Eve-tab bridge's document download (ADR 0016: the prepared PDF, af
     expect(await bridge().download(APPLICATION_ID, "resume")).toEqual({ ok: false, status: 200, error: "download" })
   })
 
+  it("refuses a 2xx typed text/html even when the body starts with %PDF-", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new TextEncoder().encode("%PDF-1.7 not really"), { status: 200, headers: { "content-type": "text/html" } }))
+    )
+    await load()
+    expect(await bridge().download(APPLICATION_ID, "resume")).toEqual({ ok: false, status: 200, error: "download" })
+  })
+
   it("refuses a response typed application/pdf whose body does not start with %PDF-", async () => {
     vi.stubGlobal(
       "fetch",
