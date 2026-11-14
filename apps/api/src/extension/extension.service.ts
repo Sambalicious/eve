@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common"
-import type { ExtensionFillRequest, ExtensionFillResponse, ExtensionFillUnanswered, ExtensionFillValue } from "@eve/contracts"
+import type { ExtensionFillDocument, ExtensionFillRequest, ExtensionFillResponse, ExtensionFillUnanswered, ExtensionFillValue } from "@eve/contracts"
 
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
@@ -16,9 +16,11 @@ import { FillRateLimiter } from "./fill-rate-limit.js"
  * settings. The plan never stops at the first hard block: every field is
  * visited, a value is returned with its control's kind, and a field that cannot
  * be answered (a hard block or a leftover) is listed with the reason the
- * Candidate needs to see. This service reads and writes nothing else: no
- * Application state, no attempt, no event, no ledger row. Values are returned
- * to the extension and never logged.
+ * Candidate needs to see. A document answer is named in `documents` by its ref
+ * and kind, never in `values`: the extension downloads the prepared PDF from
+ * its own route and no bytes cross this endpoint. This service reads and
+ * writes nothing else: no Application state, no attempt, no event, no ledger
+ * row. Values are returned to the extension and never logged.
  */
 @Injectable()
 export class ExtensionService {
@@ -34,12 +36,16 @@ export class ExtensionService {
     const retryAfter = this.limiter.check(candidateId, this.clock.now().getTime())
     if (retryAfter > 0) throw new ApiException("too_many_requests", undefined, undefined, retryAfter)
     const matched = await this.submissions.matchApplication(request.url)
-    if (matched === null) return { application: null, values: [], unanswered: [] }
+    if (matched === null) return { application: null, values: [], documents: [], unanswered: [] }
     const application = toApplication(matched)
     const sources = await this.submissions.loadAnswerSources(application.id)
     const values: ExtensionFillValue[] = []
+    const documents: ExtensionFillDocument[] = []
     const unanswered: ExtensionFillUnanswered[] = []
     for (const field of request.fields.map(toFormField)) {
+      // Ashby's "Autofill from resume" uploader is not an application document. The reader skips it; a request
+      // that still names it is skipped here too, so the resume is never mapped onto that control.
+      if (field.kind === "file" && AUTOFILL_UPLOADER.test(field.label)) continue
       const outcome = answerFor(field, sources)
       if (outcome === "skip") continue
       if ("leftover" in outcome) {
@@ -50,12 +56,19 @@ export class ExtensionService {
         unanswered.push({ ref: field.ref, label: field.label, detail: outcome.detail })
         continue
       }
-      // ADR 0016: documents are not attached in this slice, so a document answer is dropped.
-      if (outcome.kind === "value") values.push({ ref: outcome.ref, value: outcome.value, kind: field.kind })
+      // The extension attaches the prepared document after the review; the file itself never travels here.
+      if (outcome.kind === "document") {
+        documents.push({ ref: outcome.ref, document: outcome.document })
+        continue
+      }
+      values.push({ ref: outcome.ref, value: outcome.value, kind: field.kind })
     }
-    return { application, values, unanswered }
+    return { application, values, documents, unanswered }
   }
 }
+
+/** The third uploader on Ashby's form feeds "Autofill from resume"; it never receives the resume. */
+const AUTOFILL_UPLOADER = /autofill/i
 
 /** The request's field in the shape answer assignment reads. Page text stays page text. */
 function toFormField(field: ExtensionFillRequest["fields"][number]): FormField {
