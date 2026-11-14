@@ -1,0 +1,287 @@
+import { readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
+
+import { describe, expect, it } from "vitest"
+
+/**
+ * A1: the asset and style contract. The popup is styled from files the browser
+ * loads directly, so a font that was not copied, a token that drifted from the
+ * app or a colour pair that slipped under AA is caught here rather than in a
+ * screenshot review.
+ */
+const EXTENSION = process.cwd()
+const SRC = join(EXTENSION, "src")
+const APP_TOKENS = join(EXTENSION, "..", "web", "src", "app", "styles", "index.css")
+
+const CSS = readFileSync(join(SRC, "popup.css"), "utf8")
+const HTML = readFileSync(join(SRC, "popup.html"), "utf8")
+const APP = readFileSync(APP_TOKENS, "utf8")
+
+/** Every token the popup shares with the app. `--field-edge` is popup-local and not compared. */
+const SHARED = [
+  "--background",
+  "--foreground",
+  "--muted",
+  "--muted-foreground",
+  "--accent",
+  "--primary",
+  "--primary-foreground",
+  "--ring",
+  "--border",
+  "--success-text",
+  "--warning-text",
+  "--destructive-text",
+] as const
+
+function block(source: string, pattern: RegExp): string {
+  const found = pattern.exec(source)
+  if (found === null) throw new Error(`no block for ${pattern}`)
+  return found[1] ?? ""
+}
+
+function declarations(source: string): Map<string, string> {
+  const found = new Map<string, string>()
+  for (const match of source.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+    const name = match[1]
+    const value = match[2]
+    if (name !== undefined && value !== undefined) found.set(name, value.replace(/\s+/g, " ").trim())
+  }
+  return found
+}
+
+/** Resolves `var(--x)` against the same block, so `--warning-text: var(--warning)` compares as a colour. */
+function resolve(name: string, tokens: Map<string, string>): string {
+  let value = tokens.get(name) ?? ""
+  for (let depth = 0; depth < 3; depth++) {
+    const reference = /^var\((--[\w-]+)\)$/.exec(value)
+    if (reference === null) return value
+    value = tokens.get(reference[1] ?? "") ?? ""
+  }
+  return value
+}
+
+const POPUP_LIGHT = declarations(block(CSS, /:root\s*\{([^}]*)\}/))
+const POPUP_DARK = declarations(block(CSS, /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}/))
+const APP_LIGHT = declarations(block(APP, /:root\s*\{([^}]*)\}/))
+const APP_DARK = declarations(block(APP, /\n\.dark\s*\{([^}]*)\}/))
+
+interface Color {
+  L: number
+  C: number
+  H: number
+}
+
+function color(text: string): Color {
+  const parsed = /oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(text)
+  if (parsed === null) throw new Error(`not an oklch colour: ${text}`)
+  return { L: Number(parsed[1]), C: Number(parsed[2]), H: Number(parsed[3]) }
+}
+
+/** OKLCH to linear sRGB (Björn Ottosson's matrices), clamped to the gamut, then WCAG relative luminance. */
+function luminanceText(text: string): number {
+  const { L, C, H } = color(text)
+  const radians = (H * Math.PI) / 180
+  const a = C * Math.cos(radians)
+  const b = C * Math.sin(radians)
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
+  const channels = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].map((channel) => Math.min(1, Math.max(0, channel)))
+  const [red, green, blue] = channels
+  return 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0)
+}
+
+function contrast(one: string, other: string): number {
+  const first = luminanceText(one)
+  const second = luminanceText(other)
+  const [light, dark] = first > second ? [first, second] : [second, first]
+  return (light + 0.05) / (dark + 0.05)
+}
+
+function token(map: Map<string, string>, name: string): string {
+  const value = resolve(name, map)
+  if (value === "") throw new Error(`popup.css does not declare ${name}`)
+  return value
+}
+
+describe("A1: fonts are bundled, declared and preloaded from the extension's own origin", () => {
+  const fonts = [
+    "geist-latin-wght-normal.woff2",
+    "geist-latin-ext-wght-normal.woff2",
+    "bricolage-grotesque-latin-opsz-normal.woff2",
+  ]
+
+  it("ships the three faces and both licence files, at the measured sizes", () => {
+    // The byte counts of @fontsource-variable 5.3.0, the version the web app pins.
+    const expected: Record<string, number> = {
+      "geist-latin-wght-normal.woff2": 29400,
+      "geist-latin-ext-wght-normal.woff2": 16512,
+      "bricolage-grotesque-latin-opsz-normal.woff2": 76888,
+      "OFL-Geist.txt": 4486,
+      "OFL-Bricolage-Grotesque.txt": 4401,
+    }
+    for (const [name, bytes] of Object.entries(expected)) {
+      expect(`${name}:${statSync(join(SRC, "fonts", name)).size}`).toBe(`${name}:${bytes}`)
+    }
+  })
+
+  it("declares one @font-face per file, each blocking the fallback flash", () => {
+    const faces = [...CSS.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((match) => match[1] ?? "")
+    expect(faces).toHaveLength(3)
+    for (const file of fonts) {
+      const face = faces.find((body) => body.includes(file))
+      expect(face, `${file} has no @font-face`).toBeDefined()
+      expect(face).toContain("font-display: block")
+      expect(face).toContain("format(\"woff2-variations\")")
+      expect(face).toContain("unicode-range:")
+    }
+  })
+
+  it("preloads the two above-the-fold faces with crossorigin", () => {
+    const parsed = new DOMParser().parseFromString(HTML, "text/html")
+    const preloads = [...parsed.querySelectorAll('link[rel="preload"]')]
+    expect(preloads.map((link) => link.getAttribute("href"))).toEqual([
+      "fonts/geist-latin-wght-normal.woff2",
+      "fonts/bricolage-grotesque-latin-opsz-normal.woff2",
+    ])
+    for (const link of preloads) {
+      expect(link.getAttribute("as")).toBe("font")
+      expect(link.getAttribute("type")).toBe("font/woff2")
+      expect(link.hasAttribute("crossorigin")).toBe(true)
+    }
+  })
+})
+
+describe("A1: the tokens are the app's, in light and dark", () => {
+  it("declares every shared token with the app's exact value", () => {
+    const drift: string[] = []
+    for (const name of SHARED) {
+      if (token(POPUP_LIGHT, name) !== resolve(name, APP_LIGHT)) drift.push(`${name} light: ${token(POPUP_LIGHT, name)} != ${resolve(name, APP_LIGHT)}`)
+      if (token(POPUP_DARK, name) !== resolve(name, APP_DARK)) drift.push(`${name} dark: ${token(POPUP_DARK, name)} != ${resolve(name, APP_DARK)}`)
+    }
+    expect(drift).toEqual([])
+  })
+
+  it("re-declares every token under the dark scheme, so the OS decides", () => {
+    for (const name of SHARED) {
+      expect(POPUP_DARK.has(name), `${name} has no dark value`).toBe(true)
+    }
+  })
+})
+
+describe("A1: every colour pair clears WCAG AA", () => {
+  const text: Array<[string, string, string]> = [
+    ["foreground on background", "--foreground", "--background"],
+    ["muted-foreground on background", "--muted-foreground", "--background"],
+    ["foreground on muted", "--foreground", "--muted"],
+    ["muted-foreground on muted (badge, progress)", "--muted-foreground", "--muted"],
+    ["primary-foreground on primary", "--primary-foreground", "--primary"],
+  ]
+  const nonText: Array<[string, string, string]> = [
+    ["ring on background", "--ring", "--background"],
+    ["field-edge on background", "--field-edge", "--background"],
+    ["success-text on muted", "--success-text", "--muted"],
+    ["warning-text on muted", "--warning-text", "--muted"],
+    ["destructive-text on muted", "--destructive-text", "--muted"],
+  ]
+
+  it("clears 4.5:1 for text", () => {
+    const failures: string[] = []
+    for (const [label, one, other] of text) {
+      const light = contrast(token(POPUP_LIGHT, one), token(POPUP_LIGHT, other))
+      const dark = contrast(token(POPUP_DARK, one), token(POPUP_DARK, other))
+      if (light < 4.5) failures.push(`${label} light ${light.toFixed(2)}`)
+      if (dark < 4.5) failures.push(`${label} dark ${dark.toFixed(2)}`)
+    }
+    expect(failures).toEqual([])
+  })
+
+  it("clears 3:1 for a control edge, a focus ring and a status icon", () => {
+    const failures: string[] = []
+    for (const [label, one, other] of nonText) {
+      const light = contrast(token(POPUP_LIGHT, one), token(POPUP_LIGHT, other))
+      const dark = contrast(token(POPUP_DARK, one), token(POPUP_DARK, other))
+      if (light < 3) failures.push(`${label} light ${light.toFixed(2)}`)
+      if (dark < 3) failures.push(`${label} dark ${dark.toFixed(2)}`)
+    }
+    expect(failures).toEqual([])
+  })
+
+  it("reproduces the measured pair rather than trusting the table", () => {
+    // A converter that is wrong in both directions would pass a threshold and fail this.
+    expect(contrast(token(POPUP_LIGHT, "--foreground"), token(POPUP_LIGHT, "--background"))).toBeCloseTo(18.1, 1)
+    expect(contrast(token(POPUP_LIGHT, "--primary-foreground"), token(POPUP_LIGHT, "--primary"))).toBeCloseTo(5.31, 1)
+    expect(contrast(token(POPUP_LIGHT, "--field-edge"), token(POPUP_LIGHT, "--background"))).toBeCloseTo(3.36, 1)
+    expect(contrast(token(POPUP_DARK, "--foreground"), token(POPUP_DARK, "--background"))).toBeCloseTo(16.39, 1)
+    expect(contrast(token(POPUP_DARK, "--muted-foreground"), token(POPUP_DARK, "--muted"))).toBeCloseTo(6.39, 1)
+  })
+})
+
+describe("A1: the stylesheet stays inside the type scale and the review contract", () => {
+  it("declares no font size below 12.5px", () => {
+    const failures: string[] = []
+    for (const match of CSS.matchAll(/font-size:\s*([\d.]+)(rem|px)/g)) {
+      const value = Number(match[1])
+      const px = match[2] === "rem" ? value * 16 : value
+      if (px < 12.5) failures.push(`${match[0]}`)
+    }
+    expect(failures).toEqual([])
+  })
+
+  it("puts no colour literal in the stylesheet outside OKLCH", () => {
+    // The one deliberate exception is `transparent`.
+    expect(/#[0-9a-f]{3,8}\b/i.test(CSS)).toBe(false)
+    expect(/\brgba?\(/i.test(CSS)).toBe(false)
+    expect(/\bhsla?\(/i.test(CSS)).toBe(false)
+  })
+
+  it("gives the review list no box, no inner scroll and no line clamp", () => {
+    const rules = [...CSS.matchAll(/#review-values[^{]*\{([^}]*)\}/g)].map((match) => match[1] ?? "")
+    expect(rules.length).toBeGreaterThan(0)
+    for (const body of rules) {
+      expect(body).not.toContain("max-height")
+      expect(body).not.toContain("overflow")
+      expect(body).not.toContain("-webkit-line-clamp")
+      expect(body).not.toContain("border-radius: 6px")
+    }
+  })
+
+  it("replaces the browser ring with a 2px focus-visible outline", () => {
+    const focus = [...CSS.matchAll(/[^{]*:focus-visible[^{]*\{([^}]*)\}/g)].map((match) => match[1] ?? "")
+    expect(focus.length).toBeGreaterThan(0)
+    for (const body of focus) {
+      expect(body).toContain("outline: 2px solid var(--ring)")
+      expect(body).not.toMatch(/outline:\s*none/)
+    }
+  })
+
+  it("keeps every transition and animation behind reduced-motion: no-preference", () => {
+    const media = /@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{([\s\S]*)\}\s*$/.exec(CSS)
+    expect(media, "no prefers-reduced-motion block").not.toBeNull()
+    const outside = CSS.replace(media?.[0] ?? "", "")
+    expect(outside).not.toMatch(/[\s;{]transition:/)
+    expect(outside).not.toMatch(/[\s;{]animation:/)
+  })
+})
+
+describe("A1: the markup keeps the progress line out of the live region", () => {
+  const parsed = new DOMParser().parseFromString(HTML, "text/html")
+
+  it("announces the status and not the item counter", () => {
+    const status = parsed.getElementById("status")
+    const progressText = parsed.getElementById("progress-text")
+    expect(status?.getAttribute("role")).toBe("status")
+    expect(status?.getAttribute("aria-live")).toBe("polite")
+    expect(progressText).not.toBeNull()
+    expect(progressText?.closest("[aria-live]")).toBeNull()
+    expect(parsed.getElementById("progress")?.closest("[aria-live]")).toBeNull()
+  })
+
+  it("names the progress bar from the line beside it", () => {
+    expect(parsed.getElementById("progress")?.getAttribute("aria-labelledby")).toBe("progress-text")
+  })
+})
