@@ -5,7 +5,7 @@ application form **in the Candidate's own tab**, asks Eve for the values from
 the Candidate's approved answers, fills them, and outlines the required fields
 Eve cannot answer. **The Candidate clicks the employer's Submit.**
 
-This is slice 1. It is unpacked and side-loaded; there is no store listing.
+This is slices 1 and 2: it fills the form and attaches the prepared PDFs. It is unpacked and side-loaded; there is no store listing.
 
 ## Build and side-load
 
@@ -28,19 +28,24 @@ pnpm --filter @eve/extension build   # tsc -> apps/extension/dist
 2. Open the employer's application form in a normal tab.
 3. Click the icon, then **Review values**. Eve reads the form, asks your Eve
    account for the values, and lists every field label with the value it would
-   type. Nothing is filled yet.
+   type. A file field that asks for your resume or cover letter is listed with
+   "will attach the prepared resume PDF" (or cover letter). Nothing is filled or
+   downloaded yet.
 4. Read the list, then press **Fill these values**. Only the refs you reviewed
    are filled. Ordinary values are shown as they will be typed; values whose
    label looks sensitive (gender, sex, sexual orientation, pronouns, race,
    ethnicity, Hispanic/Latino, religion, disability, veteran, citizenship,
    criminal history, social security, salary, date of birth, sponsorship, visa,
-   age) are masked and marked, but still listed.
+   age) are masked and marked, but still listed. On this second click the
+   approved PDFs are downloaded from Eve and attached to their file fields.
 5. Answer (or remove) anything outlined in red, and click the employer's
    **Submit** yourself.
 
 The employer's page and its third-party scripts can read every value that is
-filled. That is why nothing is typed on the first click: the review list is your
-control over what the page gets.
+filled, and the file input exposes the attached PDF to the page exactly as it
+would expose a file you chose yourself. That is why nothing is typed and no
+document is downloaded on the first click: the review list is your control over
+what the page gets.
 
 Eve fills a form only on the tab you invoke it on. Nothing runs on a timer and
 no content script is installed at install time.
@@ -61,13 +66,29 @@ Filled:
   with `input` + `change` events.
 - The reader looks at the form that has a visible submit control, falling back to
   the whole document when no form does. Required fields left empty get a 2px red
-  outline and a count in the popup. A required file input is outlined too, so the
-  missing document is visible, but it is never given a file.
+  outline and a count in the popup.
+- **Documents, PDF only.** A file input is read when its box is visible or when
+  the field container around it is visible and carries text, so a custom uploader
+  that hides its native input is still read. Its label is the real label, then the
+  text above it in that container, then Ashby's `resume`/`cover_letter` id or name,
+  then "File upload"; a look-alike token such as `recvfile` names nothing. A file
+  input whose `accept` excludes PDF is not read, and the filler refuses it again
+  if the page changes `accept` after the review. On the second click, the approved
+  prepared resume or cover letter is downloaded through the Eve tab and attached to
+  the file input the review named, with the same `input` + `change` a real
+  selection raises. The selection is read back by file name and reported as a
+  mismatch if the page refused it. The input is never clicked and no file chooser
+  is opened. Ashby's "Autofill from resume" uploader is skipped by its label, id,
+  name or container text and never receives a file.
 
 Not this slice:
 
-- **No file inputs.** Resume and cover letter are never attached; Eve plans the
-  document answer and the fill drops it. Attach them yourself.
+- **No file chooser and no arbitrary file.** Only the prepared resume and cover
+  letter PDFs are attached, and only after the review's second click. No other
+  file is read from disk, and no DOCX is attached.
+- **No document prefetch on review.** The first click lists what would be
+  attached but downloads nothing, so no document bytes reach the employer page
+  before the Candidate approves.
 - **No Submit and no link.** The extension never clicks Submit, never opens a
   link, and never navigates. It may click a checkbox or radio to set it the way
   you would.
@@ -98,16 +119,19 @@ review step, not the reader, is the final control. Eve matches only an
 Application that can still be applied to (`documents_ready` with no submission or
 a `blocked` one; a queued Application is excluded so a manual fill cannot race the
 worker), and it throttles the fill endpoint to 30 requests a minute per Candidate
-in each api process. The Eve address must be `https://`; plain `http://` is
-accepted only for `localhost` and `127.0.0.1`.
+in each api process. Documents are PDF only and are fetched after the review;
+a failed download is reported as unattached and does not stop the values from
+being filled: the popup names the document and says whether it needs a signed-in
+Eve, a prepared PDF, a smaller file, or attaching by hand. The Eve address must
+be `https://`; plain `http://` is accepted only for `localhost` and `127.0.0.1`.
 
 ## Files
 
 | File | Runs in | Job |
 | --- | --- | --- |
-| `src/background.ts` | service worker | Message router: read the tab, ask Eve, store the plan, fill the approved refs |
-| `src/page.ts` | employer tab (injected) | READ the visible controls; FILL and verify; outline unanswered required fields |
-| `src/eve-bridge.ts` | Eve tab (injected) | `GET /v1/session`, then `POST /v1/extension/fill` with the session cookie |
+| `src/background.ts` | service worker | Message router: read the tab, ask Eve, store the plan, download approved documents, fill the approved refs |
+| `src/page.ts` | employer tab (injected) | READ the visible controls; FILL and verify; attach approved PDFs; outline unanswered required fields |
+| `src/eve-bridge.ts` | Eve tab (injected) | `GET /v1/session`, `POST /v1/extension/fill`, and the prepared PDF download, all with the session cookie |
 | `src/popup.ts`, `src/popup.html` | popup | Connect the Eve origin, review the plan, approve and fill |
 | `src/origin.ts` | popup | https-only origin validation (localhost may be http) |
 | `src/review.ts` | popup | The review list and its sensitive-value mask |
