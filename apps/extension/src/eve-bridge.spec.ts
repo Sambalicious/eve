@@ -243,6 +243,20 @@ describe("the Eve-tab bridge's file name (ADR 0016: a name the Candidate can see
     }
   })
 
+  it("strips C0, DEL and C1 control characters from the name", async () => {
+    // U+0080 to U+009F are Cc, not Cf: the format-character class does not catch them.
+    const cases: Array<[string, string]> = [
+      ["re\u0001sume.pdf", "resume.pdf"],
+      ["re\u007Fsume.pdf", "resume.pdf"],
+      ["\u0080re\u0085su\u009Fme.pdf", "resume.pdf"],
+    ]
+    for (const [sent, expected] of cases) {
+      const name = await nameOf(`attachment; filename="${sent}"`)
+      expect(name).toBe(expected)
+      expect(name).not.toMatch(/\p{Cc}/u)
+    }
+  })
+
   it("falls back to the document's own name when the server's name sanitises to nothing", async () => {
     expect(await nameOf('attachment; filename="///"')).toBe("resume.pdf")
     expect(await nameOf('attachment; filename="\u202E.."')).toBe("resume.pdf")
