@@ -37,9 +37,14 @@ pnpm --filter @eve/extension build   # tsc -> apps/extension/dist
    ethnicity, Hispanic/Latino, religion, disability, veteran, citizenship,
    criminal history, social security, salary, date of birth, sponsorship, visa,
    age) are masked and marked, but still listed. On this second click the
-   approved PDFs are downloaded from Eve and attached to their file fields.
+   values are filled first, then each approved PDF is downloaded from Eve and
+   attached to its file field.
 5. Answer (or remove) anything outlined in red, and click the employer's
    **Submit** yourself.
+
+While a fill runs the popup shows the item in progress and a **Stop** button.
+Stop keeps everything already filled or attached, abandons a download in
+flight, and never submits anything.
 
 The employer's page and its third-party scripts can read every value that is
 filled, and the file input exposes the attached PDF to the page exactly as it
@@ -106,8 +111,15 @@ Not this slice:
   `POST /v1/extension/fill` with the session cookie. Signing out of Eve
   disconnects the extension.
 
-A fill keeps running if the popup closes; the only trace left on the page is the
-red outlines on fields that still need your answer.
+A fill belongs to the background worker, not to the popup. `FILL_APPLY` answers
+at once and the worker steps the page one item at a time (begin, one value,
+then one download-and-attach per document, then finish), writing the run to
+`chrome.storage.session` after every item. The popup only renders that record,
+so closing it mid-fill loses nothing: reopening shows the item in progress, the
+progress, and Stop. A worker that restarts mid-run leaves a record with no loop
+behind it, which is failed as interrupted rather than left hanging. The only
+trace left on the page is what was filled, the attached PDFs, and the red
+outlines on fields that still need your answer.
 
 Limits: one frame (the top document), at most 200 fields per page, password,
 hidden, submit and read-only controls are never read, and an Eve tab must exist
@@ -129,14 +141,33 @@ be `https://`; plain `http://` is accepted only for `localhost` and `127.0.0.1`.
 
 | File | Runs in | Job |
 | --- | --- | --- |
-| `src/background.ts` | service worker | Message router: read the tab, ask Eve, store the plan, download approved documents, fill the approved refs |
-| `src/page.ts` | employer tab (injected) | READ the visible controls; FILL and verify; attach approved PDFs; outline unanswered required fields |
+| `src/background.ts` | service worker | Message router: read the tab, ask Eve, store the plan, then step the approved fill (values first, then each document) and write the run |
+| `src/page.ts` | employer tab (injected) | READ the visible controls; BEGIN, FILL VALUE, ATTACH FILE and FINISH one item at a time; outline unanswered required fields |
 | `src/eve-bridge.ts` | Eve tab (injected) | `GET /v1/session`, `POST /v1/extension/fill`, and the prepared PDF download, all with the session cookie |
-| `src/popup.ts`, `src/popup.html` | popup | Connect the Eve origin, review the plan, approve and fill |
+| `src/popup.ts`, `src/popup.html`, `src/popup.css` | popup | Connect the Eve origin, review the plan, approve it, then render the run and offer Stop |
+| `src/fonts/` | popup | Geist and Bricolage Grotesque `.woff2` files and their OFL licences |
 | `src/origin.ts` | popup | https-only origin validation (localhost may be http) |
 | `src/review.ts` | popup | The review list and its sensitive-value mask |
 | `src/types.d.ts` | compile time | The types that cross those contexts |
 
-`src/page.spec.ts`, `background.spec.ts`, `eve-bridge.spec.ts`, `origin.spec.ts` and
-`review.spec.ts` cover the reader, filler, message router, bridge and review list
-(`pnpm --filter @eve/extension test`).
+`src/page.spec.ts`, `background.spec.ts`, `eve-bridge.spec.ts`, `origin.spec.ts`,
+`review.spec.ts`, `popup.spec.ts`, `assets.spec.ts` and `guardrails.spec.ts` cover
+the reader, filler, message router, bridge, review list, popup renders, the asset
+contract and the never-submit guardrails (`pnpm --filter @eve/extension test`).
+
+## Fonts and licences
+
+The popup bundles its two faces instead of fetching them: the extension has no
+bundler, so the files are copied from the web app's `@fontsource-variable`
+packages (5.3.0) into `src/fonts/` and declared in `popup.css` with
+`font-display: block`.
+
+| Face | File | Licence |
+| --- | --- | --- |
+| Geist (latin, weight 100–900) | `geist-latin-wght-normal.woff2` | SIL OFL 1.1, `OFL-Geist.txt` |
+| Geist (latin-ext, weight 100–900) | `geist-latin-ext-wght-normal.woff2` | SIL OFL 1.1, `OFL-Geist.txt` |
+| Bricolage Grotesque (latin, optical size) | `bricolage-grotesque-latin-opsz-normal.woff2` | SIL OFL 1.1, `OFL-Bricolage-Grotesque.txt` |
+
+Both licence files are the unmodified `LICENSE` from each package. Other scripts
+(Cyrillic, Greek, Vietnamese) are not bundled and fall back to the system stack.
+
