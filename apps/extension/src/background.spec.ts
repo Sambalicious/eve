@@ -11,10 +11,12 @@ type StubOptions = Readonly<{
   pageFields?: EvePageField[]
   fillResult?: EvePageFillResult
   permissions?: boolean
+  downloads?: Partial<Record<EveDocumentKind, EveBridgeDownloadResult>>
+  downloadThrows?: boolean
 }>
 
 const APPLICATION = { id: "6f1c2a4e-0000-4000-8000-000000000001", company: "Acme Payments", roleTitle: "Senior Frontend Engineer" }
-const OK_BRIDGE: EveBridgeResult = { ok: true, status: 200, body: { application: APPLICATION, values: [], unanswered: [] } }
+const OK_BRIDGE: EveBridgeResult = { ok: true, status: 200, body: { application: APPLICATION, values: [], documents: [], unanswered: [] } }
 
 function stubChrome(options: StubOptions = {}) {
   const origin = options.origin === undefined ? "https://eve.example.com" : options.origin
@@ -23,10 +25,12 @@ function stubChrome(options: StubOptions = {}) {
   const createdTab = options.createdTab ?? { id: 3, status: "complete", url: `${origin ?? "https://eve.example.com"}/dashboard` }
   const bridge = options.bridge ?? OK_BRIDGE
   const pageFields = options.pageFields ?? [{ ref: "f0", label: "First name", kind: "text", required: true }]
-  const fillResult = options.fillResult ?? { filled: 1, unanswered: 0, mismatched: [] }
+  const fillResult = options.fillResult ?? { filled: 1, attached: 0, unanswered: 0, mismatched: [] }
+  const downloads = options.downloads ?? {}
   const sentUrls: string[] = []
   const injectedTabs: number[] = []
   const fillCalls: EvePageFillPayload[] = []
+  const downloadCalls: Array<{ applicationId: string; document: EveDocumentKind }> = []
   const sessionStore = new Map<string, unknown>()
   let activeUrl = activeTab?.url ?? ""
   let listener: MessageListener | undefined
@@ -37,7 +41,14 @@ function stubChrome(options: StubOptions = {}) {
       if (injection.files !== undefined) return [{ result: undefined }]
       const args = injection.args ?? []
       if (args.length === 0) return [{ result: pageFields }]
-      const first = args[0] as { url?: string; values?: unknown[] }
+      const first = args[0] as { url?: string; values?: unknown[] } | string
+      if (typeof first === "string") {
+        // A document download: the bridge is called with the Application id and the document kind.
+        if (options.downloadThrows === true) throw new Error("No tab with id")
+        const document = args[1] as EveDocumentKind
+        downloadCalls.push({ applicationId: first, document })
+        return [{ result: downloads[document] ?? { ok: true, name: `${document}.pdf`, type: "application/pdf", base64: btoa("prepared bytes") } }]
+      }
       if (typeof first.url === "string") {
         sentUrls.push(first.url)
         return [{ result: bridge }]
@@ -85,7 +96,15 @@ function stubChrome(options: StubOptions = {}) {
     permissions: { contains: vi.fn(async () => options.permissions ?? true) },
     scripting,
   }
-  return { chrome: stub, sentUrls, injectedTabs, fillCalls, getListener: () => listener, setActiveUrl: (url: string) => (activeUrl = url) }
+  return {
+    chrome: stub,
+    sentUrls,
+    injectedTabs,
+    fillCalls,
+    downloadCalls,
+    getListener: () => listener,
+    setActiveUrl: (url: string) => (activeUrl = url),
+  }
 }
 
 type Stub = ReturnType<typeof stubChrome>
@@ -233,6 +252,7 @@ describe("the background worker (ADR 0016: review first, then fill only what was
             { ref: "f0", value: "Ada", kind: "text" },
             { ref: "f1", value: "ada@example.com", kind: "text" },
           ],
+          documents: [],
           unanswered: [],
         },
       },
@@ -245,6 +265,7 @@ describe("the background worker (ADR 0016: review first, then fill only what was
         { ref: "f0", label: "First name", value: "Ada", kind: "text" },
         { ref: "f1", label: "Email", value: "ada@example.com", kind: "text" },
       ],
+      documents: [],
       unanswered: [],
     })
     // The first click is a review: no value reached the page.
@@ -266,16 +287,27 @@ describe("the background worker (ADR 0016: review first, then fill only what was
             { ref: "f0", value: "Ada", kind: "text" },
             { ref: "f1", value: "ada@example.com", kind: "text" },
           ],
+          documents: [],
           unanswered: [{ ref: "f2", label: "Pronouns", detail: "No Approved Answer." }],
         },
       },
-      fillResult: { filled: 1, unanswered: 0, mismatched: [] },
+      fillResult: { filled: 1, attached: 0, unanswered: 0, mismatched: [] },
     })
     const planned = await plan(stub)
     expect(planned).toMatchObject({ ok: true, values: [{ ref: "f0" }, { ref: "f1" }] })
     expect(stub.fillCalls).toEqual([])
 
-    expect(await apply(stub, ["f1"])).toEqual({ ok: true, application: APPLICATION, fields: 2, filled: 1, unanswered: 0, mismatched: [] })
+    expect(await apply(stub, ["f1"])).toEqual({
+      ok: true,
+      application: APPLICATION,
+      fields: 2,
+      filled: 1,
+      documents: 0,
+      attached: 0,
+      unanswered: 0,
+      mismatched: [],
+      failures: [],
+    })
     expect(stub.fillCalls).toHaveLength(1)
     expect(stub.fillCalls[0]?.values).toEqual([{ ref: "f1", value: "ada@example.com", kind: "text" }])
     // Unanswered refs are still handed to the page so their required outline survives.
@@ -284,7 +316,7 @@ describe("the background worker (ADR 0016: review first, then fill only what was
 
   it("ignores a ref that was never in the plan, so a forged ref fills nothing", async () => {
     const stub = stubChrome({
-      bridge: { ok: true, status: 200, body: { application: APPLICATION, values: [{ ref: "f0", value: "Ada", kind: "text" }], unanswered: [] } },
+      bridge: { ok: true, status: 200, body: { application: APPLICATION, values: [{ ref: "f0", value: "Ada", kind: "text" }], documents: [], unanswered: [] } },
     })
     await plan(stub)
     expect(await apply(stub, ["f9"])).toEqual({ ok: false, error: "No reviewed values were approved. Nothing was filled." })
@@ -299,7 +331,7 @@ describe("the background worker (ADR 0016: review first, then fill only what was
 
   it("refuses to apply after the tab moved to another page", async () => {
     const stub = stubChrome({
-      bridge: { ok: true, status: 200, body: { application: APPLICATION, values: [{ ref: "f0", value: "Ada", kind: "text" }], unanswered: [] } },
+      bridge: { ok: true, status: 200, body: { application: APPLICATION, values: [{ ref: "f0", value: "Ada", kind: "text" }], documents: [], unanswered: [] } },
     })
     await plan(stub)
     stub.setActiveUrl("https://employer.example/other")
@@ -307,9 +339,199 @@ describe("the background worker (ADR 0016: review first, then fill only what was
     expect(stub.fillCalls).toEqual([])
   })
 
+  it("downloads only the approved documents and hands them to the page filler", async () => {
+    const stub = stubChrome({
+      pageFields: [
+        { ref: "f0", label: "First name", kind: "text", required: true },
+        { ref: "f1", label: "Resume", kind: "file", required: true },
+        { ref: "f2", label: "Cover Letter", kind: "file", required: false },
+      ],
+      bridge: {
+        ok: true,
+        status: 200,
+        body: {
+          application: APPLICATION,
+          values: [{ ref: "f0", value: "Ada", kind: "text" }],
+          documents: [
+            { ref: "f1", document: "resume" },
+            { ref: "f2", document: "cover_letter" },
+          ],
+          unanswered: [],
+        },
+      },
+      fillResult: { filled: 1, attached: 1, unanswered: 0, mismatched: [] },
+      downloads: { resume: { ok: true, name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume") } },
+    })
+    const planned = await plan(stub)
+    expect(planned).toMatchObject({
+      ok: true,
+      documents: [
+        { ref: "f1", label: "Resume", document: "resume" },
+        { ref: "f2", label: "Cover Letter", document: "cover_letter" },
+      ],
+    })
+    // The first click reviews documents; it downloads nothing.
+    expect(stub.downloadCalls).toEqual([])
+
+    expect(await apply(stub, ["f0", "f1"])).toEqual({
+      ok: true,
+      application: APPLICATION,
+      fields: 3,
+      filled: 1,
+      documents: 1,
+      attached: 1,
+      unanswered: 0,
+      mismatched: [],
+      failures: [],
+    })
+    expect(stub.downloadCalls).toEqual([{ applicationId: APPLICATION.id, document: "resume" }])
+    expect(stub.fillCalls[0]?.documents).toEqual([
+      { ref: "f1", name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume") },
+    ])
+  })
+
+  it("reports a failed download as unattached and keeps filling the scalar values", async () => {
+    const stub = stubChrome({
+      pageFields: [
+        { ref: "f0", label: "First name", kind: "text", required: true },
+        { ref: "f1", label: "Resume", kind: "file", required: true },
+      ],
+      bridge: {
+        ok: true,
+        status: 200,
+        body: {
+          application: APPLICATION,
+          values: [{ ref: "f0", value: "Ada", kind: "text" }],
+          documents: [{ ref: "f1", document: "resume" }],
+          unanswered: [],
+        },
+      },
+      fillResult: { filled: 1, attached: 0, unanswered: 0, mismatched: [] },
+      downloads: { resume: { ok: false, status: 404, error: "not_available" } },
+    })
+    await plan(stub)
+    expect(await apply(stub, ["f0", "f1"])).toEqual({
+      ok: true,
+      application: APPLICATION,
+      fields: 2,
+      filled: 1,
+      documents: 1,
+      attached: 0,
+      unanswered: 0,
+      mismatched: [],
+      failures: [{ ref: "f1", reason: "not_available" }],
+    })
+    // The scalar value still reached the page; the failed document simply has no payload.
+    expect(stub.fillCalls[0]?.values).toEqual([{ ref: "f0", value: "Ada", kind: "text" }])
+    expect(stub.fillCalls[0]?.documents).toEqual([])
+  })
+
+  it("keeps filling the scalar values and removes the plan when the bridge throws (the Eve tab was closed)", async () => {
+    const stub = stubChrome({
+      pageFields: [
+        { ref: "f0", label: "First name", kind: "text", required: true },
+        { ref: "f1", label: "Resume", kind: "file", required: true },
+      ],
+      bridge: {
+        ok: true,
+        status: 200,
+        body: {
+          application: APPLICATION,
+          values: [{ ref: "f0", value: "Ada", kind: "text" }],
+          documents: [{ ref: "f1", document: "resume" }],
+          unanswered: [],
+        },
+      },
+      fillResult: { filled: 1, attached: 0, unanswered: 0, mismatched: [] },
+      downloadThrows: true,
+    })
+    await plan(stub)
+    expect(await apply(stub, ["f0", "f1"])).toEqual({
+      ok: true,
+      application: APPLICATION,
+      fields: 2,
+      filled: 1,
+      documents: 1,
+      attached: 0,
+      unanswered: 0,
+      mismatched: [],
+      failures: [{ ref: "f1", reason: "unattached" }],
+    })
+    // The scalar fill still ran, with no document payload, and the plan is gone after exactly one use.
+    expect(stub.fillCalls[0]?.values).toEqual([{ ref: "f0", value: "Ada", kind: "text" }])
+    expect(stub.fillCalls[0]?.documents).toEqual([])
+    expect(await apply(stub, ["f0", "f1"])).toEqual({ ok: false, error: "The review expired. Review the values again." })
+  })
+
+  it("reports a signed-out document download as signed_out, and still fills the values", async () => {
+    const stub = stubChrome({
+      pageFields: [
+        { ref: "f0", label: "First name", kind: "text", required: true },
+        { ref: "f1", label: "Resume", kind: "file", required: true },
+      ],
+      bridge: {
+        ok: true,
+        status: 200,
+        body: {
+          application: APPLICATION,
+          values: [{ ref: "f0", value: "Ada", kind: "text" }],
+          documents: [{ ref: "f1", document: "resume" }],
+          unanswered: [],
+        },
+      },
+      downloads: { resume: { ok: false, status: 401, error: "unauthorized" } },
+    })
+    await plan(stub)
+    expect(await apply(stub, ["f0", "f1"])).toMatchObject({ ok: true, filled: 1, attached: 0, failures: [{ ref: "f1", reason: "signed_out" }] })
+    expect(stub.fillCalls[0]?.values).toEqual([{ ref: "f0", value: "Ada", kind: "text" }])
+  })
+
+  it("reports a document the bridge found too large as too_large", async () => {
+    const stub = stubChrome({
+      pageFields: [
+        { ref: "f0", label: "First name", kind: "text", required: true },
+        { ref: "f1", label: "Resume", kind: "file", required: true },
+      ],
+      bridge: {
+        ok: true,
+        status: 200,
+        body: {
+          application: APPLICATION,
+          values: [{ ref: "f0", value: "Ada", kind: "text" }],
+          documents: [{ ref: "f1", document: "resume" }],
+          unanswered: [],
+        },
+      },
+      downloads: { resume: { ok: false, status: 200, error: "too_large" } },
+    })
+    await plan(stub)
+    expect(await apply(stub, ["f0", "f1"])).toMatchObject({ ok: true, attached: 0, failures: [{ ref: "f1", reason: "too_large" }] })
+  })
+  it("keeps the plan one-shot after a document fill", async () => {
+    const stub = stubChrome({
+      pageFields: [{ ref: "f1", label: "Resume", kind: "file", required: true }],
+      bridge: {
+        ok: true,
+        status: 200,
+        body: {
+          application: APPLICATION,
+          values: [],
+          documents: [{ ref: "f1", document: "resume" }],
+          unanswered: [],
+        },
+      },
+      fillResult: { filled: 0, attached: 1, unanswered: 0, mismatched: [] },
+    })
+    await plan(stub)
+    expect(await apply(stub, ["f1"])).toMatchObject({ ok: true, documents: 1, attached: 1 })
+    expect(await apply(stub, ["f1"])).toEqual({ ok: false, error: "The review expired. Review the values again." })
+    expect(stub.downloadCalls).toHaveLength(1)
+    expect(stub.fillCalls).toHaveLength(1)
+  })
+
   it("returns application null from the plan when the page is not an Eve application", async () => {
-    const stub = stubChrome({ bridge: { ok: true, status: 200, body: { application: null, values: [], unanswered: [] } } })
-    expect(await plan(stub)).toEqual({ ok: true, application: null, fields: 1, values: [], unanswered: [] })
+    const stub = stubChrome({ bridge: { ok: true, status: 200, body: { application: null, values: [], documents: [], unanswered: [] } } })
+    expect(await plan(stub)).toEqual({ ok: true, application: null, fields: 1, values: [], documents: [], unanswered: [] })
     expect(stub.fillCalls).toEqual([])
   })
 })

@@ -9,6 +9,15 @@
 
 type EveFieldKind = "text" | "textarea" | "select" | "radio" | "checkbox" | "file"
 
+/** The prepared documents the extension may attach (contract `extensionFillDocumentKindSchema`). */
+type EveDocumentKind = "resume" | "cover_letter"
+
+/** One document answer Eve planned for a file input, as the API returns it. */
+interface EveFillDocument {
+  ref: string
+  document: EveDocumentKind
+}
+
 /** One control as the employer page's reader saw it (the API's `extensionFillFieldSchema`). */
 interface EvePageField {
   ref: string
@@ -32,6 +41,19 @@ interface EveFillPlanValue extends EvePageValue {
   label: string
 }
 
+/** One planned document as the popup reviews it: the page's label and which prepared PDF goes there. */
+interface EveFillPlanDocument extends EveFillDocument {
+  label: string
+}
+
+/** A downloaded document, handed to the page filler after both clicks. */
+interface EvePageDocument {
+  ref: string
+  name: string
+  type: string
+  base64: string
+}
+
 /** A control Eve could not answer, with the Candidate-facing reason when Eve sent one. */
 interface EvePageUnanswered {
   ref: string
@@ -41,12 +63,15 @@ interface EvePageUnanswered {
 
 interface EvePageFillPayload {
   values: EvePageValue[]
+  /** The approved documents whose download succeeded; a failed download simply has no entry. */
+  documents?: EvePageDocument[]
   unanswered: EvePageUnanswered[]
 }
 
-/** What the filler did: values it set and verified, required fields left empty, and refs whose read-back differed. */
+/** What the filler did: values set and verified, documents attached and verified, required fields left empty, and refs whose read-back differed. */
 interface EvePageFillResult {
   filled: number
+  attached: number
   unanswered: number
   mismatched: string[]
 }
@@ -71,17 +96,24 @@ interface EveFillApplication {
 interface EveFillResponseBody {
   application: EveFillApplication | null
   values: EvePageValue[]
+  documents: EveFillDocument[]
   unanswered: EvePageUnanswered[]
 }
 
-type EveBridgeError = "unauthorized" | "session" | "csrf" | "fill" | "network"
+type EveBridgeError = "unauthorized" | "session" | "csrf" | "fill" | "download" | "network" | "forbidden" | "not_available" | "too_large"
 
 type EveBridgeResult =
   | { ok: true; status: number; body: EveFillResponseBody }
   | { ok: false; status: number; error: EveBridgeError }
 
+/** One prepared document as the bridge downloaded it: name from the server, bytes as base64. */
+type EveBridgeDownloadResult =
+  | { ok: true; name: string; type: string; base64: string }
+  | { ok: false; status: number; error: EveBridgeError }
+
 interface EveBridgeApi {
   fill(body: EveFillBody): Promise<EveBridgeResult>
+  download(applicationId: string, document: EveDocumentKind): Promise<EveBridgeDownloadResult>
 }
 
 /** The popup's first request: read the page and ask Eve what it would type, without typing anything. */
@@ -99,6 +131,7 @@ interface EveStoredFillPlan {
   fields: number
   application: EveFillApplication
   values: EveFillPlanValue[]
+  documents: EveFillPlanDocument[]
   unanswered: EvePageUnanswered[]
 }
 
@@ -109,12 +142,22 @@ type EveFillPlanSummary =
       application: EveFillApplication
       fields: number
       values: EveFillPlanValue[]
+      documents: EveFillPlanDocument[]
       unanswered: EvePageUnanswered[]
     }
-  | { ok: true; application: null; fields: number; values: []; unanswered: [] }
+  | { ok: true; application: null; fields: number; values: []; documents: []; unanswered: [] }
   | { ok: false; error: string }
 
-/** The background's answer to FILL_APPLY. */
+/** Why a reviewed document did not reach the page. The popup turns each into one sentence. */
+type EveDocumentFailureReason = "signed_out" | "not_available" | "too_large" | "unattached"
+
+/** One approved document that stayed unattached, by ref. Never carries a byte. */
+interface EveDocumentFailure {
+  ref: string
+  reason: EveDocumentFailureReason
+}
+
+/** The background's answer to FILL_APPLY. `documents` were approved; `attached` actually landed on the page. */
 type EveFillSummary =
-  | { ok: true; application: EveFillApplication; fields: number; filled: number; unanswered: number; mismatched: string[] }
+  | { ok: true; application: EveFillApplication; fields: number; filled: number; documents: number; attached: number; unanswered: number; mismatched: string[]; failures: EveDocumentFailure[] }
   | { ok: false; error: string }

@@ -1,21 +1,29 @@
 import { z } from "zod"
 
 /**
- * ADR 0016, slice 1: the browser extension reports the employer form it read
- * in the Candidate's own tab, and Eve answers with the values it may type in.
+ * ADR 0016: the browser extension reports the employer form it read in the
+ * Candidate's own tab, and Eve answers with the values it may type in and the
+ * prepared documents it may attach.
  *
  * The extension never sends an answer, only what it saw: every `label` is page
  * text, so it is capped and classified exactly as the automatic path classifies
  * a label. The response is a plan, not a write: no Application, attempt, event
  * or ledger row changes, and the Candidate still clicks the employer's Submit.
+ * `values` never carries a document; a document answer is named in `documents`,
+ * and the file itself is fetched separately from the download route. No bytes
+ * cross this endpoint.
  */
 
 /** The one extension route (ADR 0016 "One new endpoint"), behind the session cookie and `x-csrf-token`. */
 export const EXTENSION_FILL_PATH = "/v1/extension/fill"
 
-/** A page's control kinds. File inputs are read, never filled, in this slice. */
+/** A page's control kinds. A file input is read, then attached after the review. */
 export const extensionFillFieldKindSchema = z.enum(["text", "textarea", "select", "radio", "checkbox", "file"])
 export type ExtensionFillFieldKind = z.infer<typeof extensionFillFieldKindSchema>
+
+/** The prepared documents ADR 0016 may attach, by their download route's name. */
+export const extensionFillDocumentKindSchema = z.enum(["resume", "cover_letter"])
+export type ExtensionFillDocumentKind = z.infer<typeof extensionFillDocumentKindSchema>
 
 /** ADR 0016: "Field labels are treated as untrusted text and capped." */
 export const EXTENSION_FILL_MAX_URL_LENGTH = 2048
@@ -76,6 +84,20 @@ export const extensionFillValueSchema = z
   .strict()
 export type ExtensionFillValue = z.infer<typeof extensionFillValueSchema>
 
+/**
+ * One document answer, matched to the file input that asked for it. `ref` is
+ * the page handle the filler attaches the file to. The page's own label never
+ * travels back: the background already joined it from the read, and the
+ * extension attaches the prepared PDF without naming a file.
+ */
+export const extensionFillDocumentSchema = z
+  .object({
+    ref: z.string().min(1).max(EXTENSION_FILL_MAX_REF_LENGTH),
+    document: extensionFillDocumentKindSchema,
+  })
+  .strict()
+export type ExtensionFillDocument = z.infer<typeof extensionFillDocumentSchema>
+
 /** A control the plan could not answer, for the Candidate to fill in or answer in Eve. */
 export const extensionFillUnansweredSchema = z
   .object({
@@ -91,6 +113,7 @@ export const extensionFillResponseSchema = z
   .object({
     application: extensionFillApplicationSchema.nullable(),
     values: z.array(extensionFillValueSchema),
+    documents: z.array(extensionFillDocumentSchema).max(EXTENSION_FILL_MAX_FIELDS),
     unanswered: z.array(extensionFillUnansweredSchema),
   })
   .strict()

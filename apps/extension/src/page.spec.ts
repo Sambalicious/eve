@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // The reader/filler installs itself on `globalThis`; importing it is the whole setup.
 import "./page.js"
@@ -58,7 +58,26 @@ afterEach(() => {
   Object.defineProperty(window, "scrollX", { configurable: true, value: 0 })
   Object.defineProperty(window, "scrollY", { configurable: true, value: 0 })
   Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 0 })
+  vi.unstubAllGlobals()
 })
+
+/** jsdom has no DataTransfer: the filler only needs the FileList a real selection would produce. */
+class StubDataTransfer {
+  readonly files: File[] = []
+  readonly items = { add: (file: File) => this.files.push(file) }
+}
+
+/** jsdom's `files` is read-only; a file input a page can really accept holds what the filler assigned. */
+function acceptFiles(input: HTMLInputElement): void {
+  let files: FileList | null = null
+  Object.defineProperty(input, "files", {
+    configurable: true,
+    get: () => files,
+    set: (value: FileList | null) => {
+      files = value
+    },
+  })
+}
 
 /** jsdom has no layout engine: a test that measures gives the document and its controls a box. */
 function rect(x: number, y: number, width: number, height: number): DOMRect {
@@ -198,6 +217,83 @@ describe("the page reader (ADR 0016: the extension reads labels with its own cop
     place(document.querySelector('label[for="gender"]') as HTMLElement)
     place(document.getElementById("gender") as HTMLElement, rect(10, 10, 1, 1))
     expect(page().read()).toEqual([{ ref: "f0", label: "I agree", kind: "checkbox", required: false }])
+  })
+
+  it("reads a custom uploader's 0x0 input when its field container is visible and has text", () => {
+    document.body.innerHTML = `
+      <form>
+        <div class="field" id="resume-field">
+          <h3>Resume</h3>
+          <input type="file" id="_systemfield_resume" name="_systemfield_resume" style="width: 0; height: 0; opacity: 0" />
+        </div>
+      </form>
+    `
+    showLayout()
+    const input = document.getElementById("_systemfield_resume") as HTMLInputElement
+    Object.defineProperty(input, "getBoundingClientRect", { configurable: true, value: () => rect(0, 0, 0, 0) })
+    Object.defineProperty(input, "checkVisibility", { configurable: true, value: () => false })
+    place(document.getElementById("resume-field") as HTMLElement)
+    expect(page().read()).toEqual([{ ref: "f0", label: "Resume", kind: "file", required: false }])
+  })
+
+  it("does not read a file input inside an off-screen, zero-size container with no visible text", () => {
+    document.body.innerHTML = `
+      <form>
+        <div id="trap" style="width: 0; height: 0; overflow: hidden">
+          <input type="file" id="_systemfield_resume" />
+        </div>
+        <label for="seen">Seen</label><input id="seen" />
+      </form>
+    `
+    showLayout()
+    Object.defineProperty(document.getElementById("_systemfield_resume") as HTMLElement, "checkVisibility", { configurable: true, value: () => false })
+    expect(page().read().map((field) => field.label)).toEqual(["Seen"])
+  })
+
+  it("names a file input from its id or name tokens, and not from a look-alike token", () => {
+    document.body.innerHTML = `
+      <form>
+        <input type="file" id="_systemfield_resume" name="_systemfield_resume" />
+        <input type="file" id="cover_letter" name="cover_letter" />
+        <input type="file" id="recvfile" name="recvfile" />
+        <input type="file" id="discover_more" name="discover_more" />
+      </form>
+    `
+    expect(page().read().map((field) => field.label)).toEqual(["Resume", "Cover letter", "File upload", "File upload"])
+  })
+
+  it("does not label a later file input Resume because a Resume field came before it", () => {
+    document.body.innerHTML = `
+      <form>
+        <div class="field"><h3>Resume</h3><input type="file" id="_systemfield_resume" /></div>
+        <div class="field"><h3>Other documents</h3><input type="file" id="other-upload" /></div>
+      </form>
+    `
+    expect(page().read().map((field) => field.label)).toEqual(["Resume", "Other documents"])
+  })
+
+  it("skips the autofill uploader by its heading and by its id", () => {
+    document.body.innerHTML = `
+      <form>
+        <div class="field"><h3>Autofill from resume</h3><input type="file" id="upload-document" /></div>
+        <div class="field"><h3>Portfolio</h3><input type="file" id="_systemfield_autofill" /></div>
+      </form>
+    `
+    expect(page().read().map((field) => field.label)).toEqual([])
+  })
+
+  it("reads a file input only when its accept lets a PDF through", () => {
+    document.body.innerHTML = `
+      <form>
+        <input type="file" name="docx" accept=".docx" />
+        <input type="file" name="images" accept="image/*" />
+        <input type="file" name="pdf-ext" accept=".pdf" />
+        <input type="file" name="pdf-type" accept="application/pdf" />
+        <input type="file" name="any" accept="" />
+        <input type="file" name="wild" accept="*/*" />
+      </form>
+    `
+    expect(page().read().map((field) => field.label)).toEqual(["File upload", "File upload", "File upload", "File upload"])
   })
 
   it("fills a field below the fold, which a viewport test would wrongly hide", () => {
@@ -346,7 +442,7 @@ describe("the page filler", () => {
       unanswered: [],
     })
 
-    expect(result).toEqual({ filled: 3, unanswered: 1, mismatched: [] })
+    expect(result).toEqual({ filled: 3, attached: 0, unanswered: 1, mismatched: [] })
     expect((document.getElementById("first") as HTMLInputElement).value).toBe("Ada")
     expect((document.getElementById("office") as HTMLSelectElement).value).toBe("Abuja")
     expect((document.querySelector('input[value="no"]') as HTMLInputElement).checked).toBe(true)
@@ -369,7 +465,7 @@ describe("the page filler", () => {
     const city = document.getElementById("city") as HTMLInputElement
     expect(city.style.outline).toBe("2px solid #b42318")
     city.value = "Lagos"
-    expect(await page().fill({ values: [], unanswered: [] })).toEqual({ filled: 0, unanswered: 0, mismatched: [] })
+    expect(await page().fill({ values: [], unanswered: [] })).toEqual({ filled: 0, attached: 0, unanswered: 0, mismatched: [] })
     expect(city.style.outline).toBe("")
   })
 
@@ -391,11 +487,130 @@ describe("the page filler", () => {
     expect(input.files?.length ?? 0).toBe(0)
   })
 
+  it("attaches a prepared document through a DataTransfer, raises input and change, and verifies the name", async () => {
+    document.body.innerHTML = '<form><div class="field"><h3>Resume</h3><input type="file" id="_systemfield_resume" style="width: 0; height: 0" /></div></form>'
+    const input = document.getElementById("_systemfield_resume") as HTMLInputElement
+    acceptFiles(input)
+    vi.stubGlobal("DataTransfer", StubDataTransfer)
+    const events: string[] = []
+    document.addEventListener("input", (event) => events.push(event.type))
+    document.addEventListener("change", (event) => events.push(event.type))
+
+    expect(page().read().map((field) => field.label)).toEqual(["Resume"])
+    const result = await page().fill({
+      values: [],
+      documents: [{ ref: "f0", name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume bytes") }],
+      unanswered: [],
+    })
+
+    expect(result).toEqual({ filled: 0, attached: 1, unanswered: 0, mismatched: [] })
+    expect(input.files?.[0]?.name).toBe("Ada Okafor - Resume.pdf")
+    expect(input.files?.[0]?.type).toBe("application/pdf")
+    expect(events).toEqual(["input", "change"])
+  })
+
+  /**
+   * jsdom does not cascade a container's `display: none` into its child's
+   * computed style; a real browser's `checkVisibility` does, so the fixture
+   * stands in for the layout engine the extension actually runs on.
+   */
+  function hideBehind(container: HTMLElement, input: HTMLElement): void {
+    container.style.display = "none"
+    Object.defineProperty(input, "checkVisibility", { configurable: true, value: () => container.style.display !== "none" })
+  }
+
+  it("skips a document whose uploader was hidden after the read, and still attaches to the visible one", async () => {
+    document.body.innerHTML = `
+      <form>
+        <div id="resume-field"><h3>Resume</h3><input type="file" id="resume" /></div>
+        <div id="letter-field"><h3>Cover letter</h3><input type="file" id="letter" /></div>
+      </form>
+    `
+    const resume = document.getElementById("resume") as HTMLInputElement
+    const letter = document.getElementById("letter") as HTMLInputElement
+    acceptFiles(resume)
+    acceptFiles(letter)
+    vi.stubGlobal("DataTransfer", StubDataTransfer)
+    // The Candidate reviewed both uploaders; the page hides one before the fill.
+    expect(page().read().map((field) => field.label)).toEqual(["Resume", "Cover letter"])
+    hideBehind(document.getElementById("resume-field") as HTMLElement, resume)
+
+    const result = await page().fill({
+      values: [],
+      documents: [
+        { ref: "f0", name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume bytes") },
+        { ref: "f1", name: "Ada Okafor - Cover Letter.pdf", type: "application/pdf", base64: btoa("letter bytes") },
+      ],
+      unanswered: [],
+    })
+
+    // The hidden uploader is reported exactly like a typed value that fails the same check.
+    expect(result).toEqual({ filled: 0, attached: 1, unanswered: 0, mismatched: ["f0"] })
+    expect(resume.files?.length ?? 0).toBe(0)
+    expect(letter.files?.[0]?.name).toBe("Ada Okafor - Cover Letter.pdf")
+  })
+
+  it("reports a document the page renamed or a ref it never read as mismatched", async () => {
+    document.body.innerHTML = '<form><input type="file" id="_systemfield_resume" /></form>'
+    const input = document.getElementById("_systemfield_resume") as HTMLInputElement
+    acceptFiles(input)
+    // The assignment reaches the input but the page keeps a different file.
+    vi.stubGlobal(
+      "DataTransfer",
+      class {
+        readonly files = [new File(["x"], "renamed.pdf", { type: "application/pdf" })]
+        readonly items = { add: () => undefined }
+      }
+    )
+    page().read()
+    const result = await page().fill({
+      values: [],
+      documents: [
+        { ref: "f0", name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume bytes") },
+        { ref: "f9", name: "Ada Okafor - Cover Letter.pdf", type: "application/pdf", base64: btoa("letter bytes") },
+      ],
+      unanswered: [],
+    })
+    expect(result).toEqual({ filled: 0, attached: 0, unanswered: 0, mismatched: ["f0", "f9"] })
+  })
+
+  it("refuses to attach a document to an input whose accept excludes a PDF", async () => {
+    document.body.innerHTML = '<form><input type="file" id="attachment" accept=".pdf" /></form>'
+    const input = document.getElementById("attachment") as HTMLInputElement
+    acceptFiles(input)
+    vi.stubGlobal("DataTransfer", StubDataTransfer)
+    expect(page().read()).toEqual([{ ref: "f0", label: "File upload", kind: "file", required: false }])
+    // The page may have changed its accept between the read and the fill.
+    input.setAttribute("accept", ".docx")
+    const result = await page().fill({
+      values: [],
+      documents: [{ ref: "f0", name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume bytes") }],
+      unanswered: [],
+    })
+    expect(result).toEqual({ filled: 0, attached: 0, unanswered: 0, mismatched: ["f0"] })
+    expect(input.files?.length ?? 0).toBe(0)
+  })
+
+  it("never clicks a file input or opens a file chooser", async () => {
+    document.body.innerHTML = '<form><div class="field"><h3>Resume</h3><input type="file" id="_systemfield_resume" /></div></form>'
+    const input = document.getElementById("_systemfield_resume") as HTMLInputElement
+    acceptFiles(input)
+    vi.stubGlobal("DataTransfer", StubDataTransfer)
+    const click = vi.spyOn(HTMLInputElement.prototype, "click")
+    page().read()
+    await page().fill({
+      values: [],
+      documents: [{ ref: "f0", name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume bytes") }],
+      unanswered: [],
+    })
+    expect(click).not.toHaveBeenCalled()
+    click.mockRestore()
+  })
   it("selects a select option by its value when no option text matches", async () => {
     document.body.innerHTML = '<form><label for="country">Country</label><select id="country"><option value="ng">Nigeria</option><option value="gh">Ghana</option></select></form>'
     page().read()
     const result = await page().fill({ values: [{ ref: "f0", value: "gh", kind: "select" }], unanswered: [] })
-    expect(result).toEqual({ filled: 1, unanswered: 0, mismatched: [] })
+    expect(result).toEqual({ filled: 1, attached: 0, unanswered: 0, mismatched: [] })
     expect((document.getElementById("country") as HTMLSelectElement).value).toBe("gh")
   })
 
@@ -414,7 +629,7 @@ describe("the page filler", () => {
     })
     page().read()
     const result = await page().fill({ values: [{ ref: "f0", value: "yes", kind: "checkbox" }], unanswered: [] })
-    expect(result).toEqual({ filled: 1, unanswered: 0, mismatched: [] })
+    expect(result).toEqual({ filled: 1, attached: 0, unanswered: 0, mismatched: [] })
     expect(state).toBe(true)
     expect(box.checked).toBe(true)
   })
@@ -428,7 +643,7 @@ describe("the page filler", () => {
     })
     page().read()
     const result = await page().fill({ values: [{ ref: "f0", value: "true", kind: "checkbox" }], unanswered: [] })
-    expect(result).toEqual({ filled: 1, unanswered: 0, mismatched: [] })
+    expect(result).toEqual({ filled: 1, attached: 0, unanswered: 0, mismatched: [] })
     expect(clicks).toBe(0)
     expect(box.checked).toBe(true)
   })
@@ -437,7 +652,7 @@ describe("the page filler", () => {
     document.body.innerHTML = '<form><label for="agree">I agree</label><input id="agree" type="checkbox" /></form>'
     page().read()
     const result = await page().fill({ values: [{ ref: "f0", value: "maybe", kind: "checkbox" }], unanswered: [] })
-    expect(result).toEqual({ filled: 0, unanswered: 0, mismatched: ["f0"] })
+    expect(result).toEqual({ filled: 0, attached: 0, unanswered: 0, mismatched: ["f0"] })
     expect((document.getElementById("agree") as HTMLInputElement).checked).toBe(false)
   })
 
@@ -456,7 +671,7 @@ describe("the page filler", () => {
     // The hidden control kept no ref, so f0 now names B and B is the only control filled.
     expect(hidden.getAttribute("data-eve-ref")).toBeNull()
     const result = await page().fill({ values: [{ ref: "f0", value: "bee", kind: "text" }], unanswered: [] })
-    expect(result).toEqual({ filled: 1, unanswered: 0, mismatched: [] })
+    expect(result).toEqual({ filled: 1, attached: 0, unanswered: 0, mismatched: [] })
     expect(hidden.value).toBe("")
     expect((document.getElementById("b") as HTMLInputElement).value).toBe("bee")
   })
@@ -469,7 +684,7 @@ describe("the page filler", () => {
     decoy.setAttribute("aria-label", "Decoy")
     document.querySelector("form")?.append(decoy)
     const result = await page().fill({ values: [{ ref: "f0", value: "Ada", kind: "text" }], unanswered: [] })
-    expect(result).toEqual({ filled: 1, unanswered: 0, mismatched: [] })
+    expect(result).toEqual({ filled: 1, attached: 0, unanswered: 0, mismatched: [] })
     expect((document.getElementById("a") as HTMLInputElement).value).toBe("Ada")
     expect(decoy.value).toBe("")
   })
@@ -481,7 +696,7 @@ describe("the page filler", () => {
     // The re-read gives f0 to B; A stays in the DOM but is no longer in the map.
     expect(page().read().map((field) => field.label)).toEqual(["B"])
     const result = await page().fill({ values: [{ ref: "f0", value: "bee", kind: "text" }], unanswered: [] })
-    expect(result).toEqual({ filled: 1, unanswered: 0, mismatched: [] })
+    expect(result).toEqual({ filled: 1, attached: 0, unanswered: 0, mismatched: [] })
     expect((document.getElementById("a") as HTMLInputElement).value).toBe("")
     expect((document.getElementById("b") as HTMLInputElement).value).toBe("bee")
   })

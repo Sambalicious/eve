@@ -7,6 +7,8 @@ import {
   EXTENSION_FILL_MAX_OPTIONS,
   EXTENSION_FILL_MAX_REF_LENGTH,
   EXTENSION_FILL_MAX_URL_LENGTH,
+  extensionFillDocumentKindSchema,
+  extensionFillDocumentSchema,
   extensionFillFieldSchema,
   extensionFillRequestSchema,
   extensionFillResponseSchema,
@@ -80,7 +82,7 @@ describe("extensionFillRequestSchema (ADR 0016)", () => {
 
 describe("extensionFillResponseSchema (ADR 0016)", () => {
   it("accepts no match with empty arrays", () => {
-    const body = { application: null, values: [], unanswered: [] }
+    const body = { application: null, values: [], documents: [], unanswered: [] }
     expect(extensionFillResponseSchema.parse(body)).toEqual(body)
   })
 
@@ -88,28 +90,62 @@ describe("extensionFillResponseSchema (ADR 0016)", () => {
     const body = {
       application: { id: "6f1c2a4e-0000-4000-8000-000000000001", company: "Acme Payments", roleTitle: "Senior Frontend Engineer" },
       values: [{ ref: "f0", value: "Ada", kind: "text" }],
+      documents: [],
       unanswered: [{ ref: "f1", label: "What is your favourite colour?", detail: "The form asks \"What is your favourite colour?\" and you have no Approved Answer for it. Nothing was guessed." }],
     }
     expect(extensionFillResponseSchema.parse(body)).toEqual(body)
+  })
+
+  it("accepts a resume and a cover letter as documents, with no label and no bytes", () => {
+    const body = {
+      application: { id: "6f1c2a4e-0000-4000-8000-000000000001", company: "Acme Payments", roleTitle: "Senior Frontend Engineer" },
+      values: [{ ref: "f0", value: "Ada", kind: "text" }],
+      documents: [
+        { ref: "f1", document: "resume" },
+        { ref: "f2", document: "cover_letter" },
+      ],
+      unanswered: [],
+    }
+    expect(extensionFillResponseSchema.parse(body)).toEqual(body)
+    expect(JSON.stringify(body)).not.toContain("base64")
   })
 
   it("accepts a null unanswered detail", () => {
     const body = {
       application: null,
       values: [],
+      documents: [],
       unanswered: [{ ref: "f1", label: "A field", detail: null }],
     }
     expect(extensionFillResponseSchema.parse(body)).toEqual(body)
   })
 
   it("accepts a null company and role title, and requires a uuid Application ID", () => {
-    expect(extensionFillResponseSchema.safeParse({ application: { id: "6f1c2a4e-0000-4000-8000-000000000001", company: null, roleTitle: null }, values: [], unanswered: [] }).success).toBe(true)
-    expect(extensionFillResponseSchema.safeParse({ application: { id: "not-a-uuid", company: null, roleTitle: null }, values: [], unanswered: [] }).success).toBe(false)
+    expect(extensionFillResponseSchema.safeParse({ application: { id: "6f1c2a4e-0000-4000-8000-000000000001", company: null, roleTitle: null }, values: [], documents: [], unanswered: [] }).success).toBe(true)
+    expect(extensionFillResponseSchema.safeParse({ application: { id: "not-a-uuid", company: null, roleTitle: null }, values: [], documents: [], unanswered: [] }).success).toBe(false)
   })
 
   it("refuses extra keys and a value without its kind", () => {
-    expect(extensionFillResponseSchema.safeParse({ application: null, values: [], unanswered: [], attempt: "x" }).success).toBe(false)
-    expect(extensionFillResponseSchema.safeParse({ application: null, values: [{ ref: "f0", value: "Ada" }], unanswered: [] }).success).toBe(false)
-    expect(extensionFillResponseSchema.safeParse({ application: null, values: [], unanswered: [{ ref: "f1", label: "A field" }] }).success).toBe(false)
+    expect(extensionFillResponseSchema.safeParse({ application: null, values: [], documents: [], unanswered: [], attempt: "x" }).success).toBe(false)
+    expect(extensionFillResponseSchema.safeParse({ application: null, values: [{ ref: "f0", value: "Ada" }], documents: [], unanswered: [] }).success).toBe(false)
+    expect(extensionFillResponseSchema.safeParse({ application: null, values: [], documents: [], unanswered: [{ ref: "f1", label: "A field" }] }).success).toBe(false)
+  })
+
+  it("requires the documents array, so a client never mistakes an empty plan for an absent one", () => {
+    expect(extensionFillResponseSchema.safeParse({ application: null, values: [], unanswered: [] }).success).toBe(false)
+  })
+
+  it("defines a document as exactly a ref and one of the two prepared kinds", () => {
+    expect(extensionFillDocumentKindSchema.options).toEqual(["resume", "cover_letter"])
+    expect(extensionFillDocumentSchema.safeParse({ ref: "f0", document: "resume" }).success).toBe(true)
+    expect(extensionFillDocumentSchema.safeParse({ ref: "f0", document: "cover_letter" }).success).toBe(true)
+    // An unknown kind, a missing document or ref, a page label and any bytes are all refused.
+    expect(extensionFillDocumentSchema.safeParse({ ref: "f0", document: "portfolio" }).success).toBe(false)
+    expect(extensionFillDocumentSchema.safeParse({ ref: "f0" }).success).toBe(false)
+    expect(extensionFillDocumentSchema.safeParse({ document: "resume" }).success).toBe(false)
+    expect(extensionFillDocumentSchema.safeParse({ ref: "", document: "resume" }).success).toBe(false)
+    expect(extensionFillDocumentSchema.safeParse({ ref: "f0", document: "resume", label: "Resume" }).success).toBe(false)
+    expect(extensionFillDocumentSchema.safeParse({ ref: "f0", document: "resume", base64: "JVBERi0=" }).success).toBe(false)
+    expect(extensionFillDocumentSchema.safeParse({ ref: "r".repeat(EXTENSION_FILL_MAX_REF_LENGTH + 1), document: "resume" }).success).toBe(false)
   })
 })
