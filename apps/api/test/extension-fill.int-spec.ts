@@ -114,14 +114,14 @@ const CONTACT_FIELDS: ExtensionFillRequest["fields"] = [
   { ref: "f0", label: "First name", kind: "text", required: true },
   { ref: "f1", label: "Email", kind: "text", required: true },
   { ref: "f2", label: "Location", kind: "text", required: true },
-  // A document answer is planned but not returned in slice 1.
+  // A document answer is named in `documents`, never in `values`.
   { ref: "f3", label: "Resume", kind: "file", required: true },
 ]
 
 const fill = (body: ExtensionFillRequest) => candidate.post(FILL).send(body)
 
 describe("POST /v1/extension/fill: the Candidate's own Application", () => {
-  it("returns the planned values for an owned ready Application, and no document answer", async () => {
+  it("returns the planned values and names the document to attach, never its bytes", async () => {
     const application = await readyApplication(database.operatorId)
     const response = await fill({ url: application.url, fields: CONTACT_FIELDS }).expect(200)
     const body = extensionFillResponseSchema.parse(response.body)
@@ -131,8 +131,33 @@ describe("POST /v1/extension/fill: the Candidate's own Application", () => {
       { ref: "f1", value: "ada@example.com", kind: "text" },
       { ref: "f2", value: "Lagos, Nigeria", kind: "text" },
     ])
+    // A document answer is named for attachment, not typed as a value, and carries no page label.
+    expect(body.documents).toEqual([{ ref: "f3", document: "resume" }])
+    // A resume-only form asks for no cover letter, so none is planned.
+    expect(body.documents.map((document) => document.document)).toEqual(["resume"])
+    expect(body.values.some((value) => value.kind === "file")).toBe(false)
+    expect(body.values.map((value) => value.ref)).not.toContain("f3")
+    expect(JSON.stringify(body)).not.toContain("base64")
     expect(body.unanswered).toEqual([])
     expect(response.headers["cache-control"]).toBe("no-store")
+  })
+
+  it("returns both documents and skips Ashby's autofill uploader", async () => {
+    const application = await readyApplication(database.operatorId)
+    const fields: ExtensionFillRequest["fields"] = [
+      { ref: "f0", label: "First name", kind: "text", required: true },
+      { ref: "f1", label: "Resume", kind: "file", required: true },
+      { ref: "f2", label: "Cover Letter", kind: "file", required: true },
+      { ref: "f3", label: "Autofill from resume", kind: "file", required: false },
+    ]
+    const body = extensionFillResponseSchema.parse((await fill({ url: application.url, fields }).expect(200)).body)
+    expect(body.values).toEqual([{ ref: "f0", value: "Ada", kind: "text" }])
+    expect(body.documents).toEqual([
+      { ref: "f1", document: "resume" },
+      { ref: "f2", document: "cover_letter" },
+    ])
+    expect(body.documents.map((document) => document.ref)).not.toContain("f3")
+    expect(body.unanswered).toEqual([])
   })
 
   it("matches host and path when the page adds a trailing slash, a query and a fragment", async () => {
@@ -146,14 +171,14 @@ describe("POST /v1/extension/fill: the Candidate's own Application", () => {
   it("answers application null for a page no owned Application has", async () => {
     await readyApplication(database.operatorId)
     const body = extensionFillResponseSchema.parse((await fill({ url: `https://${APPLY_HOST}/someone-else/jobs/xyz`, fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("never matches another Candidate's Application URL", async () => {
     const otherId = await insertSecondCandidate(database.db)
     const foreign = await readyApplication(otherId, { company: "Other Co" })
     const body = extensionFillResponseSchema.parse((await fill({ url: foreign.url, fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("answers null for an Application that can no longer be applied to", async () => {
@@ -162,7 +187,7 @@ describe("POST /v1/extension/fill: the Candidate's own Application", () => {
       await database.db.updateTable("application").set({ submission_state }).where("id", "=", application.id).execute()
       const before = await row(application.id)
       const body = extensionFillResponseSchema.parse((await fill({ url: application.url, fields: CONTACT_FIELDS }).expect(200)).body)
-      expect(body).toEqual({ application: null, values: [], unanswered: [] })
+      expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
       expect(await row(application.id)).toEqual(before)
     }
   })
@@ -179,7 +204,7 @@ describe("POST /v1/extension/fill: the Candidate's own Application", () => {
     const application = await readyApplication(database.operatorId)
     await database.db.updateTable("application").set({ submission_state: "queued" }).where("id", "=", application.id).execute()
     const body = extensionFillResponseSchema.parse((await fill({ url: application.url, fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("does not bind two jobs that share a careers page and differ only in gh_jid", async () => {
@@ -187,13 +212,13 @@ describe("POST /v1/extension/fill: the Candidate's own Application", () => {
     const same = extensionFillResponseSchema.parse((await fill({ url: "https://jobs.example.com/careers?gh_jid=111", fields: CONTACT_FIELDS }).expect(200)).body)
     expect(same.application?.id).toBe(application.id)
     const other = extensionFillResponseSchema.parse((await fill({ url: "https://jobs.example.com/careers?gh_jid=222", fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(other).toEqual({ application: null, values: [], unanswered: [] })
+    expect(other).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("does not fill a page served over plain http", async () => {
     const application = await readyApplication(database.operatorId, { url: "http://insecure.example/jobs/1" })
     const body = extensionFillResponseSchema.parse((await fill({ url: application.url, fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("answers null for an Application that is not documents_ready", async () => {
@@ -205,20 +230,20 @@ describe("POST /v1/extension/fill: the Candidate's own Application", () => {
         .where("id", "=", application.id)
         .execute()
       const body = extensionFillResponseSchema.parse((await fill({ url: application.url, fields: CONTACT_FIELDS }).expect(200)).body)
-      expect(body).toEqual({ application: null, values: [], unanswered: [] })
+      expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
     }
   })
 
   it("does not match the same host and path served on a different port", async () => {
     await readyApplication(database.operatorId, { url: "https://employer.example/jobs/7001" })
     const body = extensionFillResponseSchema.parse((await fill({ url: "https://employer.example:8443/jobs/7001", fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("does not fall back to a stored URL that carries a query when the page has none", async () => {
     await readyApplication(database.operatorId, { url: "https://employer.example/jobs/7002?team=alpha" })
     const body = extensionFillResponseSchema.parse((await fill({ url: "https://employer.example/jobs/7002", fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("returns the partial values and the required question it cannot answer, without guessing", async () => {
@@ -248,6 +273,7 @@ describe("POST /v1/extension/fill: the Candidate's own Application", () => {
       { ref: "f0", value: "Ada", kind: "text" },
       { ref: "f2", value: "ada@example.com", kind: "text" },
     ])
+    expect(body.documents).toEqual([{ ref: "f4", document: "resume" }])
     expect(body.unanswered.map((field) => field.ref)).toEqual(["f1", "f3"])
     expect(body.unanswered[0]?.detail).toContain("declaration")
     expect(body.unanswered[1]?.detail).toContain("favourite colour")
@@ -289,20 +315,20 @@ describe("POST /v1/extension/fill: the Candidate's own Application", () => {
     await readyApplication(database.operatorId, { url: page, company: "First Co" })
     await readyApplication(database.operatorId, { url: page, company: "Second Co" })
     const body = extensionFillResponseSchema.parse((await fill({ url: page, fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("never matches an Application whose details were deleted", async () => {
     const application = await readyApplication(database.operatorId)
     await database.db.updateTable("application").set({ details_deleted_at: new Date("2026-10-20T09:00:00.000Z"), final_status: "not_submitted" }).where("id", "=", application.id).execute()
     const body = extensionFillResponseSchema.parse((await fill({ url: application.url, fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("answers null for a non-http page URL", async () => {
     await readyApplication(database.operatorId)
     const body = extensionFillResponseSchema.parse((await fill({ url: "javascript:alert(1)", fields: CONTACT_FIELDS }).expect(200)).body)
-    expect(body).toEqual({ application: null, values: [], unanswered: [] })
+    expect(body).toEqual({ application: null, values: [], documents: [], unanswered: [] })
   })
 
   it("writes nothing: the Application row, its state and its updated_at are byte-equal after the call", async () => {
