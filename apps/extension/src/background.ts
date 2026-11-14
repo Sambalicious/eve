@@ -6,8 +6,10 @@
  *     Candidate's own Eve tab (`dist/eve-bridge.js`), and returns the plan with
  *     the page's label for every ref. It types nothing.
  *  2. FILL_APPLY carries the refs the Candidate approved in the popup. The
- *     background fills exactly those refs from the stored plan and returns a
- *     summary.
+ *     background downloads the approved prepared documents through the same
+ *     bridge, fills exactly those refs from the stored plan, and returns a
+ *     summary. A document whose download fails is reported as unattached and
+ *     does not stop the scalar fill.
  *
  * The plan lives in `chrome.storage.session` between the two clicks, keyed to
  * the tab and URL it was read from, so a service-worker restart loses nothing
@@ -166,6 +168,62 @@ void (() => {
     return { tabId: tab.id, url: pageUrlForRequest(page) }
   }
 
+  /** The Candidate's Eve tab, injected with the bridge, or a sentence saying why it cannot be used. */
+  async function bridgeTab(): Promise<{ tabId: number } | { error: string }> {
+    const origin = await eveOrigin()
+    if (origin === null) return { error: "Connect Eve first." }
+    const allowed = await chrome.permissions.contains({ origins: [`${origin}/*`] })
+    if (!allowed) return { error: "Reconnect Eve to allow access to its address." }
+    const tabId = await eveTab(origin)
+    if (tabId === "sign_in") return { error: "Sign in to Eve in this browser, then try again." }
+    if (tabId === null) return { error: "Open Eve in this browser, then try again." }
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: [BRIDGE_SCRIPT] })
+    } catch {
+      return { error: "Eve's tab could not be read. Reload it, then try again." }
+    }
+    return { tabId }
+  }
+
+  /** The document failure as the one reason the popup needs. No byte crosses this mapping. */
+  function documentFailureReason(result: Extract<EveBridgeDownloadResult, { ok: false }>): EveDocumentFailureReason {
+    if (result.error === "unauthorized" || result.status === 401) return "signed_out"
+    if (result.error === "not_available" || result.status === 404) return "not_available"
+    if (result.error === "too_large") return "too_large"
+    return "unattached"
+  }
+
+  /**
+   * Download each approved document in the Eve tab. A failure is recorded as a
+   * reason and left out of the payload, so the page reports it unattached and
+   * the scalar fill still runs.
+   */
+  async function downloadDocuments(
+    tabId: number,
+    applicationId: string,
+    documents: readonly EveFillPlanDocument[]
+  ): Promise<{ documents: EvePageDocument[]; failures: EveDocumentFailure[] }> {
+    const downloaded: EvePageDocument[] = []
+    const failures: EveDocumentFailure[] = []
+    for (const document of documents) {
+      const result = await runInTab<EveBridgeDownloadResult>(
+        tabId,
+        (id: unknown, kind: unknown) => (globalThis as unknown as { __eveBridge: EveBridgeApi }).__eveBridge.download(id as string, kind as EveDocumentKind),
+        [applicationId, document.document]
+      )
+      if (result === null) {
+        failures.push({ ref: document.ref, reason: "unattached" })
+        continue
+      }
+      if (!result.ok) {
+        failures.push({ ref: document.ref, reason: documentFailureReason(result) })
+        continue
+      }
+      downloaded.push({ ref: document.ref, name: result.name, type: result.type, base64: result.base64 })
+    }
+    return { documents: downloaded, failures }
+  }
+
   /** Ask Eve what it would type. This is the only step that reads the page; it never fills. */
   async function planFill(): Promise<EveFillPlanSummary> {
     // A plan from an earlier popup must not survive a new review: clear it before anything can fail.
@@ -183,34 +241,28 @@ void (() => {
     const fields = (await runInTab<EvePageField[]>(active.tabId, () => (globalThis as unknown as { __evePage: EvePageApi }).__evePage.read())) ?? []
     if (fields.length === 0) return { ok: false, error: "No form fields found on this page." }
 
-    const allowed = await chrome.permissions.contains({ origins: [`${origin}/*`] })
-    if (!allowed) return { ok: false, error: "Reconnect Eve to allow access to its address." }
-    const eveTid = await eveTab(origin)
-    if (eveTid === "sign_in") return { ok: false, error: "Sign in to Eve in this browser, then try again." }
-    if (eveTid === null) return { ok: false, error: "Open Eve in this browser, then try again." }
-
-    try {
-      await chrome.scripting.executeScript({ target: { tabId: eveTid }, files: [BRIDGE_SCRIPT] })
-    } catch {
-      return { ok: false, error: "Eve's tab could not be read. Reload it, then try again." }
-    }
-    const bridge = await runInTab<EveBridgeResult>(eveTid, (body: unknown) => (globalThis as unknown as { __eveBridge: EveBridgeApi }).__eveBridge.fill(body as EveFillBody), [
+    const eve = await bridgeTab()
+    if ("error" in eve) return { ok: false, error: eve.error }
+    const bridge = await runInTab<EveBridgeResult>(eve.tabId, (body: unknown) => (globalThis as unknown as { __eveBridge: EveBridgeApi }).__eveBridge.fill(body as EveFillBody), [
       { url: active.url, fields },
     ])
     if (bridge === null) return { ok: false, error: "Eve did not answer. Nothing was filled." }
     if (!bridge.ok) return { ok: false, error: bridgeFailure(bridge) }
 
     const plan = bridge.body
-    if (plan.application === null) return { ok: true, application: null, fields: fields.length, values: [], unanswered: [] }
+    if (plan.application === null) return { ok: true, application: null, fields: fields.length, values: [], documents: [], unanswered: [] }
     // The background read the fields, so it can put the page's label next to every ref Eve answered.
     const labelOf = new Map(fields.map((field) => [field.ref, field.label]))
     const values: EveFillPlanValue[] = plan.values
       .filter((value) => labelOf.has(value.ref))
       .map((value) => ({ ref: value.ref, label: labelOf.get(value.ref) ?? "", value: value.value, kind: value.kind }))
+    const documents: EveFillPlanDocument[] = (Array.isArray(plan.documents) ? plan.documents : [])
+      .filter((document) => labelOf.has(document.ref))
+      .map((document) => ({ ref: document.ref, label: labelOf.get(document.ref) ?? "", document: document.document }))
     const unanswered = Array.isArray(plan.unanswered) ? plan.unanswered : []
-    const stored: EveStoredFillPlan = { tabId: active.tabId, url: active.url, fields: fields.length, application: plan.application, values, unanswered }
+    const stored: EveStoredFillPlan = { tabId: active.tabId, url: active.url, fields: fields.length, application: plan.application, values, documents, unanswered }
     await chrome.storage.session.set({ [PLAN_KEY]: stored })
-    return { ok: true, application: plan.application, fields: fields.length, values, unanswered }
+    return { ok: true, application: plan.application, fields: fields.length, values, documents, unanswered }
   }
 
   async function storedPlan(): Promise<EveStoredFillPlan | null> {
@@ -233,17 +285,39 @@ void (() => {
       (Array.isArray(rawRefs) ? rawRefs : []).filter((ref): ref is string => typeof ref === "string" && REF_PATTERN.test(ref))
     )
     const values = plan.values.filter((value) => approved.has(value.ref))
-    if (values.length === 0) {
+    // Only a document the Candidate reviewed and approved is ever downloaded.
+    const documents = plan.documents.filter((document) => approved.has(document.ref))
+    if (values.length === 0 && documents.length === 0) {
       await chrome.storage.session.remove(PLAN_KEY)
       return { ok: false, error: "No reviewed values were approved. Nothing was filled." }
     }
     // The page only needs the ref, value and kind; the review label stays in the popup.
     const pageValues = values.map(({ ref, value, kind }) => ({ ref, value, kind }))
 
+    // A failed download is unattached, not fatal: the scalar fill below still runs.
+    let pageDocuments: EvePageDocument[] = []
+    let failures: EveDocumentFailure[] = []
+    if (documents.length > 0) {
+      try {
+        const eve = await bridgeTab()
+        if ("error" in eve) {
+          // No Eve tab means no document can be fetched; every approved document is unattached.
+          failures = documents.map((document) => ({ ref: document.ref, reason: "unattached" }))
+        } else {
+          const download = await downloadDocuments(eve.tabId, plan.application.id, documents)
+          pageDocuments = download.documents
+          failures = download.failures
+        }
+      } catch {
+        // A closed Eve tab throws out of the bridge call: the values still belong on the page.
+        failures = documents.map((document) => ({ ref: document.ref, reason: "unattached" }))
+      }
+    }
+
     let result: EvePageFillResult | null
     try {
       result = await runInTab<EvePageFillResult>(plan.tabId, (payload: unknown) => (globalThis as unknown as { __evePage: EvePageApi }).__evePage.fill(payload as EvePageFillPayload), [
-        { values: pageValues, unanswered: plan.unanswered },
+        { values: pageValues, documents: pageDocuments, unanswered: plan.unanswered },
       ])
     } catch {
       await chrome.storage.session.remove(PLAN_KEY)
@@ -252,6 +326,16 @@ void (() => {
     // A plan is one-shot: a second click cannot reuse values from a stale review.
     await chrome.storage.session.remove(PLAN_KEY)
     if (result === null) return { ok: false, error: "The page changed while you reviewed. Nothing was filled; review again." }
-    return { ok: true, application: plan.application, fields: plan.fields, filled: result.filled, unanswered: result.unanswered, mismatched: result.mismatched }
+    return {
+      ok: true,
+      application: plan.application,
+      fields: plan.fields,
+      filled: result.filled,
+      documents: documents.length,
+      attached: result.attached,
+      unanswered: result.unanswered,
+      mismatched: result.mismatched,
+      failures,
+    }
   }
 })()

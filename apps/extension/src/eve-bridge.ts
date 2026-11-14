@@ -4,6 +4,12 @@
  * extension credential: `GET /v1/session` for the CSRF token, then
  * `POST /v1/extension/fill` with the session cookie.
  *
+ * After the review it also downloads the prepared PDFs the plan named, from
+ * `GET /v1/applications/:id/documents/resume.pdf|cover-letter.pdf`, with the
+ * same session cookie. The response is base64 so the bytes can cross the
+ * background worker to the employer tab; the file name comes from the server's
+ * `content-disposition` when it sends one.
+ *
  * The session path is the one the web app uses (`SESSION_PATH` in
  * `packages/contracts/src/auth.ts`). The ADR writes it as `/v1/auth/session`;
  * the route the API serves is `/v1/session`.
@@ -16,9 +22,73 @@
 void (() => {
   const EVE_SESSION_PATH = "/v1/session"
   const EVE_FILL_PATH = "/v1/extension/fill"
+  const EVE_APPLICATIONS_PATH = "/v1/applications"
+  const DOCUMENT_ROUTE: Readonly<Record<EveDocumentKind, string>> = { resume: "resume", cover_letter: "cover-letter" }
+  const MAX_FILENAME = 200
+  /** A prepared PDF over this size is refused rather than base64-inflated across two tabs. */
+  const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+  /** Well under the argument limit of `String.fromCharCode(...)`, so a large PDF cannot overflow the call stack. */
+  const BASE64_CHUNK = 0x8000
 
   function failed(status: number, error: EveBridgeError): EveBridgeResult {
     return { ok: false, status, error }
+  }
+
+  function failedDownload(status: number, error: EveBridgeError): EveBridgeDownloadResult {
+    return { ok: false, status, error }
+  }
+
+  /** The server's file name when it sends one, else the document's own name. Control characters are dropped. */
+  function filenameOf(response: Response, fallback: string): string {
+    const header = response.headers.get("content-disposition") ?? ""
+    const quoted = /filename\s*=\s*"([^"]+)"/i.exec(header)
+    const plain = /filename\s*=\s*([^;]+)/i.exec(header)
+    const raw = (quoted?.[1] ?? plain?.[1] ?? "").trim()
+    if (raw === "") return fallback
+    let decoded = raw
+    try {
+      decoded = decodeURIComponent(raw)
+    } catch {
+      decoded = raw
+    }
+    const clean = decoded.replace(/[\u0000-\u001f\u007f]/g, "").trim()
+    return clean === "" ? fallback : clean.slice(0, MAX_FILENAME)
+  }
+
+  /** Base64 in chunks: one spread of a whole PDF would exceed the engine's argument limit. */
+  function base64Of(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer)
+    let binary = ""
+    for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK))
+    }
+    return btoa(binary)
+  }
+
+  async function download(applicationId: string, document: EveDocumentKind): Promise<EveBridgeDownloadResult> {
+    const route = document === "resume" || document === "cover_letter" ? DOCUMENT_ROUTE[document] : null
+    if (route === null) return failedDownload(0, "download")
+    let response: Response
+    try {
+      response = await fetch(`${EVE_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/documents/${route}.pdf`, {
+        credentials: "include",
+        headers: { accept: "application/pdf" },
+      })
+    } catch {
+      return failedDownload(0, "network")
+    }
+    if (response.status === 401) return failedDownload(401, "unauthorized")
+    if (response.status === 403) return failedDownload(403, "forbidden")
+    if (response.status === 404) return failedDownload(404, "not_available")
+    if (!response.ok) return failedDownload(response.status, "download")
+    let buffer: ArrayBuffer
+    try {
+      buffer = await response.arrayBuffer()
+    } catch {
+      return failedDownload(response.status, "download")
+    }
+    if (buffer.byteLength > MAX_DOCUMENT_BYTES) return failedDownload(response.status, "too_large")
+    return { ok: true, name: filenameOf(response, `${document}.pdf`), type: "application/pdf", base64: base64Of(buffer) }
   }
 
   async function fill(body: EveFillBody): Promise<EveBridgeResult> {
@@ -61,5 +131,5 @@ void (() => {
   }
 
   const host = globalThis as unknown as { __eveBridge?: EveBridgeApi }
-  host.__eveBridge = { fill }
+  host.__eveBridge = { fill, download }
 })()

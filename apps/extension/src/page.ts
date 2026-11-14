@@ -299,7 +299,7 @@ void (() => {
    */
   function controlVisible(element: HTMLElement, kind: EveFieldKind): boolean {
     // A file input's native box is hidden by design on custom uploaders, so it is judged without geometry.
-    if (kind === "file") return fileVisible(element)
+    if (kind === "file") return element instanceof HTMLInputElement && fileVisible(element)
     if (selfVisible(element)) return true
     if (kind !== "radio" && kind !== "checkbox") return false
     const label = namingLabel(element)

@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+// @ts-expect-error -- Vite serves the popup's markup as raw text in the test.
+import popupHtml from "./popup.html?raw"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -8,8 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
  * button the markup does not have is caught here rather than in the browser.
  */
 function popupBody(): string {
-  const html = readFileSync(resolve(process.cwd(), "src/popup.html"), "utf8")
-  const match = /<body>([\s\S]*)<\/body>/i.exec(html)
+  const match = /<body>([\s\S]*)<\/body>/i.exec(popupHtml)
   if (match === null) throw new Error("popup.html has no body")
   return match[1]!
 }
@@ -57,7 +56,6 @@ async function open(stub: ReturnType<typeof stubChrome>["stub"]): Promise<void> 
   document.body.innerHTML = popupBody()
   ;(globalThis as unknown as { chrome: typeof chrome }).chrome = stub as unknown as typeof chrome
   vi.resetModules()
-  // @ts-expect-error -- popup.ts is an entry module with no exports.
   await import("./popup.js")
   await vi.waitFor(() => expect(document.getElementById("connection")?.textContent).toContain("Connected to"))
 }
