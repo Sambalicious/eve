@@ -586,6 +586,8 @@ void (() => {
     if (nodes.length !== 1) return false
     const input = nodes[0]
     if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || input.disabled) return false
+    // The Candidate reviewed a visible uploader; one hidden since then takes no file, as for a typed value.
+    if (!controlVisible(input, "file")) return false
     // A page may have changed its accept between the read and the fill.
     if (!acceptsPdf(input)) return false
     let file: File

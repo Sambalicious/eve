@@ -509,6 +509,47 @@ describe("the page filler", () => {
     expect(events).toEqual(["input", "change"])
   })
 
+  /**
+   * jsdom does not cascade a container's `display: none` into its child's
+   * computed style; a real browser's `checkVisibility` does, so the fixture
+   * stands in for the layout engine the extension actually runs on.
+   */
+  function hideBehind(container: HTMLElement, input: HTMLElement): void {
+    container.style.display = "none"
+    Object.defineProperty(input, "checkVisibility", { configurable: true, value: () => container.style.display !== "none" })
+  }
+
+  it("skips a document whose uploader was hidden after the read, and still attaches to the visible one", async () => {
+    document.body.innerHTML = `
+      <form>
+        <div id="resume-field"><h3>Resume</h3><input type="file" id="resume" /></div>
+        <div id="letter-field"><h3>Cover letter</h3><input type="file" id="letter" /></div>
+      </form>
+    `
+    const resume = document.getElementById("resume") as HTMLInputElement
+    const letter = document.getElementById("letter") as HTMLInputElement
+    acceptFiles(resume)
+    acceptFiles(letter)
+    vi.stubGlobal("DataTransfer", StubDataTransfer)
+    // The Candidate reviewed both uploaders; the page hides one before the fill.
+    expect(page().read().map((field) => field.label)).toEqual(["Resume", "Cover letter"])
+    hideBehind(document.getElementById("resume-field") as HTMLElement, resume)
+
+    const result = await page().fill({
+      values: [],
+      documents: [
+        { ref: "f0", name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume bytes") },
+        { ref: "f1", name: "Ada Okafor - Cover Letter.pdf", type: "application/pdf", base64: btoa("letter bytes") },
+      ],
+      unanswered: [],
+    })
+
+    // The hidden uploader is reported exactly like a typed value that fails the same check.
+    expect(result).toEqual({ filled: 0, attached: 1, unanswered: 0, mismatched: ["f0"] })
+    expect(resume.files?.length ?? 0).toBe(0)
+    expect(letter.files?.[0]?.name).toBe("Ada Okafor - Cover Letter.pdf")
+  })
+
   it("reports a document the page renamed or a ref it never read as mismatched", async () => {
     document.body.innerHTML = '<form><input type="file" id="_systemfield_resume" /></form>'
     const input = document.getElementById("_systemfield_resume") as HTMLInputElement

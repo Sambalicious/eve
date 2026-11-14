@@ -38,21 +38,36 @@ void (() => {
     return { ok: false, status, error }
   }
 
-  /** The server's file name when it sends one, else the document's own name. Control characters are dropped. */
+  /**
+   * A file name the Candidate can see unchanged: no path separator, control or
+   * format character (a right-to-left override can disguise an extension), and
+   * no `..` segment. Leading dots and stray whitespace go; the rest, including a
+   * literal `%` and the `.pdf` the server named, is left as sent.
+   */
+  function sanitiseFilename(raw: string): string {
+    return raw
+      .replace(/[\\/\u0000-\u001f\u007f\p{Cf}]/gu, "")
+      .replace(/\.{2,}/g, ".")
+      .replace(/^[\s.]+/u, "")
+      .trim()
+  }
+
+  /** The server's file name when it sends one, else the document's own name. */
   function filenameOf(response: Response, fallback: string): string {
     const header = response.headers.get("content-disposition") ?? ""
     const quoted = /filename\s*=\s*"([^"]+)"/i.exec(header)
     const plain = /filename\s*=\s*([^;]+)/i.exec(header)
     const raw = (quoted?.[1] ?? plain?.[1] ?? "").trim()
     if (raw === "") return fallback
-    let decoded = raw
-    try {
-      decoded = decodeURIComponent(raw)
-    } catch {
-      decoded = raw
-    }
-    const clean = decoded.replace(/[\u0000-\u001f\u007f]/g, "").trim()
+    const clean = sanitiseFilename(raw)
     return clean === "" ? fallback : clean.slice(0, MAX_FILENAME)
+  }
+
+  /** A PDF starts with `%PDF-`; a 200 that only claims to be one is not a document. */
+  function startsWithPdfMagic(bytes: Uint8Array): boolean {
+    const magic = [0x25, 0x50, 0x44, 0x46, 0x2d]
+    if (bytes.byteLength < magic.length) return false
+    return magic.every((byte, index) => bytes[index] === byte)
   }
 
   /** Base64 in chunks: one spread of a whole PDF would exceed the engine's argument limit. */
@@ -73,14 +88,19 @@ void (() => {
       response = await fetch(`${EVE_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/documents/${route}.pdf`, {
         credentials: "include",
         headers: { accept: "application/pdf" },
+        // A redirect leaves the Eve origin, and its target is not the prepared PDF.
+        redirect: "error",
       })
     } catch {
-      return failedDownload(0, "network")
+      // `redirect: "error"` rejects the same way a lost network does; neither yields a document.
+      return failedDownload(0, "download")
     }
     if (response.status === 401) return failedDownload(401, "unauthorized")
     if (response.status === 403) return failedDownload(403, "forbidden")
     if (response.status === 404) return failedDownload(404, "not_available")
     if (!response.ok) return failedDownload(response.status, "download")
+    // A signed-in HTML page is a 200 too: only the server's PDF type may become a file.
+    if (!/^application\/pdf\b/i.test(response.headers.get("content-type") ?? "")) return failedDownload(response.status, "download")
     let buffer: ArrayBuffer
     try {
       buffer = await response.arrayBuffer()
@@ -88,6 +108,7 @@ void (() => {
       return failedDownload(response.status, "download")
     }
     if (buffer.byteLength > MAX_DOCUMENT_BYTES) return failedDownload(response.status, "too_large")
+    if (!startsWithPdfMagic(new Uint8Array(buffer))) return failedDownload(response.status, "download")
     return { ok: true, name: filenameOf(response, `${document}.pdf`), type: "application/pdf", base64: base64Of(buffer) }
   }
 
