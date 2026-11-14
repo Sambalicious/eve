@@ -15,7 +15,7 @@ Silent deviation is the single highest-impact failure mode in AEDL. This rule go
 ## Do NOT raise a Deviation when
 
 - The agent wants a cleaner pattern (aesthetic preference).
-- A team wants to add scope ("while we're in there…") — that is a new epic.
+- A team wants to add scope ("while we're in there…") — that is a new feature.
 - One engineer disagrees but can still implement the contract.
 - The agent is guessing because it lacks grounding context — load the grounding instead.
 
@@ -35,7 +35,7 @@ Each entry must include:
 - A plain-language description of the proposed change.
 - **Impact on other teams** (table: Team | Impact | Mitigation).
 - **Alternatives considered** with reasons they were rejected.
-- **Approvals required** (Tech Lead + affected team lead + QA Lead if Gherkin changes + Security Reviewer if auth/data exposure changes).
+- **Approvals required** (Tech Lead + affected team lead + QA Lead if spec cases change + Security Reviewer if auth/data exposure changes).
 
 ---
 

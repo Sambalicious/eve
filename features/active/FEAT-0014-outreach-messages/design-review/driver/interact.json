@@ -1,0 +1,670 @@
+{
+ "keyboardTabs": [
+  {
+   "key": "ArrowRight",
+   "focus": {
+    "tag": "button",
+    "role": "tab",
+    "name": "Introduction",
+    "selected": "true",
+    "inSection": true
+   },
+   "panel": null
+  },
+  {
+   "key": "ArrowRight",
+   "focus": {
+    "tag": "button",
+    "role": "tab",
+    "name": "Application note",
+    "selected": "true",
+    "inSection": true
+   },
+   "panel": null
+  },
+  {
+   "key": "ArrowRight",
+   "focus": {
+    "tag": "button",
+    "role": "tab",
+    "name": "Referral request",
+    "selected": "true",
+    "inSection": true
+   },
+   "panel": null
+  },
+  {
+   "key": "ArrowLeft",
+   "focus": {
+    "tag": "button",
+    "role": "tab",
+    "name": "Application note",
+    "selected": "true",
+    "inSection": true
+   },
+   "panel": null
+  },
+  {
+   "key": "End",
+   "focus": {
+    "tag": "button",
+    "role": "tab",
+    "name": "Application note",
+    "selected": "true",
+    "inSection": true
+   },
+   "panel": null
+  },
+  {
+   "key": "Home",
+   "focus": {
+    "tag": "button",
+    "role": "tab",
+    "name": "Referral request",
+    "selected": "true",
+    "inSection": true
+   },
+   "panel": null
+  }
+ ],
+ "tabOrderReady": [
+  {
+   "tag": "input",
+   "role": null,
+   "name": "Amara Okafor",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "button",
+   "role": null,
+   "name": "Save name",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "button",
+   "role": null,
+   "name": "Copy, referral request",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "a",
+   "role": "link",
+   "name": "Open in email, referral request",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "textarea",
+   "role": null,
+   "name": "Text of the referral request",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "button",
+   "role": null,
+   "name": "Write again, referral request",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "button",
+   "role": null,
+   "name": "Record Outcome",
+   "selected": null,
+   "inSection": false
+  }
+ ],
+ "tabOrderBlockedEarlier": [
+  {
+   "tag": "input",
+   "role": null,
+   "name": "Amara Okafor",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "button",
+   "role": null,
+   "name": "Save name",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "button",
+   "role": null,
+   "name": "Copy, referral request",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "a",
+   "role": "link",
+   "name": "Open in email, referral request",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "textarea",
+   "role": null,
+   "name": "Text of the referral request",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "button",
+   "role": null,
+   "name": "Write again, referral request",
+   "selected": null,
+   "inSection": true
+  },
+  {
+   "tag": "button",
+   "role": null,
+   "name": "Record Outcome",
+   "selected": null,
+   "inSection": false
+  }
+ ],
+ "ariaSnapshotBlockedEarlier": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - button \"Copy , referral request\"\n  - link \"Open in email , referral request\":\n    - /url: mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - text: \"The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile.\"\n  - paragraph: \"The first sentence that failed Eve's checks:\"\n  - blockquote \"The first sentence that failed Eve's checks:\": I have led frontend teams of more than 20 engineers.\n  - paragraph: Your earlier referral request is unchanged.\n  - button \"Write again , referral request\"",
+ "writeFlow": [
+  {
+   "t": 47595,
+   "focus": "Writing…, referral request",
+   "button": "Writing…, referral request",
+   "ad": "true",
+   "status": [
+    "Writing your referral request. This usually takes under a mi"
+   ],
+   "notice": "",
+   "live": "",
+   "liveRole": null
+  },
+  {
+   "t": 49629,
+   "focus": "Write again, referral request",
+   "button": "Write again, referral request",
+   "ad": "false",
+   "status": [
+    "The referral request wasn't written: Anthropic isn't approve"
+   ],
+   "notice": "The referral request wasn't written: Anthropic isn't approved, so no career data was sent.Review and approveYour earlier referral request is",
+   "live": "The referral request wasn't written: Anthropic isn't approved, so no career data was sent. Your earlier referral request is unchanged.",
+   "liveRole": "status"
+  }
+ ],
+ "writeLiveMutations": [
+  "The referral request wasn't written: Anthropic isn't approved, so no career data was sent. Your earlier referral request is unchanged."
+ ],
+ "blockedArrival": {
+  "arrivedAfterMs": 2031,
+  "liveMutations": [
+   "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile."
+  ],
+  "liveNow": {
+   "text": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile.",
+   "role": "status"
+  },
+  "liveContainsQuote": false,
+  "before": {
+   "focus": {
+    "tag": "button",
+    "role": "tab",
+    "name": "Referral request",
+    "selected": "true",
+    "inSection": true
+   },
+   "scrollY": 0
+  },
+  "after": {
+   "focus": {
+    "tag": "button",
+    "role": "tab",
+    "name": "Referral request",
+    "selected": "true",
+    "inSection": true
+   },
+   "scrollY": 0
+  },
+  "tabs": [
+   "Resume",
+   "Cover letter",
+   "Referral request",
+   "Introduction, Needs a look",
+   "Application note"
+  ]
+ },
+ "detailsDeletedWhileOpen": {
+  "how": "write press",
+  "sectionGone": true,
+  "focus": {
+   "tag": "BODY",
+   "text": "EveHomeJobsFind jobsApplicationsPipelineProfileSettingsAutom",
+   "tabindex": null
+  },
+  "outreachTextAnywhere": false,
+  "h1": "Northwind Labs"
+ },
+ "w768-ready": {
+  "viewport": 768,
+  "scrollW": 768,
+  "sectionW": 472,
+  "tablistW": 472,
+  "nameRowW": 472,
+  "textareaW": 472,
+  "textareaCh": 43.8,
+  "alertW": null,
+  "alertCh": null,
+  "quoteW": null,
+  "quoteH": null,
+  "purposeW": 472,
+  "descriptionW": null,
+  "copyRow": [
+   1037,
+   1037
+  ]
+ },
+ "w768-blocked-quote-long": {
+  "viewport": 768,
+  "scrollW": 768,
+  "sectionW": 472,
+  "tablistW": 472,
+  "nameRowW": 472,
+  "textareaW": null,
+  "textareaCh": null,
+  "alertW": 472,
+  "alertCh": 43.8,
+  "quoteW": 414,
+  "quoteH": 105,
+  "purposeW": 472,
+  "descriptionW": null,
+  "copyRow": []
+ },
+ "media-dark": {
+  "htmlClass": "motion-ok dark|dark",
+  "h2": {
+   "name": "h2",
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(14,17,20)",
+   "ratio": 16.43,
+   "size": "15px",
+   "weight": "600"
+  },
+  "purpose": {
+   "name": "purpose",
+   "fg": "oklch(0.71 0.012 258)",
+   "bg": "rgb(14,17,20)",
+   "ratio": 7.37,
+   "size": "13px",
+   "weight": "400"
+  },
+  "tabSelected": {
+   "name": "tab selected",
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(14,17,20)",
+   "ratio": 16.43,
+   "size": "14px",
+   "weight": "500"
+  },
+  "tabInactive": {
+   "name": "tab inactive",
+   "fg": "oklch(0.71 0.012 258)",
+   "bg": "rgb(14,17,20)",
+   "ratio": 7.37,
+   "size": "14px",
+   "weight": "500"
+  },
+  "textarea": {
+   "name": "textarea",
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(23,26,30)",
+   "ratio": 15.1,
+   "size": "14px",
+   "weight": "400"
+  },
+  "textareaBorder": "0px solid oklch(0.95 0.01 255 / 0.15)",
+  "meta": {
+   "name": "meta",
+   "fg": "oklch(0.71 0.012 258)",
+   "bg": "rgb(14,17,20)",
+   "ratio": 7.37,
+   "size": "13px",
+   "weight": "400"
+  },
+  "cause": {
+   "name": "cause",
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(24,27,31)",
+   "ratio": 15.01,
+   "size": "14px",
+   "weight": "400"
+  },
+  "quote": {
+   "name": "quote",
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(24,27,31)",
+   "ratio": 15.01,
+   "size": "14px",
+   "weight": "400"
+  },
+  "quoteRule": "2px solid oklch(0.95 0.01 255 / 0.09)",
+  "label": {
+   "name": "label",
+   "fg": "oklch(0.95 0.004 255)",
+   "bg": "rgb(24,27,31)",
+   "ratio": 15.01,
+   "size": "13px",
+   "weight": "600"
+  },
+  "earlierKept": {
+   "name": "earlierKept",
+   "fg": "oklch(0.71 0.012 258)",
+   "bg": "rgb(24,27,31)",
+   "ratio": 6.74,
+   "size": "13px",
+   "weight": "400"
+  },
+  "warningIcon": "oklch(0.8 0.13 80)",
+  "spinnerAnim": "no spinner in this state",
+  "alertBg": "oklab(0.24 -0.00156283 -0.00886327 / 0.7)"
+ },
+ "media-contrast-more": {
+  "htmlClass": "motion-ok light|light",
+  "h2": {
+   "name": "h2",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 18.12,
+   "size": "15px",
+   "weight": "600"
+  },
+  "purpose": {
+   "name": "purpose",
+   "fg": "oklch(0.38 0.014 258)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 9.97,
+   "size": "13px",
+   "weight": "400"
+  },
+  "tabSelected": {
+   "name": "tab selected",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 18.12,
+   "size": "14px",
+   "weight": "500"
+  },
+  "tabInactive": {
+   "name": "tab inactive",
+   "fg": "oklab(0.2 -0.00208378 -0.0118177 / 0.6)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 4.74,
+   "size": "14px",
+   "weight": "500"
+  },
+  "textarea": {
+   "name": "textarea",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(247,248,250)",
+   "ratio": 17.04,
+   "size": "14px",
+   "weight": "400"
+  },
+  "textareaBorder": "0px solid oklch(0.6 0.014 258)",
+  "meta": {
+   "name": "meta",
+   "fg": "oklch(0.38 0.014 258)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 9.97,
+   "size": "13px",
+   "weight": "400"
+  },
+  "cause": {
+   "name": "cause",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "14px",
+   "weight": "400"
+  },
+  "quote": {
+   "name": "quote",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "14px",
+   "weight": "400"
+  },
+  "quoteRule": "2px solid oklch(0.7 0.012 258)",
+  "label": {
+   "name": "label",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "13px",
+   "weight": "600"
+  },
+  "earlierKept": {
+   "name": "earlierKept",
+   "fg": "oklch(0.38 0.014 258)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 9.31,
+   "size": "13px",
+   "weight": "400"
+  },
+  "warningIcon": "oklch(0.5 0.12 65)",
+  "spinnerAnim": "no spinner in this state",
+  "alertBg": "oklab(0.967 -0.00103528 -0.0038637 / 0.7)"
+ },
+ "media-forced-colors": {
+  "htmlClass": "motion-ok light|light dark",
+  "h2": {
+   "name": "h2",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "15px",
+   "weight": "600"
+  },
+  "purpose": {
+   "name": "purpose",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "13px",
+   "weight": "400"
+  },
+  "tabSelected": {
+   "name": "tab selected",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "14px",
+   "weight": "500"
+  },
+  "tabInactive": {
+   "name": "tab inactive",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "14px",
+   "weight": "500"
+  },
+  "textarea": {
+   "name": "textarea",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "14px",
+   "weight": "400"
+  },
+  "textareaBorder": "1px solid rgb(0, 0, 0)",
+  "meta": {
+   "name": "meta",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "13px",
+   "weight": "400"
+  },
+  "cause": {
+   "name": "cause",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "14px",
+   "weight": "400"
+  },
+  "quote": {
+   "name": "quote",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "14px",
+   "weight": "400"
+  },
+  "quoteRule": "2px solid rgb(0, 0, 0)",
+  "label": {
+   "name": "label",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "13px",
+   "weight": "600"
+  },
+  "earlierKept": {
+   "name": "earlierKept",
+   "fg": "rgb(0, 0, 0)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 21,
+   "size": "13px",
+   "weight": "400"
+  },
+  "warningIcon": "oklch(0.5 0.12 65)",
+  "spinnerAnim": "no spinner in this state",
+  "alertBg": "rgba(255, 255, 255, 0.7)"
+ },
+ "media-reduced-motion": {
+  "htmlClass": "light|light",
+  "h2": {
+   "name": "h2",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 18.12,
+   "size": "15px",
+   "weight": "600"
+  },
+  "purpose": {
+   "name": "purpose",
+   "fg": "oklch(0.5 0.014 258)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 5.98,
+   "size": "13px",
+   "weight": "400"
+  },
+  "tabSelected": {
+   "name": "tab selected",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 18.12,
+   "size": "14px",
+   "weight": "500"
+  },
+  "tabInactive": {
+   "name": "tab inactive",
+   "fg": "oklab(0.2 -0.00208378 -0.0118177 / 0.6)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 4.74,
+   "size": "14px",
+   "weight": "500"
+  },
+  "textarea": {
+   "name": "textarea",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(247,248,250)",
+   "ratio": 17.04,
+   "size": "14px",
+   "weight": "400"
+  },
+  "textareaBorder": "0px solid oklch(0.89 0.006 255)",
+  "meta": {
+   "name": "meta",
+   "fg": "oklch(0.5 0.014 258)",
+   "bg": "rgb(255,255,255)",
+   "ratio": 5.98,
+   "size": "13px",
+   "weight": "400"
+  },
+  "cause": {
+   "name": "cause",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "14px",
+   "weight": "400"
+  },
+  "quote": {
+   "name": "quote",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "14px",
+   "weight": "400"
+  },
+  "quoteRule": "2px solid oklch(0.92 0.005 255)",
+  "label": {
+   "name": "label",
+   "fg": "oklch(0.2 0.012 260)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 16.92,
+   "size": "13px",
+   "weight": "600"
+  },
+  "earlierKept": {
+   "name": "earlierKept",
+   "fg": "oklch(0.5 0.014 258)",
+   "bg": "rgb(246,247,249)",
+   "ratio": 5.59,
+   "size": "13px",
+   "weight": "400"
+  },
+  "warningIcon": "oklch(0.5 0.12 65)",
+  "spinnerAnim": "no spinner in this state",
+  "alertBg": "oklab(0.967 -0.00103528 -0.0038637 / 0.7)"
+ },
+ "spinner-reduced": [],
+ "spinner-normal": [
+  "spin",
+  "spin",
+  "spin"
+ ],
+ "nameSave": {
+  "live": "Name saved. The greeting uses it.",
+  "textStart": "Hi Amar,\n\nI built a ",
+  "saveAriaDisabled": "true",
+  "unsavedHintPresent": 0,
+  "focus": {
+   "tag": "input",
+   "role": null,
+   "name": "Amar",
+   "selected": null,
+   "inSection": true
+  }
+ },
+ "nameClear": {
+  "live": "Name cleared.",
+  "textStart": "Hello,\n\nI built a Re"
+ },
+ "copyRefused": {
+  "alert": [
+   "Couldn't copy. Select the text and copy it yourself."
+  ],
+  "focusTag": "TEXTAREA",
+  "focusName": "Text of the referral request",
+  "selected": true,
+  "copiedShown": false
+ }
+}

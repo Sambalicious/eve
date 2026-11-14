@@ -1,0 +1,101 @@
+{
+ "introduction-quote@320": {
+  "causeText": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 33,
+  "hasQuote": true,
+  "scrollW": 320,
+  "inner": 320,
+  "alertText": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.The first sentence that failed Eve's checks:I have led frontend teams of more than 20 engineers at several companies and reduced load times by half.",
+  "expected": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ },
+ "introduction-quote@375": {
+  "causeText": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 33,
+  "hasQuote": true,
+  "scrollW": 375,
+  "inner": 375,
+  "alertText": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.The first sentence that failed Eve's checks:I have led frontend teams of more than 20 engineers at several companies and reduced load times by half.",
+  "expected": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ },
+ "introduction-quote@1280": {
+  "causeText": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 33,
+  "hasQuote": true,
+  "scrollW": 1280,
+  "inner": 1280,
+  "alertText": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.The first sentence that failed Eve's checks:I have led frontend teams of more than 20 engineers at several companies and reduced load times by half.",
+  "expected": "The introduction wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ },
+ "referral-earlier-text@320": {
+  "causeText": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 34,
+  "hasQuote": true,
+  "scrollW": 320,
+  "inner": 320,
+  "alertText": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.The first sentence that failed Eve's checks:I have led frontend teams of more than 20 engineers at several companies and reduced load times by half.Your earlier referral request is unchanged.",
+  "expected": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ },
+ "referral-earlier-text@375": {
+  "causeText": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 34,
+  "hasQuote": true,
+  "scrollW": 375,
+  "inner": 375,
+  "alertText": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.The first sentence that failed Eve's checks:I have led frontend teams of more than 20 engineers at several companies and reduced load times by half.Your earlier referral request is unchanged.",
+  "expected": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ },
+ "referral-earlier-text@1280": {
+  "causeText": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 34,
+  "hasQuote": true,
+  "scrollW": 1280,
+  "inner": 1280,
+  "alertText": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.The first sentence that failed Eve's checks:I have led frontend teams of more than 20 engineers at several companies and reduced load times by half.Your earlier referral request is unchanged.",
+  "expected": "The referral request wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ },
+ "note-no-sentence@320": {
+  "causeText": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 34,
+  "hasQuote": false,
+  "scrollW": 320,
+  "inner": 320,
+  "alertText": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "expected": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ },
+ "note-no-sentence@375": {
+  "causeText": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 34,
+  "hasQuote": false,
+  "scrollW": 375,
+  "inner": 375,
+  "alertText": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "expected": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ },
+ "note-no-sentence@1280": {
+  "causeText": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "words": 34,
+  "hasQuote": false,
+  "scrollW": 1280,
+  "inner": 1280,
+  "alertText": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "expected": "The application note wasn't kept: it failed Eve's checks, so nothing was copied or sent. If a claim is true of you, add that fact to your Career Profile. A new run can differ.",
+  "equals": true,
+  "endsWith": true
+ }
+}

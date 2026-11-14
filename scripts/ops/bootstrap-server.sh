@@ -48,7 +48,7 @@ if [ -n "${FIRST_GOOGLE_SUB:-}" ]; then
     echo "Remove it and pass --google-sub to deploy.sh instead." >&2
     exit 2
   fi
-  # The key is retired: it is valid for the migration process only, never for the api.
+  # The key is retired: only the migration process may see it, never the api.
   sudo docker compose run --rm -e CANDIDATE_GOOGLE_SUB="$FIRST_GOOGLE_SUB" migrate
 fi
 

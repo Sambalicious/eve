@@ -43,12 +43,12 @@ exampleInputWithRelease.tasks.push({ id: 'release', role: 'release-manager', dep
 // Feature graph: one contract task, then Backend, Frontend, DevOps, the Security
 // threat model, and QA test authoring run in parallel. The authoring QA session is a
 // work author, so the controller bars it from the QA gate. Security candidate review and code review both follow
-// QA and run in parallel. Approved planning artifacts (PRD, Gherkin, architecture,
+// QA and run in parallel. Approved planning artifacts (PRD, spec, architecture,
 // design spec, copy deck, SEO plan) are inputs to this run, not tasks in it.
 export const exampleFeatureInput = {
   ...structuredClone(exampleInput),
   run_id: 'example-feature-run',
-  work_item_id: 'EPIC-0000',
+  work_item_id: 'FEAT-0000',
   actors: [
     { id: 'orchestrator', roles: ['controller'] },
     { id: 'contract-session', roles: ['backend-engineer'] },

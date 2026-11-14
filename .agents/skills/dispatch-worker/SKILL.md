@@ -23,10 +23,10 @@ procedure.
 
 ## Inputs
 
-- The approved task, PRD or bug brief, and the sections of the design, Gherkin, or
+- The approved task, PRD or bug brief, and the sections of the design, spec, or
   API contract the change must satisfy. Pass paths, not the session history.
 - Files in scope, acceptance checks, and what not to touch.
-- The current `metrics.md` tally for the epic or task.
+- The current `metrics.md` tally for the feature or task.
 
 ## Steps
 
@@ -81,7 +81,7 @@ procedure.
 
 ## Metrics
 
-Keep `metrics.md` in the epic folder or beside the task notes, and update it after
+Keep `metrics.md` in the feature folder or beside the task notes, and update it after
 each reviewed result.
 
 ```md
@@ -100,9 +100,9 @@ justify skipping a gate. Pull a task type back to the lead tier when its rewrite
 rate passes about 1 in 7 over ten tasks.
 
 `scripts/agents/worker-guard.mjs` is a Claude Code `PreToolUse` hook on `Agent`
-that warns, without blocking, when implementation starts on sonnet, opus, or an
-inherited model. A warning means re-route the work to Flash; the tool call itself
-already ran.
+that blocks implementation started on sonnet, opus, or an inherited model. Re-route
+the work to Flash. `EVE_ALLOW_LEAD=1` turns the block into a warning for a deliberate
+override, and the run brief says why.
 
 ## Output format
 

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boundaryReport, classify, classifyPath, forbiddenPaths, isLeadTierModel, shouldWarn, warning } from './worker-guard.mjs';
 
@@ -95,7 +98,7 @@ test('bad or empty input never throws', () => {
 
 // Worker boundary (AGENTS.md "Worker routing and metrics"): contract, RLS, auth, secrets,
 // architecture and truth-guard design are not the worker's to change, whatever the brief says.
-test('the four files EPIC-0009 got wrong are worker-forbidden', () => {
+test('the four files FEAT-0009 got wrong are worker-forbidden', () => {
   assert.equal(classifyPath('packages/contracts/src/documents.ts'), 'contract');
   assert.equal(classifyPath('apps/api/src/db/migrations/0039-blocked-claim-cause.ts'), 'rls');
   assert.equal(classifyPath('apps/api/src/career-profile/claim-check.ts'), 'truth-guard');
@@ -110,14 +113,14 @@ test('copy, tests, fixtures and plumbing stay the worker\'s to change', () => {
     'apps/api/src/documents/documents.repository.ts',
     'apps/api/src/documents/documents.service.ts',
     'apps/api/src/records/details-deletion.ts',
-    'epics/active/EPIC-0009-blocked-claim-detail/prd.r2.md',
+    'features/active/FEAT-0009-blocked-claim-detail/prd.r2.md',
   ]) {
     assert.equal(classifyPath(path), null, path);
   }
 });
 
 test('architecture, auth and secrets are forbidden too', () => {
-  assert.equal(classifyPath('epics/active/EPIC-0009-blocked-claim-detail/architecture.r2.md'), 'architecture');
+  assert.equal(classifyPath('features/active/FEAT-0009-blocked-claim-detail/architecture.r2.md'), 'architecture');
   assert.equal(classifyPath('apps/api/src/auth/session.ts'), 'auth');
   assert.equal(classifyPath('.env.local'), 'secrets');
   assert.equal(classifyPath('./packages/contracts/src/documents.ts'), 'contract');
@@ -158,4 +161,19 @@ test('the --paths CLI fails on a forbidden path and passes on a clean one', () =
   });
   assert.equal(clean.status, 0);
   assert.match(clean.stdout, /clear/);
+});
+
+test('the hook still blocks when the project path goes through a symlink', () => {
+  // $CLAUDE_PROJECT_DIR can be a symlinked path. The script must still run its check
+  // rather than skipping main and exiting 0.
+  const dir = mkdtempSync(join(tmpdir(), 'worker-guard-link-'));
+  const link = join(dir, 'project');
+  try {
+    symlinkSync(dirname(SCRIPT), link);
+    const input = JSON.stringify({ tool_name: 'Agent', tool_input: { subagent_type: 'backend-engineer', model: 'sonnet', prompt: 'implement the endpoint' } });
+    const result = spawnSync(process.execPath, [join(link, 'worker-guard.mjs')], { input, encoding: 'utf8', env: { ...process.env, EVE_ALLOW_LEAD: '' } });
+    assert.equal(result.status, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

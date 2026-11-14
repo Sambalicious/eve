@@ -20,6 +20,8 @@ import { recordSchemaMarker } from "./schema-markers.js"
  */
 export const LEAD_PIPELINE_MARKER = "0038-lead-pipeline"
 
+export const LEAD_TABLES = ["lead"] as const
+
 /** Copied from 0017 (`stack_post_candidate`). */
 const CURRENT_CANDIDATE = sql.raw("nullif(current_setting('eve.candidate_id', true), '')::uuid")
 

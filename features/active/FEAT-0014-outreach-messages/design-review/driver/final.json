@@ -1,0 +1,142 @@
+{
+ "ready@1100": {
+  "viewport": 1100,
+  "scrollW": 1100,
+  "sectionW": 788,
+  "tablistW": 764,
+  "nameRowW": 668,
+  "textareaW": 668,
+  "alertW": null,
+  "quoteW": null,
+  "purposeW": 788,
+  "textareaCh": 62,
+  "alertCh": null,
+  "cap72chPx": 775
+ },
+ "blocked@1100": {
+  "viewport": 1100,
+  "scrollW": 1100,
+  "sectionW": 788,
+  "tablistW": 764,
+  "nameRowW": 668,
+  "textareaW": null,
+  "alertW": 668,
+  "quoteW": 610,
+  "purposeW": 788,
+  "textareaCh": null,
+  "alertCh": 62,
+  "cap72chPx": 775
+ },
+ "ready@1279": {
+  "viewport": 1279,
+  "scrollW": 1279,
+  "sectionW": 967,
+  "tablistW": 764,
+  "nameRowW": 668,
+  "textareaW": 668,
+  "alertW": null,
+  "quoteW": null,
+  "purposeW": 967,
+  "textareaCh": 62,
+  "alertCh": null,
+  "cap72chPx": 775
+ },
+ "blocked@1279": {
+  "viewport": 1279,
+  "scrollW": 1279,
+  "sectionW": 967,
+  "tablistW": 764,
+  "nameRowW": 668,
+  "textareaW": null,
+  "alertW": 668,
+  "quoteW": 610,
+  "purposeW": 967,
+  "textareaCh": null,
+  "alertCh": 62,
+  "cap72chPx": 775
+ },
+ "reflow320": {
+  "scrollW": 328,
+  "inner": 328,
+  "bqOverflow": false,
+  "tabs": [
+   "16+55",
+   "91+79",
+   "-8+107",
+   "107+104",
+   "219+109"
+  ]
+ },
+ "rule-light": {
+  "rule": [
+   226,
+   229,
+   232,
+   1
+  ],
+  "bg": [
+   245.87450980392157,
+   247.278431372549,
+   248.68235294117648,
+   1
+  ],
+  "ratioVsNotice": 1.18,
+  "ratioVsPage": 1.26,
+  "borderColor": "oklch(0.92 0.005 255)"
+ },
+ "rule-dark": {
+  "rule": [
+   233,
+   244,
+   244,
+   0.09019607843137255
+  ],
+  "bg": [
+   23.827450980392157,
+   26.827450980392154,
+   31.231372549019607,
+   1
+  ],
+  "ratioVsNotice": 1.27,
+  "ratioVsPage": 1.23,
+  "borderColor": "oklch(0.95 0.01 255 / 0.09)"
+ },
+ "deletionFocus": [
+  {
+   "tag": "BODY",
+   "text": "EveHomeJobsFind jobsApplicatio",
+   "h1": "Northwind Labs",
+   "h1Focused": false
+  },
+  {
+   "tag": "BODY",
+   "text": "EveHomeJobsFind jobsApplicatio",
+   "h1": "Northwind Labs",
+   "h1Focused": false
+  },
+  {
+   "tag": "BODY",
+   "text": "EveHomeJobsFind jobsApplicatio",
+   "h1": "Northwind Labs",
+   "h1Focused": false
+  },
+  {
+   "tag": "BODY",
+   "text": "EveHomeJobsFind jobsApplicatio",
+   "h1": "Northwind Labs",
+   "h1Focused": false
+  },
+  {
+   "tag": "BODY",
+   "text": "EveHomeJobsFind jobsApplicatio",
+   "h1": "Northwind Labs",
+   "h1Focused": false
+  },
+  {
+   "tag": "BODY",
+   "text": "EveHomeJobsFind jobsApplicatio",
+   "h1": "Northwind Labs",
+   "h1Focused": false
+  }
+ ]
+}

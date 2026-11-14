@@ -1,0 +1,899 @@
+{
+ "rest@320": {
+  "save": [
+   {
+    "text": "Save name",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "mail": [
+   {
+    "text": "Open in email, referral request",
+    "tag": "a",
+    "ariaDisabled": null,
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": null,
+    "describedby": null,
+    "href": "mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F",
+    "opacity": "1",
+    "cursor": "pointer",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "write": [
+   {
+    "text": "Write again, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ]
+ },
+ "rest-aria@320": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - button \"Copy , referral request\"\n  - link \"Open in email , referral request\":\n    - /url: mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - button \"Write again , referral request\"",
+ "unsaved@320": {
+  "save": [
+   {
+    "text": "Save name",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": "_r_m_-unsaved",
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "mail": [
+   {
+    "text": "Open in email, referral request",
+    "tag": "a",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": null,
+    "describedby": "_r_m_-unsaved",
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "auto",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amar\n  - button \"Save name\"\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - paragraph: Name not saved. Save it before you copy or email a text.\n  - button \"Copy , referral request\" [disabled]\n  - link \"Open in email , referral request\" [disabled]\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - button \"Write again , referral request\"",
+  "tabOrder": [
+   "button:Save name [aria-disabled]",
+   "button:Copy, referral request [aria-disabled]",
+   "textarea:Text of the referral request",
+   "button:Write again, referral request [aria-disabled]"
+  ],
+  "copyFocus": {
+   "is": "Copy, referral request",
+   "outline": "none 1px oklab(0.53 -0.0264429 -0.188151 / 0.5)",
+   "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+   "focusVisible": true
+  },
+  "pressInert": {
+   "before": {
+    "copied": false,
+    "alerts": 0
+   },
+   "after": {
+    "copied": false,
+    "alerts": 0
+   }
+  }
+ },
+ "paused-text@320": {
+  "write": [
+   {
+    "text": "Write again, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - button \"Copy , referral request\"\n  - link \"Open in email , referral request\":\n    - /url: mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - status: Eve is paused, so the referral request wasn't written. Nothing was sent to anyone. Once automation is resumed, write it again.\n  - button \"Write again , referral request\" [disabled]",
+  "writeFocused": "Write again, referral request",
+  "requestsAfterPress": []
+ },
+ "paused-empty@320": {
+  "write": [
+   {
+    "text": "Write, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - text: Nothing written yet.\n  - status: Eve is paused, so the referral request wasn't written. Nothing was sent to anyone. Once automation is resumed, write it again.\n  - button \"Write , referral request\" [disabled]",
+  "writeFocused": "Write, referral request",
+  "requestsAfterPress": []
+ },
+ "rest@375": {
+  "save": [
+   {
+    "text": "Save name",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "mail": [
+   {
+    "text": "Open in email, referral request",
+    "tag": "a",
+    "ariaDisabled": null,
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": null,
+    "describedby": null,
+    "href": "mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F",
+    "opacity": "1",
+    "cursor": "pointer",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "write": [
+   {
+    "text": "Write again, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ]
+ },
+ "rest-aria@375": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - button \"Copy , referral request\"\n  - link \"Open in email , referral request\":\n    - /url: mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - button \"Write again , referral request\"",
+ "unsaved@375": {
+  "save": [
+   {
+    "text": "Save name",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": "_r_m_-unsaved",
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "mail": [
+   {
+    "text": "Open in email, referral request",
+    "tag": "a",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": null,
+    "describedby": "_r_m_-unsaved",
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "auto",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amar\n  - button \"Save name\"\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - paragraph: Name not saved. Save it before you copy or email a text.\n  - button \"Copy , referral request\" [disabled]\n  - link \"Open in email , referral request\" [disabled]\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - button \"Write again , referral request\"",
+  "tabOrder": [
+   "button:Save name [aria-disabled]",
+   "button:Copy, referral request [aria-disabled]",
+   "textarea:Text of the referral request",
+   "button:Write again, referral request [aria-disabled]"
+  ],
+  "copyFocus": {
+   "is": "Copy, referral request",
+   "outline": "none 1px oklab(0.53 -0.0264429 -0.188151 / 0.5)",
+   "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+   "focusVisible": true
+  },
+  "pressInert": {
+   "before": {
+    "copied": false,
+    "alerts": 0
+   },
+   "after": {
+    "copied": false,
+    "alerts": 0
+   }
+  }
+ },
+ "paused-text@375": {
+  "write": [
+   {
+    "text": "Write again, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - button \"Copy , referral request\"\n  - link \"Open in email , referral request\":\n    - /url: mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - status: Eve is paused, so the referral request wasn't written. Nothing was sent to anyone. Once automation is resumed, write it again.\n  - button \"Write again , referral request\" [disabled]",
+  "writeFocused": "Write again, referral request",
+  "requestsAfterPress": []
+ },
+ "paused-empty@375": {
+  "write": [
+   {
+    "text": "Write, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 40,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - text: Nothing written yet.\n  - status: Eve is paused, so the referral request wasn't written. Nothing was sent to anyone. Once automation is resumed, write it again.\n  - button \"Write , referral request\" [disabled]",
+  "writeFocused": "Write, referral request",
+  "requestsAfterPress": []
+ },
+ "rest@1280": {
+  "save": [
+   {
+    "text": "Save name",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "mail": [
+   {
+    "text": "Open in email, referral request",
+    "tag": "a",
+    "ariaDisabled": null,
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": null,
+    "describedby": null,
+    "href": "mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F",
+    "opacity": "1",
+    "cursor": "pointer",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "write": [
+   {
+    "text": "Write again, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ]
+ },
+ "rest-aria@1280": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - button \"Copy , referral request\"\n  - link \"Open in email , referral request\":\n    - /url: mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - button \"Write again , referral request\"",
+ "unsaved@1280": {
+  "save": [
+   {
+    "text": "Save name",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": "_r_20_-unsaved",
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "mail": [
+   {
+    "text": "Open in email, referral request",
+    "tag": "a",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": null,
+    "describedby": "_r_20_-unsaved",
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "auto",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amar\n  - button \"Save name\"\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - paragraph: Name not saved. Save it before you copy or email a text.\n  - button \"Copy , referral request\" [disabled]\n  - link \"Open in email , referral request\" [disabled]\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - button \"Write again , referral request\"",
+  "tabOrder": [
+   "button:Save name [aria-disabled]",
+   "button:Copy, referral request [aria-disabled]",
+   "textarea:Text of the referral request",
+   "button:Write again, referral request [aria-disabled]"
+  ],
+  "copyFocus": {
+   "is": "Copy, referral request",
+   "outline": "none 1px oklab(0.53 -0.0264429 -0.188151 / 0.5)",
+   "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0",
+   "focusVisible": true
+  },
+  "pressInert": {
+   "before": {
+    "copied": false,
+    "alerts": 0
+   },
+   "after": {
+    "copied": false,
+    "alerts": 0
+   }
+  }
+ },
+ "paused-text@1280": {
+  "write": [
+   {
+    "text": "Write again, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [
+   {
+    "text": "Copy, referral request",
+    "tag": "button",
+    "ariaDisabled": "false",
+    "disabledAttr": false,
+    "dataDisabled": null,
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "1",
+    "cursor": "default",
+    "pointerEvents": "auto",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "oklch(1 0 0)",
+    "borderColor": "oklch(0.92 0.005 255)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - button \"Copy , referral request\"\n  - link \"Open in email , referral request\":\n    - /url: mailto:?subject=Referral%20request%20for%20Senior%20Frontend%20Engineer%20at%20Northwind%20Labs&body=Hi%20Amara%20Okafor%2C%0D%0A%0D%0AI%20built%20a%20React%20and%20TypeScript%20merchant%20dashboard%20from%20scratch%20to%20production%20at%20Brightwave%20Ltd.%20I%20mentored%206%20junior%20developers.%20Would%20you%20be%20open%20to%20referring%20me%20for%20the%20Senior%20Frontend%20Engineer%20role%20at%20Northwind%20Labs%2C%20with%20no%20pressure%20at%20all%20if%20the%20answer%20is%20no%3F\n  - textbox \"Text of the referral request\": Hi Amara Okafor, I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd. I mentored 6 junior developers. Would you be open to referring me for the Senior Frontend Engineer role at Northwind Labs, with no pressure at all if the answer is no?\n  - paragraph:\n    - text: 281 of 600 characters Profile version 1 Written\n    - time: 11 Nov 2026\n  - paragraph: This text has no links or sign-off. Add your own before sending it.\n  - status: Eve is paused, so the referral request wasn't written. Nothing was sent to anyone. Once automation is resumed, write it again.\n  - button \"Write again , referral request\" [disabled]",
+  "writeFocused": "Write again, referral request",
+  "requestsAfterPress": []
+ },
+ "paused-empty@1280": {
+  "write": [
+   {
+    "text": "Write, referral request",
+    "tag": "button",
+    "ariaDisabled": "true",
+    "disabledAttr": false,
+    "dataDisabled": "",
+    "tabindex": "0",
+    "describedby": null,
+    "href": null,
+    "opacity": "0.5",
+    "cursor": "default",
+    "pointerEvents": "none",
+    "color": "oklch(0.2 0.012 260)",
+    "bg": "rgba(0, 0, 0, 0)",
+    "borderColor": "rgba(0, 0, 0, 0)",
+    "h": 28,
+    "contrast": {
+     "fg": "oklch(0.2 0.012 260)",
+     "bg": "rgb(255,255,255)",
+     "ratio": 18.12,
+     "size": "12.8px",
+     "weight": "500"
+    }
+   }
+  ],
+  "copy": [],
+  "aria": "- tabpanel \"Referral request for Senior Frontend Engineer at Northwind Labs\":\n  - paragraph: For an employee of the company. It asks if they would refer you, and is easy to decline.\n  - text: Their name\n  - textbox \"Their name\": Amara Okafor\n  - button \"Save name\" [disabled]\n  - paragraph: Optional. Used in the greeting. Eve never fills this in.\n  - text: Nothing written yet.\n  - status: Eve is paused, so the referral request wasn't written. Nothing was sent to anyone. Once automation is resumed, write it again.\n  - button \"Write , referral request\" [disabled]",
+  "writeFocused": "Write, referral request",
+  "requestsAfterPress": []
+ }
+}

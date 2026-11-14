@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Eve fill</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        width: 320px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 15px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      .muted {
+        color: #6b6b6b;
+      }
+      label {
+        display: block;
+        margin-bottom: 4px;
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 8px;
+        border: 1px solid #c7c7c7;
+        border-radius: 6px;
+        font: inherit;
+      }
+      button {
+        padding: 6px 10px;
+        border: 1px solid #c7c7c7;
+        border-radius: 6px;
+        background: #f4f4f4;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.5;
+      }
+      #fill,
+      #apply {
+        width: 100%;
+        margin-bottom: 12px;
+        font-weight: 600;
+      }
+      #review {
+        margin-bottom: 12px;
+      }
+      #review-values {
+        max-height: 220px;
+        margin: 0 0 8px;
+        padding: 0;
+        overflow-y: auto;
+        border: 1px solid #e2e2e2;
+        border-radius: 6px;
+        list-style: none;
+      }
+      #review-values li {
+        display: flex;
+        gap: 6px;
+        padding: 5px 8px;
+        border-bottom: 1px solid #efefef;
+      }
+      #review-values li:last-child {
+        border-bottom: 0;
+      }
+      .review-label {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        font-weight: 600;
+      }
+      .review-value {
+        max-width: 45%;
+        overflow-wrap: anywhere;
+        text-align: right;
+      }
+      .sensitive {
+        padding: 0 5px;
+        border-radius: 999px;
+        background: #fde7e7;
+        color: #8a1c1c;
+        font-size: 11px;
+      }
+      #review-unanswered {
+        font-size: 12px;
+      }
+      .note {
+        padding-top: 10px;
+        border-top: 1px solid #e2e2e2;
+        font-weight: 600;
+      }
+      .limits {
+        color: #6b6b6b;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Eve fill</h1>
+    <p id="connection" class="muted">Not connected to Eve.</p>
+    <label for="origin">Eve address</label>
+    <div class="row">
+      <input id="origin" type="url" placeholder="https://eve.example.com" autocomplete="off" spellcheck="false" />
+      <button id="connect" type="button">Connect</button>
+    </div>
+    <button id="fill" type="button" disabled>Review values</button>
+    <section id="review" hidden>
+      <p id="review-summary" class="muted"></p>
+      <ul id="review-values"></ul>
+      <p id="review-unanswered" class="muted"></p>
+      <p id="upload-note" class="muted" hidden>Attaching a file can send it to the employer's site right away, before you submit.</p>
+      <button id="apply" type="button" disabled>Fill these values</button>
+      <p class="muted">The employer's page and its scripts can read every value Eve types. Check each one before you fill.</p>
+    </section>
+    <p id="status" class="muted" role="status" aria-live="polite"></p>
+    <p class="note">Review, then click the employer's Submit yourself.</p>
+    <p class="limits">Eve fills text, choices and checkboxes from your approved answers, and attaches your prepared resume and cover letter as PDFs only after you press Fill. It never signs in anywhere, never opens a file chooser, and never clicks Submit or a link; it may click a checkbox or radio to set it the way you would.</p>
+    <script type="module" src="../dist/popup.js"></script>
+  </body>
+</html>
