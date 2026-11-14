@@ -534,8 +534,8 @@ describe("the page filler", () => {
   })
 
   it("refuses to attach a document to an input whose accept excludes a PDF", async () => {
-    document.body.innerHTML = '<form><input type="file" id="cv" accept=".pdf" /></form>'
-    const input = document.getElementById("cv") as HTMLInputElement
+    document.body.innerHTML = '<form><input type="file" id="attachment" accept=".pdf" /></form>'
+    const input = document.getElementById("attachment") as HTMLInputElement
     acceptFiles(input)
     vi.stubGlobal("DataTransfer", StubDataTransfer)
     expect(page().read()).toEqual([{ ref: "f0", label: "File upload", kind: "file", required: false }])

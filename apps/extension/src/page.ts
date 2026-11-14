@@ -1,7 +1,8 @@
 /**
- * Injected into the employer's tab (ADR 0016): READ the form, FILL it, and
- * never submit or open a link, never touch a file input. It may click a
- * checkbox or radio to set it the way the Candidate would.
+ * Injected into the employer's tab (ADR 0016): READ the form, FILL it, attach
+ * the prepared documents the review approved, and never submit or open a link,
+ * never open a file chooser. It may click a checkbox or radio to set it the way
+ * the Candidate would.
  *
  * This is a classic script with no imports: Chrome injects `files` as classic
  * scripts, and the wrapped body keeps its names out of the page's global scope.
@@ -26,6 +27,9 @@ void (() => {
   const MIN_OPACITY = 0.1
   /** A control the Candidate could not see or hit on screen. */
   const MIN_RECT = 4
+  /** Ashby's system fields name their documents by id or name: `_systemfield_resume`, `cover_letter`. */
+  const RESUME_TOKEN = /(^|[^a-z])(resume|cv|curriculum)([^a-z]|$)/i
+  const COVER_LETTER_TOKEN = /(^|[^a-z])cover[^a-z]?letter/i
 
   /**
    * The ref -> element list of the last read. A page can forge any DOM
@@ -67,7 +71,8 @@ void (() => {
     return parts.join("").replace(/\s+/g, " ").trim()
   }
 
-  function labelOf(element: HTMLElement): string {
+  /** A label from an attribute or a labelling element: aria-label, aria-labelledby, label[for], a wrapping label. */
+  function namedLabel(element: HTMLElement): string {
     const aria = element.getAttribute("aria-label")
     if (aria !== null && aria.trim() !== "") return aria.replace(/\s+/g, " ").trim()
     const labelledBy = element.getAttribute("aria-labelledby")
@@ -85,9 +90,95 @@ void (() => {
     }
     const wrapping = element.closest("label")
     if (wrapping !== null) return labelText(wrapping)
+    return ""
+  }
+
+  function labelOf(element: HTMLElement): string {
+    const named = namedLabel(element)
+    if (named !== "") return named
     const set = element.closest("fieldset")
     if (set !== null) return labelText(set.querySelector("legend"))
     return (element.getAttribute("placeholder") ?? element.getAttribute("name") ?? "").replace(/\s+/g, " ").trim()
+  }
+
+  /**
+   * The field wrapper a custom uploader draws around its hidden native input:
+   * the nearest ancestor, at most three levels up, that holds exactly one file
+   * input. Text outside it belongs to another field, never to this one.
+   */
+  function fieldContainer(element: HTMLInputElement): HTMLElement | null {
+    let node = element.parentElement
+    for (let depth = 0; node !== null && depth < 3; depth++, node = node.parentElement) {
+      if (node.querySelectorAll('input[type="file"]').length === 1) return node
+    }
+    return null
+  }
+
+  /** The text before a control inside its own field container; never a sibling field's text. */
+  function textBefore(element: HTMLElement, container: HTMLElement): string {
+    let node: HTMLElement | null = element
+    while (node !== null && node !== container) {
+      for (let sibling = node.previousElementSibling; sibling !== null; sibling = sibling.previousElementSibling) {
+        const text = labelText(sibling)
+        if (text !== "") return text
+      }
+      node = node.parentElement
+    }
+    return ""
+  }
+
+  /**
+   * The prompt of a file input: a real label first, then the text above it in
+   * its own field container, then the id or name Ashby gives its system fields,
+   * then the generic fallback. A look-alike token (`recvfile`, `discover_more`)
+   * never names a document.
+   */
+  function fileLabel(element: HTMLInputElement): string {
+    const named = namedLabel(element)
+    if (named !== "") return named
+    const container = fieldContainer(element)
+    if (container !== null) {
+      const near = textBefore(element, container)
+      if (near !== "") return near
+    }
+    const tokens = `${element.id} ${element.name}`
+    if (RESUME_TOKEN.test(tokens)) return "Resume"
+    if (COVER_LETTER_TOKEN.test(tokens)) return "Cover letter"
+    return "File upload"
+  }
+
+  /** Ashby's "Autofill from resume" uploader is not an application document. */
+  function isAutofillUploader(element: HTMLInputElement): boolean {
+    const container = fieldContainer(element)
+    const containerText = container === null ? "" : labelText(container)
+    return /autofill/i.test(`${fileLabel(element)} ${element.id} ${element.name} ${containerText}`)
+  }
+
+  /**
+   * A file input is read even when its native box is tiny or zero: a custom
+   * uploader hides the native input and draws a sibling drop zone. It is visible
+   * when the input itself is, or when its field container is visible and carries
+   * text the Candidate can read. A disconnected or explicitly hidden control is
+   * not, and neither is one whose whole container is off the page.
+   */
+  function fileVisible(element: HTMLInputElement): boolean {
+    if (!element.isConnected) return false
+    if (element.hidden || element.getAttribute("aria-hidden") === "true") return false
+    const style = getComputedStyle(element)
+    if (style.display === "none" || style.visibility === "hidden") return false
+    if (selfVisible(element)) return true
+    const container = fieldContainer(element)
+    return container !== null && selfVisible(container) && labelText(container) !== ""
+  }
+
+  /** A PDF may go into a file input unless its `accept` names other types only. */
+  function acceptsPdf(element: HTMLInputElement): boolean {
+    const accept = (element.getAttribute("accept") ?? "").trim()
+    if (accept === "") return true
+    return accept.split(",").some((token) => {
+      const value = token.trim().toLowerCase()
+      return value === "*/*" || value === "application/*" || value === "application/pdf" || value === ".pdf"
+    })
   }
 
   /** The label an option of a radio stands for: its own label, else its value. */
@@ -207,6 +298,8 @@ void (() => {
    * review step exists to stop, and it starts with the reader.
    */
   function controlVisible(element: HTMLElement, kind: EveFieldKind): boolean {
+    // A file input's native box is hidden by design on custom uploaders, so it is judged without geometry.
+    if (kind === "file") return fileVisible(element)
     if (selfVisible(element)) return true
     if (kind !== "radio" && kind !== "checkbox") return false
     const label = namingLabel(element)
@@ -303,6 +396,12 @@ void (() => {
       if (fields.length >= MAX_FIELDS) break
       const kind = kindOf(element)
       if (kind === "skip" || !controlVisible(element, kind)) continue
+      if (kind === "file" && element instanceof HTMLInputElement) {
+        // A PDF never goes into an uploader that accepts only DOCX or images...
+        if (!acceptsPdf(element)) continue
+        // ...and Ashby's third uploader feeds "Autofill from resume", not the resume.
+        if (isAutofillUploader(element)) continue
+      }
       if ((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) && element.readOnly) continue
       if (element instanceof HTMLInputElement && element.disabled) continue
       if ((element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) && element.disabled) continue
@@ -337,7 +436,8 @@ void (() => {
 
       const ref = `f${index++}`
       addRef(ref, element)
-      const field: EvePageField = { ref, label: labelOf(element).slice(0, MAX_LABEL), kind, required: isRequired(element) }
+      const label = kind === "file" && element instanceof HTMLInputElement ? fileLabel(element) : labelOf(element)
+      const field: EvePageField = { ref, label: label.slice(0, MAX_LABEL), kind, required: isRequired(element) }
       if (kind === "text" && isCombobox(element)) field.combobox = true
       if (kind === "select" && element instanceof HTMLSelectElement) {
         field.options = [...element.options]
@@ -433,8 +533,8 @@ void (() => {
 
   /**
    * Outlines every required control left without a value, and counts them once
-   * per field. A file input is outlined like any other field (the Candidate sees
-   * that the resume is still missing), but it is never given a value or clicked.
+   * per field. A required file input is outlined until a file is attached, then
+   * cleared like any other answered field.
    */
   function outlineRequired(): number {
     const seen = new Set<string>()
@@ -451,7 +551,9 @@ void (() => {
           ? members.some((node) => node instanceof HTMLInputElement && node.checked)
           : element instanceof HTMLInputElement && element.type === "checkbox"
             ? element.checked
-            : (element as HTMLInputElement).value.trim() !== ""
+            : element instanceof HTMLInputElement && element.type === "file"
+              ? (element.files?.length ?? 0) > 0
+              : (element as HTMLInputElement).value.trim() !== ""
       if (filled) continue
       if (ref !== null) seen.add(ref)
       unanswered++
@@ -462,6 +564,53 @@ void (() => {
       outlined.setAttribute(OUTLINE_MARK, "")
     }
     return unanswered
+  }
+
+  /** The prepared PDF the bridge downloaded, as the browser File the file input expects. */
+  function documentFile(document: EvePageDocument): File {
+    const binary = atob(document.base64)
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
+    return new File([bytes], document.name, { type: document.type })
+  }
+
+  /**
+   * Attaches one prepared document to the file input its ref names. A file
+   * input cannot take a value the way a text input does: the browser only
+   * honours a `FileList` from a `DataTransfer`, followed by `input` and
+   * `change`, which is what a Candidate's own selection raises. It never clicks
+   * anything and never opens a chooser. The candidate report is read back by
+   * name, because a page can clear or replace the selection.
+   */
+  async function attachDocument(nodes: readonly HTMLElement[], document: EvePageDocument): Promise<boolean> {
+    if (nodes.length !== 1) return false
+    const input = nodes[0]
+    if (!(input instanceof HTMLInputElement) || input.type !== "file" || !input.isConnected || input.disabled) return false
+    // A page may have changed its accept between the read and the fill.
+    if (!acceptsPdf(input)) return false
+    let file: File
+    try {
+      file = documentFile(document)
+    } catch {
+      return false
+    }
+    let transferred: FileList
+    try {
+      const transfer = new DataTransfer()
+      transfer.items.add(file)
+      transferred = transfer.files
+    } catch {
+      return false
+    }
+    try {
+      input.files = transferred
+    } catch {
+      return false
+    }
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    input.dispatchEvent(new Event("change", { bubbles: true }))
+    await nextFrame()
+    return input.files?.[0]?.name === document.name
   }
 
   async function fill(payload: EvePageFillPayload): Promise<EvePageFillResult> {
@@ -478,7 +627,16 @@ void (() => {
       if (await setValue(nodes, value)) filled++
       else mismatched.push(value.ref)
     }
-    return { filled, unanswered: outlineRequired(), mismatched }
+    let attached = 0
+    for (const document of payload.documents ?? []) {
+      if (!REF_PATTERN.test(document.ref)) {
+        mismatched.push(document.ref)
+        continue
+      }
+      if (await attachDocument(refs.get(document.ref) ?? [], document)) attached++
+      else mismatched.push(document.ref)
+    }
+    return { filled, attached, unanswered: outlineRequired(), mismatched }
   }
 
   const host = globalThis as unknown as { __evePage?: EvePageApi }
