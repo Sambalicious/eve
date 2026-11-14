@@ -76,8 +76,22 @@ interface EvePageFillResult {
   mismatched: string[]
 }
 
+/** What the page reports once the last item is done: required fields still empty, counted. */
+interface EvePageFinishResult {
+  unanswered: number
+}
+
+/**
+ * The stepped page API. The background calls one method per item, so a fill
+ * that outlives the popup can be stopped between two calls. `fill` is kept as
+ * their composition, for the tests and for any caller that wants one call.
+ */
 interface EvePageApi {
   read(): EvePageField[]
+  begin(): void
+  fillValue(value: EvePageValue): Promise<boolean>
+  attachFile(document: EvePageDocument): Promise<boolean>
+  finish(): EvePageFinishResult
   fill(payload: EvePageFillPayload): Promise<EvePageFillResult>
 }
 
@@ -122,7 +136,67 @@ type EveFillPlanRequest = { type: "FILL_PLAN" }
 /** The popup's second request, after the Candidate reviewed and approved the listed refs. */
 type EveFillApplyRequest = { type: "FILL_APPLY"; refs: string[] }
 
-type EveExtensionRequest = EveFillPlanRequest | EveFillApplyRequest
+/** The Candidate's Stop. It names no run: the worker stops whichever run it is stepping. */
+type EveFillStopRequest = { type: "FILL_STOP" }
+
+type EveExtensionRequest = EveFillPlanRequest | EveFillApplyRequest | EveFillStopRequest
+
+/** Why a reviewed document did not reach the page. The popup turns each into one sentence. */
+type EveDocumentFailureReason = "signed_out" | "not_available" | "too_large" | "unattached"
+
+/**
+ * One approved document that stayed unattached. `document` names which prepared
+ * PDF it was for, so a popup reopened after the run can still say "Resume was
+ * not attached". It never carries a value or a byte.
+ */
+interface EveDocumentFailure {
+  ref: string
+  document: EveDocumentKind
+  reason: EveDocumentFailureReason
+}
+
+type EveFillRunStatus = "filling" | "stopping" | "done" | "stopped" | "failed"
+
+/** One item a run is working on. The label is the plan's, never the page's after the fact. */
+interface EveFillRunCurrent {
+  index: number
+  kind: "value" | EveDocumentKind
+  label: string
+}
+
+/** What a finished run counts. The same numbers as the old one-shot summary, without its wrapper. */
+interface EveFillRunSummary {
+  fields: number
+  filled: number
+  documents: number
+  attached: number
+  unanswered: number
+  mismatched: string[]
+  failures: EveDocumentFailure[]
+}
+
+/**
+ * The fill the background is stepping, in `chrome.storage.session` under
+ * `fillRun`. The popup is a view of this record and of nothing else. It never
+ * holds a field value and never a byte: only a plan label and the planned URL.
+ */
+interface EveFillRun {
+  id: string
+  status: EveFillRunStatus
+  tabId: number
+  url: string
+  application: EveFillApplication
+  total: number
+  completed: number
+  current: EveFillRunCurrent | null
+  summary: EveFillRunSummary | null
+  error: string | null
+  startedAt: number
+  updatedAt: number
+}
+
+/** The background's answer to FILL_APPLY: it claimed the run and returned; the work continues in the worker. */
+type EveFillApplyAck = { ok: true; runId: string } | { ok: false; error: string }
 
 /** The plan the background stores between the two clicks, keyed to the tab and page it was read from. */
 interface EveStoredFillPlan {
@@ -146,18 +220,4 @@ type EveFillPlanSummary =
       unanswered: EvePageUnanswered[]
     }
   | { ok: true; application: null; fields: number; values: []; documents: []; unanswered: [] }
-  | { ok: false; error: string }
-
-/** Why a reviewed document did not reach the page. The popup turns each into one sentence. */
-type EveDocumentFailureReason = "signed_out" | "not_available" | "too_large" | "unattached"
-
-/** One approved document that stayed unattached, by ref. Never carries a byte. */
-interface EveDocumentFailure {
-  ref: string
-  reason: EveDocumentFailureReason
-}
-
-/** The background's answer to FILL_APPLY. `documents` were approved; `attached` actually landed on the page. */
-type EveFillSummary =
-  | { ok: true; application: EveFillApplication; fields: number; filled: number; documents: number; attached: number; unanswered: number; mismatched: string[]; failures: EveDocumentFailure[] }
   | { ok: false; error: string }
