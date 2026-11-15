@@ -162,15 +162,17 @@ h2 {
 }
 
 #connection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem;
   color: var(--muted-foreground);
   font-size: 0.8125rem;
   line-height: 1.45;
-  /* A saved address is a long unbroken token; the Change button stays beside it. */
-  overflow-wrap: anywhere;
+  /* Normal inline flow, not flex: a saved address wraps to its own line first and
+     breaks mid-token only when it is longer than the line, so a short host stays whole. */
+  overflow-wrap: break-word;
+}
+
+/* The separator and its toggle wrap together, never leaving a dot or a Change alone on a line. */
+#connection-tail {
+  white-space: nowrap;
 }
 
 /* Change/Cancel is words in the line, not a second control competing with the address block. */
@@ -228,7 +230,8 @@ button {
   /* Without this, Chrome paints its own grey face under a transparent outline button. */
   appearance: none;
   min-height: 40px;
-  padding: 0 16px;
+  /* The block padding keeps a label off the edges when the text scales past the min-height. */
+  padding: 0.5rem 16px;
   border-radius: var(--radius);
   font: inherit;
   font-size: 0.875rem;
@@ -354,6 +357,12 @@ input:focus-visible {
   height: 1rem;
   margin-top: 0.125rem;
   color: var(--muted-foreground);
+  /* A row icon is not inside the sprite's <svg>, so it carries its own drawing attributes. */
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 #progress-block {

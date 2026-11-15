@@ -58,6 +58,8 @@ void (() => {
 
   const connectionText = element<HTMLSpanElement>("connection-text")
   const changeButton = element<HTMLButtonElement>("change")
+  /** The separator and Change, wrapped together so a long address never strands either. */
+  const connectionTail = element<HTMLSpanElement>("connection-tail")
   const addressBlock = element<HTMLElement>("address-block")
   const address = element<HTMLInputElement>("origin")
   const connectButton = element<HTMLButtonElement>("connect")
@@ -406,10 +408,11 @@ void (() => {
   function paintConnection(kind: View["kind"]): void {
     const running = kind === "active" || kind === "other-tab"
     const canChange = !running && connected !== null
-    // The dot only separates the address from a Change the Candidate can press.
-    connectionText.textContent = connected === null ? "Not connected to Eve." : canChange ? `Connected to ${connected} ·` : `Connected to ${connected}`
+    connectionText.textContent = connected === null ? "Not connected to Eve." : `Connected to ${connected}`
     // An unsaved or absent address is always open; a saved one collapses until Change.
     addressBlock.hidden = running || (connected !== null && !editing)
+    // The dot only separates the address from a Change the Candidate can press.
+    connectionTail.hidden = !canChange
     changeButton.hidden = !canChange
     changeButton.textContent = editing ? "Cancel" : "Change"
     actions.hidden = running

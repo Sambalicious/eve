@@ -20,9 +20,10 @@ describe("the review step's sensitive-value treatment (ADR 0016)", () => {
     }
   })
 
-  it("masks the whole value, capped so a long answer does not fill the popup", () => {
-    expect(maskedValue("Ada")).toBe("•••")
+  it("masks every value with the same eight dots, so the mask does not reveal its length", () => {
+    expect(maskedValue("Ada")).toBe("•".repeat(8))
     expect(maskedValue("")).toBe("")
     expect(maskedValue("x".repeat(20))).toBe("•".repeat(8))
+    expect(maskedValue("x")).toBe(maskedValue("x".repeat(200)))
   })
 })

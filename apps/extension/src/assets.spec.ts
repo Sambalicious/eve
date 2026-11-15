@@ -334,6 +334,25 @@ describe("D1, D9 and D11: the stylesheet keeps one outline shape, a forced-colou
     expect(block(CSS, /\[hidden\]\s*\{([^}]*)\}/)).toContain("display: none !important")
   })
 
+  it("D6: the row icon draws an outline of its own, because it sits outside the sprite", () => {
+    const rule = block(CSS, /\.row-icon\s*\{([^}]*)\}/)
+    for (const declaration of ["fill: none", "stroke: currentColor", "stroke-width: 1.5", "stroke-linecap: round", "stroke-linejoin: round"]) {
+      expect(rule).toContain(declaration)
+    }
+  })
+
+  it("B6: the connection line wraps a long address without splitting a short host, and keeps Change with its dot", () => {
+    const line = block(CSS, /#connection\s*\{([^}]*)\}/)
+    expect(line).toContain("overflow-wrap: break-word")
+    expect(line).not.toContain("display: flex")
+    expect(block(CSS, /#connection-tail\s*\{([^}]*)\}/)).toContain("white-space: nowrap")
+    expect(HTML).toMatch(/<span id="connection-tail"[^>]*>[^]*<button id="change"[^]*<\/button><\/span>/)
+  })
+
+  it("B7: a button keeps block padding, so a label is off the edges when the text scales", () => {
+    expect(block(CSS, /\nbutton\s*\{([^}]*)\}/)).toContain("padding: 0.5rem 16px")
+  })
+
   it("D11: both icons are sized in rem, so they follow the font setting", () => {
     for (const selector of ["#status-icon", ".row-icon"]) {
       const rule = block(CSS, new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`))

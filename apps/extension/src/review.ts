@@ -10,7 +10,7 @@ export function isSensitiveLabel(label: string): boolean {
   return SENSITIVE_LABEL.test(label)
 }
 
-/** The mask shown for a sensitive value. The row still lists it, so the Candidate knows it will be typed. */
+/** The mask shown for a sensitive value: always eight dots, so it does not reveal how long the value is. */
 export function maskedValue(value: string): string {
-  return value === "" ? "" : "•".repeat(Math.min(value.length, 8))
+  return value === "" ? "" : "•".repeat(8)
 }

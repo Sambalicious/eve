@@ -506,8 +506,10 @@ describe("U10 and D4: whose run the popup is looking at", () => {
 describe("D1, D2, D5 and D8: the connection line, the address block and what is on screen", () => {
   it("D5: shows one connected line and opens the address block on Change", async () => {
     await open()
-    expect(connectionText()).toBe("Connected to https://eve.example.com ·")
+    expect(connectionText()).toBe("Connected to https://eve.example.com")
     expect(changeButton().hidden).toBe(false)
+    expect(element("connection-tail").hidden).toBe(false)
+    expect(element("connection-tail").textContent).toBe("· Change")
     expect(changeButton().textContent).toBe("Change")
     expect(element("address-block").hidden).toBe(true)
     expect(primaries()).toEqual([fillButton()])
@@ -533,6 +535,7 @@ describe("D1, D2, D5 and D8: the connection line, the address block and what is 
     await open({ origin: null })
     expect(connectionText()).toBe("Not connected to Eve.")
     expect(changeButton().hidden).toBe(true)
+    expect(element("connection-tail").hidden).toBe(true)
     expect(element("address-block").hidden).toBe(false)
     expect(primaries()).toEqual([element("connect")])
   })
@@ -640,6 +643,23 @@ describe("D6 and D7: the result headline, its rows and the plural copy", () => {
     expect(document.querySelectorAll("#result-lines li svg.row-icon")).toHaveLength(2)
   })
 
+  it("D6: a rendered row icon is an outline, not a filled black shape", async () => {
+    // The row icon is its own <svg>, outside the sprite that carries fill and stroke, so the
+    // stylesheet has to. Without it the shapes inside <use> paint with the default black fill.
+    const style = document.createElement("style")
+    style.textContent = readFileSync(join(process.cwd(), "src", "popup.css"), "utf8")
+    document.head.append(style)
+    await open({
+      run: aRun({ status: "stopped", completed: 4, current: null, summary: summary({ filled: 2, documents: 1, attached: 1 }) }),
+    })
+    const icon = document.querySelector("#result-lines li svg.row-icon")
+    expect(icon).not.toBeNull()
+    const computed = getComputedStyle(icon as Element)
+    // jsdom reports `fill: none` as a transparent colour; a real browser says "none" (see the sheet's checks).
+    expect(["none", "rgba(0, 0, 0, 0)", "transparent"]).toContain(computed.fill)
+    style.remove()
+  })
+
   it("D7: uses plurals, quotes the real apply label, and lists unanswered fields as rows", async () => {
     const plural: EveFillPlanSummary = {
       ok: true,
@@ -695,7 +715,7 @@ describe("D10: a sensitive value is masked until the Candidate asks for it", () 
 
     const row = reviewRows()[0] as HTMLElement
     const shown = row.querySelector(".review-value") as HTMLElement
-    expect(shown.textContent).toBe("•••••")
+    expect(shown.textContent).toBe("•".repeat(8))
     expect(shown.getAttribute("aria-hidden")).toBe("true")
     expect(document.body.textContent).not.toContain("Woman")
     expect(row.querySelector(".sensitive")?.textContent).toBe("sensitive")
@@ -713,7 +733,7 @@ describe("D10: a sensitive value is masked until the Candidate asks for it", () 
     expect(reveal.getAttribute("aria-label")).toBe("Hide value for Gender")
 
     reveal.click()
-    expect(shown.textContent).toBe("•••••")
+    expect(shown.textContent).toBe("•".repeat(8))
     expect(shown.getAttribute("aria-hidden")).toBe("true")
     expect(reveal.textContent).toBe("Show")
     expect(document.body.textContent).not.toContain("Woman")
@@ -725,7 +745,7 @@ describe("D10: a sensitive value is masked until the Candidate asks for it", () 
     reveal.click()
     await review()
     const again = reviewRows()[0] as HTMLElement
-    expect((again.querySelector(".review-value") as HTMLElement).textContent).toBe("•••••")
+    expect((again.querySelector(".review-value") as HTMLElement).textContent).toBe("•".repeat(8))
     expect((again.querySelector("button") as HTMLButtonElement).textContent).toBe("Show")
 
     applyButton().click()
@@ -800,7 +820,7 @@ describe("A2: the DOM order, the one filled primary, and the quiet sensitive bad
     const rows = [...document.querySelectorAll("#review-values li")]
     const sensitive = rows[0] as HTMLElement
     expect(sensitive.querySelector(".sensitive")?.textContent).toBe("sensitive")
-    expect(sensitive.querySelector(".review-value")?.textContent).toBe("•••••")
+    expect(sensitive.querySelector(".review-value")?.textContent).toBe("•".repeat(8))
     expect((rows[1] as HTMLElement).querySelector(".sensitive")).toBeNull()
     expect((rows[1] as HTMLElement).querySelector(".review-value")?.textContent).toBe("Ada")
 
