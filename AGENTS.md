@@ -352,3 +352,10 @@ Examples: `FEAT-0001-water-intake-tracker`, `FEAT-0002-ai-git-diff-cli`, `FEAT-0
 - Active features live under `features/active/FEAT-XXXX-slug/`
 - Completed features (deployed to production) live under `features/completed/FEAT-XXXX-slug/`
 - Use the `/complete-feature` skill to move a feature from active → completed
+
+## Browser verification
+
+Use `agent-browser` for browser automation. Before the first use, run
+`agent-browser skills get core` and follow it. Use it to confirm UI changes in
+`apps/web` work in a real browser (open the dev server, `snapshot -i`, act on refs,
+check `console` and `errors`) before reporting a frontend change done.
