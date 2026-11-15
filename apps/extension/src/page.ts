@@ -615,32 +615,44 @@ void (() => {
     return input.files?.[0]?.name === document.name
   }
 
-  async function fill(payload: EvePageFillPayload): Promise<EvePageFillResult> {
+  /** Arms the page for one stepped run: a previous run's outlines go before the first item. */
+  function begin(): void {
     clearOutlines()
+  }
+
+  /** One planned value, by the ref the last read gave it. A ref that is not on the page false, touching nothing. */
+  async function fillValue(value: EvePageValue): Promise<boolean> {
+    if (!REF_PATTERN.test(value.ref)) return false
+    return setValue(refs.get(value.ref) ?? [], value)
+  }
+
+  /** One planned document, by the ref the last read gave its file input. */
+  async function attachFile(document: EvePageDocument): Promise<boolean> {
+    if (!REF_PATTERN.test(document.ref)) return false
+    return attachDocument(refs.get(document.ref) ?? [], document)
+  }
+
+  /** After the last item: outline the required fields still empty, and count them once per field. */
+  function finish(): EvePageFinishResult {
+    return { unanswered: outlineRequired() }
+  }
+
+  async function fill(payload: EvePageFillPayload): Promise<EvePageFillResult> {
+    begin()
     const mismatched: string[] = []
     let filled = 0
     for (const value of payload.values) {
-      if (!REF_PATTERN.test(value.ref)) {
-        mismatched.push(value.ref)
-        continue
-      }
-      // Only the last read's closure map resolves a ref: no DOM attribute can forge one.
-      const nodes = refs.get(value.ref) ?? []
-      if (await setValue(nodes, value)) filled++
+      if (await fillValue(value)) filled++
       else mismatched.push(value.ref)
     }
     let attached = 0
     for (const document of payload.documents ?? []) {
-      if (!REF_PATTERN.test(document.ref)) {
-        mismatched.push(document.ref)
-        continue
-      }
-      if (await attachDocument(refs.get(document.ref) ?? [], document)) attached++
+      if (await attachFile(document)) attached++
       else mismatched.push(document.ref)
     }
-    return { filled, attached, unanswered: outlineRequired(), mismatched }
+    return { filled, attached, unanswered: finish().unanswered, mismatched }
   }
 
   const host = globalThis as unknown as { __evePage?: EvePageApi }
-  host.__evePage = { read, fill }
+  host.__evePage = { read, begin, fillValue, attachFile, finish, fill }
 })()

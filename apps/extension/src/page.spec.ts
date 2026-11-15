@@ -715,3 +715,103 @@ describe("the page filler", () => {
     expect(await page().fill({ values: [{ ref: "f0", value: "Ada", kind: "text" }], unanswered: [] })).toMatchObject({ mismatched: ["f0"] })
   })
 })
+
+describe("the stepped page API (the background fills one item at a time)", () => {
+  const VALUES: EvePageValue[] = [
+    { ref: "f0", value: "Ada", kind: "text" },
+    { ref: "f4", value: "Abuja", kind: "select" },
+    { ref: "r5", value: "No", kind: "radio" },
+  ]
+
+  /** What the Candidate would see on the page, independent of how it got there. */
+  function painted(): Record<string, unknown> {
+    return {
+      first: (document.getElementById("first") as HTMLInputElement | null)?.value,
+      office: (document.getElementById("office") as HTMLSelectElement | null)?.value,
+      veteran: [...document.querySelectorAll<HTMLInputElement>('input[name="veteran"]')].map((input) => input.checked),
+      cityOutline: (document.getElementById("city") as HTMLInputElement | null)?.style.outline,
+      firstOutline: (document.getElementById("first") as HTMLInputElement | null)?.style.outline,
+    }
+  }
+
+  it("P1: begin, fillValue and finish paint exactly what fill paints", async () => {
+    page().read()
+    await page().fill({ values: VALUES, unanswered: [] })
+    const oneCall = painted()
+
+    document.body.innerHTML = FORM
+    page().read()
+    page().begin()
+    for (const value of VALUES) expect(await page().fillValue(value)).toBe(true)
+    expect(page().finish()).toEqual({ unanswered: 1 })
+    expect(painted()).toEqual(oneCall)
+  })
+
+  it("P1: attachFile attaches exactly what fill attaches", async () => {
+    const fixture = '<form><div class="field"><h3>Resume</h3><input type="file" id="cv" /></div></form>'
+    const documentPayload: EvePageDocument = { ref: "f0", name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume bytes") }
+    vi.stubGlobal("DataTransfer", StubDataTransfer)
+
+    document.body.innerHTML = fixture
+    const oneCallInput = document.getElementById("cv") as HTMLInputElement
+    acceptFiles(oneCallInput)
+    page().read()
+    await page().fill({ values: [], documents: [documentPayload], unanswered: [] })
+    const oneCall = oneCallInput.files?.[0]?.name
+
+    document.body.innerHTML = fixture
+    const steppedInput = document.getElementById("cv") as HTMLInputElement
+    acceptFiles(steppedInput)
+    page().read()
+    page().begin()
+    expect(await page().attachFile(documentPayload)).toBe(true)
+    expect(page().finish()).toEqual({ unanswered: 0 })
+    expect(steppedInput.files?.[0]?.name).toBe(oneCall)
+    expect(oneCall).toBe("Ada Okafor - Resume.pdf")
+  })
+
+  it("P2: no step focuses, scrolls or blurs anything", async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus")
+    const blur = vi.spyOn(HTMLElement.prototype, "blur")
+    const scroll = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll })
+    vi.stubGlobal("DataTransfer", StubDataTransfer)
+
+    page().read()
+    page().begin()
+    for (const value of VALUES) await page().fillValue(value)
+    page().finish()
+    await page().fill({ values: VALUES, unanswered: [] })
+
+    expect(focus).not.toHaveBeenCalled()
+    expect(blur).not.toHaveBeenCalled()
+    expect(scroll).not.toHaveBeenCalled()
+    focus.mockRestore()
+    blur.mockRestore()
+  })
+
+  it("P3: fillValue with a ref the page does not have returns false and touches nothing", async () => {
+    const events: string[] = []
+    document.addEventListener("input", (event) => events.push(event.type))
+    document.addEventListener("change", (event) => events.push(event.type))
+    page().read()
+
+    expect(await page().fillValue({ ref: "f43", value: "Ada", kind: "text" })).toBe(false)
+    expect(await page().fillValue({ ref: "not-a-ref", value: "Ada", kind: "text" })).toBe(false)
+    expect((document.getElementById("first") as HTMLInputElement).value).toBe("")
+    expect(events).toEqual([])
+    expect((document.getElementById("first") as HTMLInputElement).style.outline).toBe("")
+  })
+
+  it("P4: finish outlines only the required fields still empty", async () => {
+    page().read()
+    page().begin()
+    expect(await page().fillValue({ ref: "f0", value: "Ada", kind: "text" })).toBe(true)
+
+    // The required radio group and the required city are still empty; the filled name is not outlined.
+    expect(page().finish()).toEqual({ unanswered: 2 })
+    expect((document.getElementById("first") as HTMLInputElement).style.outline).toBe("")
+    expect((document.getElementById("city") as HTMLInputElement).style.outline).toBe("2px solid #b42318")
+    expect((document.querySelector('input[value="yes"]') as HTMLInputElement).style.outline).toBe("2px solid #b42318")
+  })
+})
