@@ -6,8 +6,33 @@ import { cn } from "cn"
 import { Button } from "@/shared/ui/button"
 import { XIcon } from "lucide-react"
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+/**
+ * True while a dialog must not be dismissed (a request is in flight). The root
+ * ignores every close path it owns (Esc, the overlay, a Close press) and
+ * `DialogContent` disables its Close, so the dimmed X cannot be clicked.
+ */
+const DialogDismissContext = React.createContext(false)
+
+function Dialog({
+  dismissDisabled = false,
+  onOpenChange,
+  ...props
+}: DialogPrimitive.Root.Props & {
+  /** A close while true does nothing: Esc, the overlay and the Close button. */
+  dismissDisabled?: boolean
+}) {
+  return (
+    <DialogDismissContext.Provider value={dismissDisabled}>
+      <DialogPrimitive.Root
+        data-slot="dialog"
+        onOpenChange={(open, details) => {
+          if (!open && dismissDisabled) return
+          onOpenChange?.(open, details)
+        }}
+        {...props}
+      />
+    </DialogDismissContext.Provider>
+  )
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
@@ -46,6 +71,7 @@ function DialogContent({
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
 }) {
+  const dismissDisabled = React.useContext(DialogDismissContext)
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -61,10 +87,11 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
+            disabled={dismissDisabled}
             render={
               <Button
                 variant="ghost"
-                className="absolute top-2 right-2"
+                className="absolute top-[20.5px] right-4 size-8 pointer-coarse:top-[16.5px] pointer-coarse:right-3 pointer-coarse:size-10"
                 size="icon-sm"
               />
             }

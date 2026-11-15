@@ -186,7 +186,7 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
     expect((await postingsWithUrl(url))[0]).toMatchObject({ origin: "pasted_link" })
   })
 
-  test("CTJ-09 a 2,049-character link gets the plain 400, the C-ERR-2 toast, no field error, input kept, nothing stored", async ({ page }) => {
+  test("CTJ-09 a 2,049-character link gets the plain 400, C-ERR-2 inline, no field error, input kept, nothing stored", async ({ page }) => {
     const base = "https://careers.example.org/jobs/123?ref="
     const url = base + "a".repeat(2049 - base.length)
     expect(url).toHaveLength(2049)
@@ -203,8 +203,9 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
     expect(body.error.code).toBe("bad_request")
     expect(body.error.fieldErrors).toBeUndefined()
 
-    await expect(hiring.toasts().getByText(COPY.checkFailed, { exact: true })).toBeVisible()
-    await expect(hiring.dialog().getByRole("alert")).toHaveCount(0)
+    // A dialog reports its failure in place: a toast would sit behind the overlay.
+    await expect(hiring.dialog().getByRole("alert").filter({ hasText: COPY.checkFailed })).toBeVisible()
+    await expect(hiring.toasts().getByText(COPY.checkFailed, { exact: true })).toHaveCount(0)
     await expect(hiring.urlField()).not.toHaveAttribute("aria-invalid", "true")
     await expect(hiring.urlField()).toHaveValue(url)
     expect(await postingCount()).toBe(0)
@@ -506,7 +507,7 @@ test.describe("Check this job: refused writes (AC 1.3)", () => {
     await expect(hiring.toasts().getByText(COPY.linkAccepted, { exact: true })).toBeVisible()
   })
 
-  test("HV-T5 a network failure shows the retry error and keeps the input", async ({ page, context }) => {
+  test("HV-T5 a network failure shows the retry error inline with no toast and keeps the input", async ({ page, context }) => {
     await signIn(context, ADA.email)
     const hiring = new HiringPage(page)
     await hiring.open()
@@ -526,7 +527,8 @@ test.describe("Check this job: refused writes (AC 1.3)", () => {
     })
     expect(await page.evaluate(() => navigator.onLine)).toBe(true)
     await hiring.submitButton().click()
-    await expect(hiring.toasts().getByText(COPY.checkFailed, { exact: true })).toBeVisible()
+    await expect(hiring.dialog().getByRole("alert").filter({ hasText: COPY.checkFailed })).toBeVisible()
+    await expect(hiring.toasts().getByText(COPY.checkFailed, { exact: true })).toHaveCount(0)
     expect(aborted).toBe(1)
     await page.unrouteAll()
     await expect(hiring.urlField()).toHaveValue(GREENHOUSE_JOB_URL)

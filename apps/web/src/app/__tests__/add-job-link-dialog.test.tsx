@@ -319,7 +319,7 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     expect(await findToast(LINK_ACCEPTED)).toBeInTheDocument()
   })
 
-  it("a request in flight keeps the dialog open: Escape does nothing until it settles", async () => {
+  it("a request in flight keeps the dialog open: Escape does nothing and Close is disabled until it settles", async () => {
     const { user } = openDiscovery("/postings")
     server.use(http.post(JOB_POSTING_LINKS_PATH, () => new Promise(() => {})))
     const dialog = await openAddJobLink(user)
@@ -327,9 +327,11 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     await check(user, dialog, URL)
 
     expect(await within(dialog).findByRole("button", { name: /Checking/ })).toBeDisabled()
+    const close = within(dialog).getByRole("button", { name: "Close" })
+    expect(close).toBeDisabled()
     await user.keyboard("{Escape}")
     expect(dialog).toBeVisible()
-    await user.click(within(dialog).getByRole("button", { name: "Close" }))
+    await user.click(close)
     expect(dialog).toBeVisible()
   })
 
