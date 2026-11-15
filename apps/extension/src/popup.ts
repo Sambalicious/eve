@@ -221,7 +221,10 @@ void (() => {
 
   function approvedRefs(): string[] {
     if (plan === null) return []
-    return [...plan.values.map((value) => value.ref), ...plan.documents.map((document) => document.ref)]
+    // An older background build, or a plan kept alive across a stale service worker, can arrive without these arrays.
+    const values = plan.values ?? []
+    const documents = plan.documents ?? []
+    return [...values.map((value) => value.ref), ...documents.map((document) => document.ref)]
   }
 
   /** The item line: the run's item, nothing else. A field value never goes here. */
@@ -504,17 +507,21 @@ void (() => {
 
   function renderReview(): void {
     if (plan === null) return
+    // Tolerate a plan whose arrays are missing: a missing array reads as an empty one, never as a thrown render.
+    const values = plan.values ?? []
+    const documents = plan.documents ?? []
+    const unanswered = plan.unanswered ?? []
     const planned: string[] = []
-    if (plan.values.length === 1) planned.push("1 value will be typed")
-    else if (plan.values.length > 1) planned.push(`${plan.values.length} values will be typed`)
-    if (plan.documents.length === 1) planned.push("1 document will be attached")
-    else if (plan.documents.length > 1) planned.push(`${plan.documents.length} documents will be attached`)
+    if (values.length === 1) planned.push("1 value will be typed")
+    else if (values.length > 1) planned.push(`${values.length} values will be typed`)
+    if (documents.length === 1) planned.push("1 document will be attached")
+    else if (documents.length > 1) planned.push(`${documents.length} documents will be attached`)
     const summary = `${matchedName(plan.application)}. ${planned.length === 0 ? "Nothing will be typed." : `${planned.join(" and ")}; review each one.`}`
     reviewSummary.textContent =
-      plan.unanswered.length > 0 ? `${summary} Fields with no approved answer are left empty and outlined on the page.` : summary
-    reviewValues.replaceChildren(...plan.values.map(reviewRow), ...plan.documents.map(reviewDocumentRow), ...plan.unanswered.map(unansweredRow))
+      unanswered.length > 0 ? `${summary} Fields with no approved answer are left empty and outlined on the page.` : summary
+    reviewValues.replaceChildren(...values.map(reviewRow), ...documents.map(reviewDocumentRow), ...unanswered.map(unansweredRow))
     // A file leaves this browser the moment the employer's form accepts it; say so only when one will be attached.
-    uploadNote.hidden = plan.documents.length === 0
+    uploadNote.hidden = documents.length === 0
     pageNote.hidden = false
   }
 
@@ -552,7 +559,7 @@ void (() => {
         paintProgress(null)
         paintFill("Review again", false, false)
         if (ready && plan !== null) {
-          const label = plan.documents.length === 0 ? `Fill these values (${plan.values.length})` : `Fill these values and documents (${approvedRefs().length})`
+          const label = (plan.documents ?? []).length === 0 ? `Fill these values (${(plan.values ?? []).length})` : `Fill these values and documents (${approvedRefs().length})`
           showApplyBar(label, !busy)
           const sentence = `Check the list, then press "${label}". Nothing has been filled yet.`
           paintStatus(sentence, "info", "muted", null)
@@ -739,7 +746,12 @@ void (() => {
       render()
       return
     }
-    plan = { application: summary.application, values: summary.values, documents: summary.documents, unanswered: summary.unanswered }
+    plan = {
+      application: summary.application,
+      values: summary.values ?? [],
+      documents: summary.documents ?? [],
+      unanswered: summary.unanswered ?? [],
+    }
     render()
   }
 
