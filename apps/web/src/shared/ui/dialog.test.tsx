@@ -11,14 +11,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./dialog"
  */
 function Harness({
   dismissDisabled = false,
+  showCloseButton,
   onOpenChange,
 }: {
   dismissDisabled?: boolean
+  showCloseButton?: boolean
   onOpenChange: (open: boolean) => void
 }) {
   return (
     <Dialog open onOpenChange={onOpenChange} dismissDisabled={dismissDisabled}>
-      <DialogContent>
+      <DialogContent showCloseButton={showCloseButton}>
         <DialogHeader>
           <DialogTitle>Check this job</DialogTitle>
         </DialogHeader>
@@ -96,5 +98,44 @@ describe("Dialog dismissDisabled", () => {
     // The ghost icon button is unchanged; only its geometry moved.
     expect(close).toHaveClass("hover:bg-muted")
     expect(close.querySelector(".sr-only")).toHaveTextContent("Close")
+  })
+})
+
+/**
+ * The corner Close sits at the title's right edge, so the title reserves its
+ * width (`pe-10`) only when the popup actually renders one. `data-has-close` is
+ * the popup's own record of that, which the title reads with `in-data-[has-close]`.
+ */
+describe("DialogTitle and the corner Close", () => {
+  it("marks the popup with data-has-close when it renders the Close button", () => {
+    render(<Harness onOpenChange={() => {}} />)
+
+    const popup = screen.getByRole("dialog", { name: "Check this job" })
+    expect(popup).toHaveAttribute("data-has-close", "")
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()
+  })
+
+  it("omits data-has-close with showCloseButton={false}, so nothing reserves room for a Close that is not there", () => {
+    render(<Harness showCloseButton={false} onOpenChange={() => {}} />)
+
+    const popup = screen.getByRole("dialog", { name: "Check this job" })
+    expect(popup).not.toHaveAttribute("data-has-close")
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument()
+  })
+
+  it("keeps pe-10 conditional on a Close, and wraps a long title either way", () => {
+    const { unmount } = render(<Harness onOpenChange={() => {}} />)
+    const withClose = screen.getByRole("heading", { name: "Check this job" })
+    expect(withClose).toHaveClass("in-data-[has-close]:pe-10", "[overflow-wrap:anywhere]")
+    // Never unconditional: a bare pe-10 would pad the title even without a Close.
+    expect(withClose).not.toHaveClass("pe-10")
+    unmount()
+
+    render(<Harness showCloseButton={false} onOpenChange={() => {}} />)
+    const withoutClose = screen.getByRole("heading", { name: "Check this job" })
+    // The class stays in the list but is inert: the popup does not set data-has-close.
+    expect(screen.getByRole("dialog", { name: "Check this job" })).not.toHaveAttribute("data-has-close")
+    expect(withoutClose).not.toHaveClass("pe-10")
+    expect(withoutClose).toHaveClass("[overflow-wrap:anywhere]")
   })
 })

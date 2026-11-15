@@ -329,7 +329,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
       aria-busy={isCheck || open ? isPasting : undefined}
       className="flex flex-col gap-1.5"
     >
-      <FieldLabel htmlFor={id} className={open ? undefined : "sr-only"}>
+      <FieldLabel htmlFor={id} className={open ? "block" : "sr-only"}>
         {open ? (
           <>
             {props.openLabel ? (

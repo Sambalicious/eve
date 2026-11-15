@@ -108,6 +108,13 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     expect(body.className).toContain("flex-1")
     expect(body.className).toContain("overflow-y-auto")
     expect(body.className).toContain("overscroll-contain")
+    // Pinned header, hairline under it, and the body still the only scroller. `pb-3`
+    // keeps the rule off the title so it reads as a divider, not an underline.
+    const header = dialog.querySelector('[data-slot="dialog-header"]') as HTMLElement
+    expect(header).toHaveClass("flex-none", "border-b", "border-border", "pb-3")
+    expect(body.className).toContain("-mx-6")
+    expect(body.className).toContain("px-6")
+    expect(popup.className).not.toContain("overflow-y-auto")
     // The title stays outside the scrolling body; the link field and panel are inside it.
     expect(body.contains(within(dialog).getByRole("heading", { name: "Add a job link" }))).toBe(false)
     expect(body.contains(within(dialog).getByLabelText("Job link"))).toBe(true)
@@ -115,6 +122,11 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add the job description" }))
     expect(body.contains(within(dialog).getByRole("textbox", { name: /^Job description/ }))).toBe(true)
     expect(body.className).toContain("overflow-y-auto")
+
+    // The panel's textarea is capped against the visible viewport, not the full one.
+    const textarea = within(dialog).getByRole("textbox", { name: /^Job description/ })
+    expect(textarea).toHaveClass("max-h-[50dvh]", "min-h-40", "overflow-y-auto")
+    expect(textarea).not.toHaveClass("max-h-[50vh]")
   })
 
   it("closes on Escape and returns focus to the trigger", async () => {

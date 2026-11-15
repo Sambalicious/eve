@@ -94,6 +94,10 @@ describe("Check this job dialog follow-ups", () => {
     expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-hidden", "flex", "flex-col", "sm:max-w-md")
     const header = dialog.querySelector('[data-slot="dialog-header"]') as HTMLElement
     expect(header).toHaveClass("flex-none")
+    // Pinned above the scroll, with a hairline under it: at 375x420 the help is cut
+    // in half by the scroll edge, and the rule makes that edge explicit. `pb-3` keeps
+    // the rule off the last line, so it reads as a divider and not an underline.
+    expect(header).toHaveClass("border-b", "border-border", "pb-3")
 
     const body = dialog.querySelector('[data-slot="check-this-job-body"]') as HTMLElement
     expect(body).not.toBeNull()
@@ -101,11 +105,21 @@ describe("Check this job dialog follow-ups", () => {
     expect(body.className).toContain("flex-1")
     expect(body.className).toContain("overflow-y-auto")
     expect(body.className).toContain("overscroll-contain")
+    // The rule and the body's content share one width: the body pulls out past the
+    // popup's padding and re-insets itself, and it stays the only scroller.
+    expect(body.className).toContain("-mx-6")
+    expect(body.className).toContain("px-6")
+    expect(header.className).not.toContain("overflow")
     // The title stays outside the scrolling body; the link field and panel are inside it.
     expect(body.contains(within(dialog).getByRole("heading", { name: "Check this job" }))).toBe(false)
     expect(body.contains(within(dialog).getByRole("textbox", { name: "Application link" }))).toBe(true)
 
     await user.click(within(dialog).getByRole("button", { name: "Add the job description" }))
     expect(body.contains(within(dialog).getByRole("textbox", { name: /^Job description/ }))).toBe(true)
+
+    // The panel's textarea is capped against the visible viewport, not the full one.
+    const textarea = within(dialog).getByRole("textbox", { name: /^Job description/ })
+    expect(textarea).toHaveClass("max-h-[50dvh]", "min-h-40", "overflow-y-auto")
+    expect(textarea).not.toHaveClass("max-h-[50vh]")
   })
 })
