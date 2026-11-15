@@ -29,7 +29,7 @@ export type PasteOutcome =
   | { kind: "created"; posting: JobPosting; waitingReason: WaitingReason | null }
   | { kind: "existing"; posting: JobPosting; waitingReason: WaitingReason | null }
   | { kind: "refused"; message: string }
-  /** `/postings` dialog: the request failed (C-ERR-2), shown inline instead of as a toast. */
+  /** In a dialog: the request failed (C-ERR-2), shown inline instead of as a toast. */
   | { kind: "failed"; message: string }
   /** v1.27.0: a paste that carried a description, answered with a `descriptionOutcome`. */
   | { kind: "description"; result: PasteResult }

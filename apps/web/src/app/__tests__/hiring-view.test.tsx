@@ -361,7 +361,7 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     ])
   })
 
-  it("CTJ:99 @ac-5.3 a 2,049-character link is sent with no browser length check; the plain 400 toasts C-ERR-2 and keeps the input unmarked", async () => {
+  it("CTJ:99 @ac-5.3 a 2,049-character link is sent with no browser length check; the plain 400 shows C-ERR-2 inline and keeps the input unmarked", async () => {
     const { user, discovery } = openHiring()
     const url = `https://boards.greenhouse.io/acme/jobs/${"1".repeat(2049 - 39)}`
     expect(url).toHaveLength(2049)
@@ -370,14 +370,16 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     await user.paste(url)
     await user.click(checkLink())
 
-    expect(await findToast(ERR_2)).toBeInTheDocument()
+    const dialog = await checkRegion()
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(ERR_2)
     expect(pastes(discovery)).toEqual([
       { method: "POST", path: "/v1/job-postings/links", body: { url } },
     ])
     expect(field).toHaveValue(url)
     expect(field).not.toHaveAttribute("aria-invalid")
+    // A dialog shows its failure in place: the toast would sit behind the overlay.
     expect(
-      within(await checkRegion()).queryByRole("alert")
+      within(screen.getByRole("region", { name: "Messages" })).queryByText(ERR_2)
     ).not.toBeInTheDocument()
     expect(discovery.state.postings).toHaveLength(0)
   })
@@ -557,13 +559,16 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     expect(await findToast(LINK_ACCEPTED)).toBeInTheDocument()
   })
 
-  it("HV:182 @ac-1.3 a network failure shows the retry error toast and keeps the input", async () => {
+  it("HV:182 @ac-1.3 a network failure shows C-ERR-2 inline with no toast and keeps the input", async () => {
     const { user } = openHiring()
     server.use(http.post(JOB_POSTING_LINKS_PATH, () => HttpResponse.error()))
     const field = await applicationLink()
     await user.type(field, GREENHOUSE)
     await user.click(checkLink())
-    expect(await findToast(ERR_2)).toBeInTheDocument()
+    expect(await within(await checkRegion()).findByRole("alert")).toHaveTextContent(ERR_2)
+    expect(
+      within(screen.getByRole("region", { name: "Messages" })).queryByText(ERR_2)
+    ).not.toBeInTheDocument()
     expect(field).toHaveValue(GREENHOUSE)
     expect(field).not.toHaveAttribute("aria-invalid")
   })

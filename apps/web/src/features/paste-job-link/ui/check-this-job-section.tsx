@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useCallback, useId, useState } from "react"
 
 import { hiringCopy as h } from "@/entities/stack-post"
 import { Button } from "@/shared/ui/button"
@@ -22,6 +22,11 @@ export function CheckThisJobSection({
 }) {
   const helpId = useId()
   const [open, setOpen] = useState(false)
+  const [isPending, setIsPending] = useState(false)
+  const onPendingChange = useCallback(
+    (isPasting: boolean) => setIsPending(isPasting),
+    []
+  )
   return (
     <Section
       id={CHECK_THIS_JOB_SECTION_ID}
@@ -32,16 +37,22 @@ export function CheckThisJobSection({
       headingProps={{ tabIndex: -1 }}
     >
       <Button onClick={() => setOpen(true)}>{h.checkOpen}</Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
+      <Dialog open={open} onOpenChange={setOpen} dismissDisabled={isPending}>
+        <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md">
+          <DialogHeader className="flex-none">
             <DialogTitle>{h.checkTitle}</DialogTitle>
           </DialogHeader>
-          <PasteJobLinkForm
-            kind="check"
-            label={h.checkUrlLabel}
-            describedBy={helpId}
-          />
+          <div
+            data-slot="check-this-job-body"
+            className="-mx-6 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-6 py-1"
+          >
+            <PasteJobLinkForm
+              kind="check"
+              label={h.checkUrlLabel}
+              describedBy={helpId}
+              dialog={{ onPendingChange }}
+            />
+          </div>
         </DialogContent>
       </Dialog>
     </Section>

@@ -54,7 +54,8 @@ const EMPTY: PasteFields = { link: "", description: "", title: "", company: "" }
  * - `check`: Check this job (Hiring view, EPIC-0007 design-spec r1 H4, H5). It
  *   adds the linkedin.com warning (D7), the created result line, a read-only
  *   field while sending, and clears its result lines when the field is edited.
- *   Its help is the section description, linked by `describedBy`.
+ *   Its help is the section description, linked by `describedBy`. Inside the
+ *   Check dialog (`dialog`) a failed request shows C-ERR-2 in place of a toast.
  *
  * EPIC-0010 design r1 B1: every placement also offers "Add the job description"
  * (closed on load). Open, the panel adds the description, Job title and Company,
@@ -94,6 +95,14 @@ export type PasteJobLinkFormProps = {
        */
       submitVariant?: "default" | "outline"
       autoFocus?: boolean
+      /**
+       * Inside a dialog (Check this job): a failed request reports C-ERR-2 to
+       * the form instead of a toast, which would sit behind the overlay, and
+       * the dialog is told when one is in flight so it cannot close on top of it.
+       */
+      dialog?: {
+        onPendingChange: (isPasting: boolean) => void
+      }
     }
 )
 
@@ -133,7 +142,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   }, [exiting])
   const [errors, setErrors] = useState<PasteFieldMessages>({})
   const [formAlert, setFormAlert] = useState<PasteFormAlert | null>(null)
-  /** `/postings` dialog: the last request failed; the string is C-ERR-2, shown in place of a toast. */
+  /** In a dialog: the last request failed; the string is C-ERR-2, shown in place of a toast. */
   const [failed, setFailed] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   /** The trimmed linkedin.com value the warning was shown for; sending it again goes ahead (H5 step 3). */
@@ -141,7 +150,8 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   /** Where focus goes after the next render (the element exists only once the panel opened or closed). */
   const focusNext = useRef<"description" | "toggle" | "link" | null>(null)
   const isCheck = props.kind === "check"
-  const dialog = props.kind === "add" ? props.dialog : undefined
+  const addDialog = props.kind === "add" ? props.dialog : undefined
+  const dialogPendingChange = props.dialog?.onPendingChange
   const overLimit = open && isDescriptionOverLimit(fields.description)
 
   useEffect(() => {
@@ -185,7 +195,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   }
 
   const { paste, isPasting } = usePasteJobLink({
-    reportFailure: dialog !== undefined,
+    reportFailure: props.dialog !== undefined,
     onOutcome: (outcome: PasteOutcome) => {
       if (outcome.kind === "description" || outcome.kind === "fields" || outcome.kind === "alert")
         return onDescriptionOutcome(outcome)
@@ -193,8 +203,8 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
         if (open) closePanel("link")
         else setFields(EMPTY)
         const { posting } = outcome
-        // `/postings` dialog: a visible posting closes it; the C-LINK-1 toast is the one message.
-        if (dialog && posting.hiddenReason === null) return dialog.onSaved()
+        // `/postings` dialog (add only): a visible posting closes it; the C-LINK-1 toast is the one message.
+        if (props.kind === "add" && posting.hiddenReason === null) return props.dialog.onSaved()
         if (posting.hiddenReason)
           setResult({
             kind: "status",
@@ -223,13 +233,12 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
     },
   })
 
-  const onPendingChange = dialog?.onPendingChange
-  // The `/postings` dialog stays open while a request is in flight (Esc, overlay and close do
-  // nothing). The cleanup releases the guard, so a close on save cannot leave it stuck.
+  // Any dialog holding the form stays open while a request is in flight (Esc, overlay and
+  // close do nothing). The cleanup releases the guard, so a close on save cannot leave it stuck.
   useEffect(() => {
-    onPendingChange?.(isPasting)
-    return () => onPendingChange?.(false)
-  }, [onPendingChange, isPasting])
+    dialogPendingChange?.(isPasting)
+    return () => dialogPendingChange?.(false)
+  }, [dialogPendingChange, isPasting])
 
   const focusFirstInvalid = (messages: PasteFieldMessages) => {
     if (messages.link) return inputRef.current?.focus()
@@ -352,7 +361,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
           readOnly={readOnly}
           aria-invalid={linkError ? true : undefined}
           aria-describedby={describedBy}
-          autoFocus={(props.kind === "check" && props.autoFocus) || dialog !== undefined}
+          autoFocus={(props.kind === "check" && props.autoFocus) || addDialog !== undefined}
           onChange={(event) => edit("link", event.target.value)}
         />
         {!open && (
@@ -373,7 +382,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
       </InputGroup>
       {linkError && <FieldError id={`${id}-error`}>{linkError}</FieldError>}
       {failed && (
-        // `/postings` dialog: C-ERR-2 in place, because a toast would sit behind the overlay.
+        // In a dialog: C-ERR-2 in place, because a toast would sit behind the overlay.
         <Alert id={`${id}-failure`} variant="destructive" role="alert" className="mt-1">
           <CircleX aria-hidden="true" />
           <AlertTitle className="font-normal">{failed}</AlertTitle>

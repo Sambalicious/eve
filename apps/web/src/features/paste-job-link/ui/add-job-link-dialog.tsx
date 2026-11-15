@@ -48,13 +48,7 @@ export function AddJobLinkDialog({ className }: { className?: string }) {
     triggerRef.current?.focus()
   }, [open])
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && isPending) return
-        setOpen(next)
-      }}
-    >
+    <Dialog open={open} onOpenChange={setOpen} dismissDisabled={isPending}>
       <DialogTrigger
         render={<Button ref={triggerRef} variant="outline" />}
         className={cn("w-full sm:w-auto sm:self-start", className)}
