@@ -271,11 +271,15 @@ describe("A1: the stylesheet stays inside the type scale and the review contract
 describe("A1: the markup keeps the progress line out of the live region", () => {
   const parsed = new DOMParser().parseFromString(HTML, "text/html")
 
-  it("announces the status and not the item counter", () => {
+  it("announces through one live region and not through the status panel", () => {
+    const announce = parsed.getElementById("announce")
+    expect(announce?.getAttribute("role")).toBe("status")
+    expect(announce?.getAttribute("aria-live")).toBe("polite")
+    expect(announce?.className).toContain("sr-only")
     const status = parsed.getElementById("status")
+    expect(status?.getAttribute("role")).toBeNull()
+    expect(status?.getAttribute("aria-live")).toBeNull()
     const progressText = parsed.getElementById("progress-text")
-    expect(status?.getAttribute("role")).toBe("status")
-    expect(status?.getAttribute("aria-live")).toBe("polite")
     expect(progressText).not.toBeNull()
     expect(progressText?.closest("[aria-live]")).toBeNull()
     expect(parsed.getElementById("progress")?.closest("[aria-live]")).toBeNull()
@@ -283,5 +287,59 @@ describe("A1: the markup keeps the progress line out of the live region", () => 
 
   it("names the progress bar from the line beside it", () => {
     expect(parsed.getElementById("progress")?.getAttribute("aria-labelledby")).toBe("progress-text")
+  })
+
+  it("reveals a sensitive value from a native button, not from script alone", () => {
+    // The button is built per row by popup.ts; the markup must at least have the class rule and the label.
+    expect(CSS).toContain(".btn-reveal")
+    expect(parsed.getElementById("review-values")).not.toBeNull()
+  })
+})
+
+describe("D1, D9 and D11: the stylesheet keeps one outline shape, a forced-colours block and rem icons", () => {
+  /** Every rule whose selector list names `#fill`. */
+  const fillRules = [...CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .map((match) => ({ selector: (match[1] ?? "").trim(), body: match[2] ?? "" }))
+    .filter((rule) => /#fill\b/.test(rule.selector))
+
+  it("D1: #fill carries no background, border or colour of its own", () => {
+    const offenders = fillRules
+      .filter((rule) => /(^|[;{\s])(background|border|color)\s*:/.test(rule.body))
+      .map((rule) => rule.selector)
+    expect(offenders).toEqual([])
+    // The old outline override and its hover are gone, not layered under the class.
+    expect(fillRules.map((rule) => rule.selector)).toEqual(["#fill"])
+    expect(CSS).not.toContain("#fill.is-outline")
+    expect(CSS).not.toContain("#fill:hover")
+  })
+
+  it("D9: a filled button keeps a transparent edge, so its box matches an outline one", () => {
+    const primary = block(CSS, /\.btn-primary\s*\{([^}]*)\}/)
+    expect(primary).toContain("border: 1px solid transparent")
+    const outline = block(CSS, /\.btn-outline\s*\{([^}]*)\}/)
+    expect(outline).toContain("border: 1px solid var(--field-edge)")
+  })
+
+  it("D9: forced colours says the progress and the disabled state in system colours", () => {
+    const forced = block(CSS, /@media\s*\(forced-colors:\s*active\)\s*\{([\s\S]*)\n\}/)
+    expect(forced).toContain("border: 1px solid ButtonText")
+    expect(forced).toContain("background: Canvas")
+    expect(forced).toContain("background: Highlight")
+    expect(forced).toContain("forced-color-adjust: none")
+    expect(forced).toContain("opacity: 1")
+    expect(forced).toContain("GrayText")
+  })
+
+  it("D2: [hidden] wins over a panel that is a flex container", () => {
+    expect(block(CSS, /\[hidden\]\s*\{([^}]*)\}/)).toContain("display: none !important")
+  })
+
+  it("D11: both icons are sized in rem, so they follow the font setting", () => {
+    for (const selector of ["#status-icon", ".row-icon"]) {
+      const rule = block(CSS, new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`))
+      expect(rule, `${selector} rule`).toContain("width: 1rem")
+      expect(rule).toContain("height: 1rem")
+      expect(rule).toContain("margin-top: 0.125rem")
+    }
   })
 })

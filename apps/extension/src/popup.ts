@@ -11,7 +11,7 @@ import { isSensitiveLabel, maskedValue } from "./review.js"
 
 /** A stored `filling` run older than this has lost its worker: the popup says so. */
 const STALE_MS = 60_000
-/** A popup announces at most one status change per this long, except a terminal one. */
+/** The live region announces at most one change per this long, except a terminal one. */
 const ANNOUNCE_MS = 2_000
 /** The Stop button ignores a click for this long after it appears: the second click of the former Fill button. */
 const ARM_MS = 700
@@ -25,6 +25,12 @@ void (() => {
 
   type Tone = "muted" | "success" | "warning" | "destructive"
   type Icon = "info" | "spinner" | "check" | "alert" | "stop" | "x"
+
+  /** One line under a result headline: a quiet icon, then words. */
+  interface Row {
+    icon: Icon
+    text: string
+  }
 
   /** The plan on screen. It lives only in this popup's memory, as before. */
   interface ReviewedPlan {
@@ -50,15 +56,19 @@ void (() => {
     return found as T
   }
 
-  const connection = element<HTMLParagraphElement>("connection")
+  const connectionText = element<HTMLSpanElement>("connection-text")
+  const changeButton = element<HTMLButtonElement>("change")
+  const addressBlock = element<HTMLElement>("address-block")
   const address = element<HTMLInputElement>("origin")
   const connectButton = element<HTMLButtonElement>("connect")
+  const actions = element<HTMLElement>("actions")
   const reviewButton = element<HTMLButtonElement>("fill")
   const applyButton = element<HTMLButtonElement>("apply")
   const stopButton = element<HTMLButtonElement>("stop")
   const bar = element<HTMLElement>("bar")
   const status = element<HTMLElement>("status")
   const statusText = element<HTMLParagraphElement>("status-text")
+  const statusSub = element<HTMLParagraphElement>("status-sub")
   const statusIcon = element<SVGSVGElement>("status-icon")
   const statusIconUse = statusIcon.querySelector("use")
   const resultLines = element<HTMLUListElement>("result-lines")
@@ -68,12 +78,15 @@ void (() => {
   const reviewSection = element<HTMLElement>("review")
   const reviewSummary = element<HTMLParagraphElement>("review-summary")
   const reviewValues = element<HTMLUListElement>("review-values")
-  const reviewUnanswered = element<HTMLParagraphElement>("review-unanswered")
   const uploadNote = element<HTMLParagraphElement>("upload-note")
   const pageNote = element<HTMLParagraphElement>("page-note")
+  const limits = element<HTMLParagraphElement>("limits")
+  const announceNode = element<HTMLParagraphElement>("announce")
 
   /** The saved Eve origin, or null when the extension is not connected. */
   let connected: string | null = null
+  /** True while the Candidate is editing the saved address: the block is open, Cancel closes it. */
+  let editing = false
   /** The review on screen, if any. FILL_APPLY carries exactly its refs. */
   let plan: ReviewedPlan | null = null
   /** True between the FILL_APPLY click and the run record it creates. */
@@ -89,7 +102,8 @@ void (() => {
   /** Set once a start is claimed, so the next Stop-able view takes focus. */
   let pendingStopFocus = false
 
-  let stopVisible = false
+  /** Which Stop is on screen, so a switch between tabs resets its arming. */
+  let stopMode: "tab" | "other" | null = null
   let stopAccepted = false
   let stopArmedUntil = 0
   let armTimer: ReturnType<typeof setTimeout> | undefined
@@ -97,6 +111,8 @@ void (() => {
 
   let seenRunId: string | null = null
   let staleStopSent: string | null = null
+  /** The last words written to the live region, so a repaint of the same words is not a new announcement. */
+  let announcedText = ""
   let lastAnnounceAt = 0
   let renderedKind: View["kind"] = "idle"
 
@@ -111,9 +127,14 @@ void (() => {
     }
   }
 
+  /** `company · role`, or "" when Eve matched neither. Used where the line stands alone. */
+  function applicationLine(application: EveFillApplication): string {
+    return [application.company, application.roleTitle].filter((part): part is string => part !== null && part !== "").join(" · ")
+  }
+
   function matchedName(application: EveFillApplication): string {
-    const matched = [application.company, application.roleTitle].filter((part): part is string => part !== null && part !== "").join(" · ")
-    return matched === "" ? "Matched your Eve application" : `Matched ${matched}`
+    const line = applicationLine(application)
+    return line === "" ? "Matched your Eve application" : `Matched ${line}`
   }
 
   /** What the review says a document field will receive. The file's name is unknown until it is downloaded. */
@@ -130,12 +151,17 @@ void (() => {
     return `${name} was not attached. Attach it yourself.`
   }
 
-  /** One review row: the page's own label, the value (masked when sensitive), and the quiet mark. */
+  /**
+   * One review row: the page's own label, the value, and for a sensitive one a
+   * Show/Hide button. The real value is not in the DOM until Show is pressed,
+   * and a re-render (Review again) puts the mask back.
+   */
   function reviewRow(value: EveFillPlanValue): HTMLLIElement {
     const row = document.createElement("li")
     const label = document.createElement("span")
     label.className = "review-label"
-    label.textContent = value.label === "" ? value.ref : value.label
+    const labelText = value.label === "" ? value.ref : value.label
+    label.textContent = labelText
     const shown = document.createElement("span")
     shown.className = "review-value"
     const sensitive = isSensitiveLabel(value.label)
@@ -146,6 +172,22 @@ void (() => {
       mark.className = "sensitive"
       mark.textContent = "sensitive"
       label.append(mark)
+      // The dots are decoration; a screen reader hears the button, not a row of bullets.
+      shown.setAttribute("aria-hidden", "true")
+      const reveal = document.createElement("button")
+      reveal.type = "button"
+      reveal.className = "btn-reveal"
+      reveal.textContent = "Show"
+      reveal.setAttribute("aria-label", `Show value for ${labelText}`)
+      reveal.addEventListener("click", () => {
+        const show = reveal.textContent === "Show"
+        shown.textContent = show ? value.value : maskedValue(value.value)
+        if (show) shown.removeAttribute("aria-hidden")
+        else shown.setAttribute("aria-hidden", "true")
+        reveal.textContent = show ? "Hide" : "Show"
+        reveal.setAttribute("aria-label", `${show ? "Hide" : "Show"} value for ${labelText}`)
+      })
+      row.append(reveal)
     }
     return row
   }
@@ -163,44 +205,81 @@ void (() => {
     return row
   }
 
+  /** One required field Eve has no approved answer for: a row like the others, saying so. */
+  function unansweredRow(entry: EvePageUnanswered): HTMLLIElement {
+    const row = document.createElement("li")
+    const label = document.createElement("span")
+    label.className = "review-label"
+    label.textContent = entry.label === "" ? entry.ref : entry.label
+    const shown = document.createElement("span")
+    shown.className = "review-value"
+    shown.textContent = "No approved answer"
+    row.append(label, shown)
+    return row
+  }
+
   function approvedRefs(): string[] {
     if (plan === null) return []
     return [...plan.values.map((value) => value.ref), ...plan.documents.map((document) => document.ref)]
   }
 
-  /** The item line: the plan's label, cut to 40 characters. A field value never goes here. */
-  function itemLine(current: EveFillRunCurrent, total: number): string {
-    const number = current.index + 1
-    if (current.kind === "resume") return `Attaching ${number} of ${total}: Resume`
-    if (current.kind === "cover_letter") return `Attaching ${number} of ${total}: Cover letter`
+  /** The item line: the run's item, nothing else. A field value never goes here. */
+  function itemLine(current: EveFillRunCurrent): string {
+    if (current.kind === "resume") return "Attaching: Resume"
+    if (current.kind === "cover_letter") return "Attaching: Cover letter"
     const raw = current.label.trim()
     const label = raw === "" ? "a field" : raw.length > MAX_ITEM_LABEL ? `${raw.slice(0, MAX_ITEM_LABEL)}…` : raw
-    return `Filling ${number} of ${total}: ${label}`
+    return `Filling: ${label}`
   }
 
-  /** The result lines a finished run leaves under its headline. */
-  function resultOf(finished: EveFillRun): string[] {
+  /** The counter under the status: progress already made, never the item in flight. */
+  function counterLine(active: EveFillRun): string {
+    return `${active.completed} of ${active.total} done`
+  }
+
+  /** Another tab's run, named by the application when Eve matched one. */
+  function otherTabLine(elsewhere: EveFillRun): string {
+    if (elsewhere.status === "stopping") return "Stopping the fill in another tab…"
+    const line = applicationLine(elsewhere.application)
+    return line === "" ? "Filling your Eve application in another tab." : `Filling ${line} in another tab.`
+  }
+
+  /** The headline and rows a finished run leaves behind. N counts everything that needs the Candidate. */
+  function resultOf(finished: EveFillRun): { headline: string; rows: Row[] } {
     const summary = finished.summary
-    if (summary === null) return []
-    const lines = [`Filled ${summary.filled} of ${summary.fields} fields.`]
-    if (summary.documents > 0) {
-      lines.push(
-        summary.attached === summary.documents
-          ? `Attached ${summary.attached} document(s).`
-          : `Attached ${summary.attached} of ${summary.documents} document(s); attach the rest yourself.`
-      )
+    const rows: Row[] = []
+    if (summary === null) return { headline: `Filled ${finished.completed} of ${finished.total}.`, rows }
+    const needs = summary.unanswered + summary.mismatched.length + summary.failures.length
+    const headline =
+      `Filled ${summary.filled + summary.attached} of ${finished.total}.` +
+      (needs === 0 ? "" : needs === 1 ? " 1 thing needs you." : ` ${needs} things need you.`)
+    if (summary.unanswered > 0) {
+      rows.push({
+        icon: "alert",
+        text:
+          summary.unanswered === 1
+            ? "1 required field has no approved answer. It is outlined on the page."
+            : `${summary.unanswered} required fields have no approved answer. They are outlined on the page.`,
+      })
     }
-    if (summary.unanswered > 0) lines.push(`${summary.unanswered} required field(s) still need your answer; they are outlined on the page.`)
-    if (summary.mismatched.length > 0) lines.push(`${summary.mismatched.length} field(s) did not keep the value Eve set. Check them.`)
-    for (const failure of summary.failures) lines.push(documentFailureLine(failure))
-    return lines
+    if (summary.mismatched.length > 0) {
+      rows.push({
+        icon: "alert",
+        text:
+          summary.mismatched.length === 1
+            ? "1 field did not keep the value Eve set. Check it."
+            : `${summary.mismatched.length} fields did not keep the value Eve set. Check them.`,
+      })
+    }
+    for (const failure of summary.failures) rows.push({ icon: "alert", text: documentFailureLine(failure) })
+    return { headline, rows }
   }
 
-  function stoppedCopy(stopped: EveFillRun): { headline: string; lines: string[] } {
-    if (stopped.completed === 0) return { headline: "Stopped before anything was filled. Nothing was submitted.", lines: [] }
-    const lines = ["What was filled stays on the page."]
-    if ((stopped.summary?.attached ?? 0) > 0) lines.push("Attached documents stay on the page; remove them there if you do not want them sent.")
-    return { headline: `Stopped after ${stopped.completed} of ${stopped.total}. Nothing was submitted.`, lines }
+  function stoppedCopy(stopped: EveFillRun): { headline: string; rows: Row[] } {
+    if (stopped.completed === 0) return { headline: "Stopped before anything was filled. Nothing was submitted.", rows: [] }
+    const rows: Row[] = [{ icon: "stop", text: "What was filled stays on the page." }]
+    if ((stopped.summary?.attached ?? 0) > 0) rows.push({ icon: "stop", text: "Attached documents stay on the page; remove them there if you do not want them sent." })
+    return { headline: `Stopped after ${stopped.completed} of ${stopped.total}. Nothing was submitted.`, rows }
   }
 
   function interruptedCopy(interrupted: EveFillRun): string {
@@ -235,9 +314,12 @@ void (() => {
     return { kind: "idle" }
   }
 
-  function paintStatus(text: string, icon: Icon, tone: Tone): void {
+  /** Paint the panel. The visible text updates on every render; `announce` decides what is heard. */
+  function paintStatus(text: string, icon: Icon, tone: Tone, sub: string | null): void {
     status.hidden = false
     statusText.textContent = text
+    statusSub.hidden = sub === null
+    statusSub.textContent = sub ?? ""
     statusIconUse?.setAttribute("href", `#i-${icon}`)
     statusIcon.classList.toggle("is-success", tone === "success")
     statusIcon.classList.toggle("is-warning", tone === "warning")
@@ -245,35 +327,53 @@ void (() => {
     statusIcon.classList.toggle("spinner", icon === "spinner")
   }
 
-  /** Announce a status change, at most once per ANNOUNCE_MS unless it is a terminal state. */
-  function announceStatus(text: string, icon: Icon, tone: Tone, force: boolean): void {
+  /**
+   * The live region. `immediate` is for everything that is not an item in
+   * flight: a review, a refusal, a terminal state, the first item of a run and
+   * every document step. The rest is throttled, so seven fast fields cannot
+   * talk over each other.
+   */
+  function announce(text: string, immediate: boolean): void {
+    if (text === "" || text === announcedText) return
     const now = Date.now()
-    if (!force && now - lastAnnounceAt < ANNOUNCE_MS) return
+    if (!immediate && now - lastAnnounceAt < ANNOUNCE_MS) return
+    announcedText = text
     lastAnnounceAt = now
-    paintStatus(text, icon, tone)
+    announceNode.textContent = text
   }
 
-  function paintLines(lines: string[]): void {
-    if (lines.length === 0) {
+  function rowOf(row: Row): HTMLLIElement {
+    const item = document.createElement("li")
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    icon.setAttribute("class", "row-icon")
+    icon.setAttribute("aria-hidden", "true")
+    icon.setAttribute("focusable", "false")
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use")
+    use.setAttribute("href", `#i-${row.icon}`)
+    icon.append(use)
+    const text = document.createElement("span")
+    text.textContent = row.text
+    item.append(icon, text)
+    return item
+  }
+
+  function paintRows(rows: Row[]): void {
+    if (rows.length === 0) {
       resultLines.hidden = true
       resultLines.replaceChildren()
       return
     }
     resultLines.hidden = false
-    resultLines.replaceChildren(
-      ...lines.map((line) => {
-        const item = document.createElement("li")
-        item.textContent = line
-        return item
-      })
-    )
+    resultLines.replaceChildren(...rows.map(rowOf))
   }
 
   function hideStatus(): void {
     status.hidden = true
     statusText.textContent = ""
+    statusSub.hidden = true
+    statusSub.textContent = ""
     statusIcon.classList.remove("is-success", "is-warning", "is-destructive", "spinner")
-    paintLines([])
+    paintRows([])
   }
 
   function paintProgress(active: EveFillRun | null): void {
@@ -287,9 +387,7 @@ void (() => {
     progressBlock.hidden = false
     progress.max = Math.max(active.total, 1)
     progress.value = Math.min(active.completed, active.total)
-    // A counter for the bar, not the sentence: the status panel above already names the item,
-    // and the same sentence twice on one screen reads like a fault.
-    progressText.textContent = active.current === null ? `0 of ${active.total}` : `${active.current.index + 1} of ${active.total}`
+    progressText.textContent = counterLine(active)
   }
 
   function paintFill(label: string, disabled: boolean, primary: boolean): void {
@@ -304,48 +402,78 @@ void (() => {
     connectButton.classList.toggle("btn-outline", !primary)
   }
 
-  function showStopBar(stopping: boolean): void {
+  /** The line, the address block and the one filled button, for the view on screen. */
+  function paintConnection(kind: View["kind"]): void {
+    const running = kind === "active" || kind === "other-tab"
+    const canChange = !running && connected !== null
+    // The dot only separates the address from a Change the Candidate can press.
+    connectionText.textContent = connected === null ? "Not connected to Eve." : canChange ? `Connected to ${connected} ·` : `Connected to ${connected}`
+    // An unsaved or absent address is always open; a saved one collapses until Change.
+    addressBlock.hidden = running || (connected !== null && !editing)
+    changeButton.hidden = !canChange
+    changeButton.textContent = editing ? "Cancel" : "Change"
+    actions.hidden = running
+    paintConnect(connected === null || editing)
+  }
+
+  /** The review is only a second choice while the address is being edited. */
+  function reviewPrimary(): boolean {
+    return connected !== null && !editing
+  }
+
+  function clearArmTimer(): void {
+    if (armTimer !== undefined) {
+      clearTimeout(armTimer)
+      armTimer = undefined
+    }
+  }
+
+  function showStopBar(stopping: boolean, otherTab: boolean): void {
     bar.hidden = false
     applyButton.hidden = true
     stopButton.hidden = false
-    if (!stopVisible) {
-      stopVisible = true
+    const mode = otherTab ? "other" : "tab"
+    if (stopMode !== mode) {
+      stopMode = mode
       stopAccepted = false
-      stopButton.textContent = "Stop"
-      // Only a Stop that replaces the Fill button the Candidate just pressed arms: that
-      // click's second half must not stop the fill. The button keeps focus and its ring,
-      // so the arming uses aria-disabled, never the disabled attribute.
-      if (pendingStopFocus) {
-        stopArmedUntil = Date.now() + ARM_MS
-        stopButton.setAttribute("aria-disabled", "true")
-        if (armTimer !== undefined) clearTimeout(armTimer)
-        armTimer = setTimeout(() => {
-          stopButton.removeAttribute("aria-disabled")
-        }, ARM_MS)
-        pendingStopFocus = false
-        stopButton.focus()
+      clearArmTimer()
+      stopButton.removeAttribute("aria-disabled")
+      stopArmedUntil = 0
+      if (otherTab) {
+        stopButton.textContent = "Stop the other tab's fill"
+        stopButton.setAttribute("aria-label", "Stop the other tab's fill")
       } else {
-        stopArmedUntil = 0
-        stopButton.removeAttribute("aria-disabled")
+        stopButton.textContent = "Stop"
+        stopButton.setAttribute("aria-label", "Stop filling")
+        // Only a Stop that replaces the Fill button the Candidate just pressed arms: that
+        // click's second half must not stop the fill. The button keeps focus and its ring,
+        // so the arming uses aria-disabled, never the disabled attribute.
+        if (pendingStopFocus) {
+          stopArmedUntil = Date.now() + ARM_MS
+          stopButton.setAttribute("aria-disabled", "true")
+          armTimer = setTimeout(() => {
+            stopButton.removeAttribute("aria-disabled")
+          }, ARM_MS)
+          pendingStopFocus = false
+          stopButton.focus()
+        }
       }
     }
     if (stopping) {
-      stopButton.textContent = "Stopping…"
-      stopButton.setAttribute("aria-disabled", "true")
       stopAccepted = true
+      stopButton.setAttribute("aria-disabled", "true")
+      if (!otherTab) stopButton.textContent = "Stopping…"
     }
   }
 
   function hideStopBar(): void {
     stopButton.hidden = true
-    if (armTimer !== undefined) {
-      clearTimeout(armTimer)
-      armTimer = undefined
-    }
-    if (stopVisible) {
-      stopVisible = false
+    clearArmTimer()
+    if (stopMode !== null) {
+      stopMode = null
       stopAccepted = false
       stopButton.textContent = "Stop"
+      stopButton.setAttribute("aria-label", "Stop filling")
       stopButton.removeAttribute("aria-disabled")
     }
   }
@@ -367,22 +495,27 @@ void (() => {
   function renderReview(): void {
     if (plan === null) return
     const planned: string[] = []
-    if (plan.values.length > 0) planned.push(`${plan.values.length} value(s) will be typed`)
-    if (plan.documents.length > 0) planned.push(`${plan.documents.length} document(s) will be attached`)
-    reviewSummary.textContent = `${matchedName(plan.application)}. ${planned.length === 0 ? "Nothing will be typed." : `${planned.join(" and ")}; review each one.`}`
-    reviewValues.replaceChildren(...plan.values.map(reviewRow), ...plan.documents.map(reviewDocumentRow))
+    if (plan.values.length === 1) planned.push("1 value will be typed")
+    else if (plan.values.length > 1) planned.push(`${plan.values.length} values will be typed`)
+    if (plan.documents.length === 1) planned.push("1 document will be attached")
+    else if (plan.documents.length > 1) planned.push(`${plan.documents.length} documents will be attached`)
+    const summary = `${matchedName(plan.application)}. ${planned.length === 0 ? "Nothing will be typed." : `${planned.join(" and ")}; review each one.`}`
+    reviewSummary.textContent =
+      plan.unanswered.length > 0 ? `${summary} Fields with no approved answer are left empty and outlined on the page.` : summary
+    reviewValues.replaceChildren(...plan.values.map(reviewRow), ...plan.documents.map(reviewDocumentRow), ...plan.unanswered.map(unansweredRow))
     // A file leaves this browser the moment the employer's form accepts it; say so only when one will be attached.
     uploadNote.hidden = plan.documents.length === 0
     pageNote.hidden = false
-    reviewUnanswered.textContent =
-      plan.unanswered.length > 0 ? `${plan.unanswered.length} field(s) Eve cannot answer; they are left empty and outlined on the page.` : ""
   }
 
   function render(): void {
     const view = resolveView()
     const previousKind = renderedKind
     renderedKind = view.kind
-    status.removeAttribute("aria-busy")
+
+    paintConnection(view.kind)
+    // The limits paragraph explains what a fill will and will not do: it belongs with a decision, not a progress line.
+    limits.hidden = view.kind === "planning" || view.kind === "active" || view.kind === "other-tab" || view.kind === "interrupted" || view.kind === "terminal"
 
     switch (view.kind) {
       case "idle": {
@@ -390,17 +523,16 @@ void (() => {
         paintProgress(null)
         hideBar()
         reviewSection.hidden = true
-        paintFill("Review values", connected === null, connected !== null)
-        paintConnect(connected === null)
+        paintFill("Review values", connected === null, reviewPrimary())
         break
       }
       case "planning": {
-        paintStatus("Reading this page and asking Eve…", "spinner", "muted")
+        paintStatus("Reading this page and asking Eve…", "spinner", "muted", null)
+        announce("Reading this page and asking Eve…", true)
         paintProgress(null)
         hideBar()
         reviewSection.hidden = true
         paintFill("Review values", true, false)
-        paintConnect(false)
         break
       }
       case "review": {
@@ -408,62 +540,67 @@ void (() => {
         renderReview()
         reviewSection.hidden = false
         paintProgress(null)
+        paintFill("Review again", false, false)
         if (ready && plan !== null) {
           const label = plan.documents.length === 0 ? `Fill these values (${plan.values.length})` : `Fill these values and documents (${approvedRefs().length})`
           showApplyBar(label, !busy)
-          paintStatus("Check the list, then press Fill these values. Nothing has been filled yet.", "info", "muted")
-          paintFill("Review again", false, false)
+          const sentence = `Check the list, then press "${label}". Nothing has been filled yet.`
+          paintStatus(sentence, "info", "muted", null)
+          announce(sentence, true)
         } else {
           hideBar()
-          paintStatus("Eve has no values for this form. Answer the outlined fields on the page.", "info", "muted")
-          paintFill("Review again", false, false)
+          const sentence = "Eve has no values for this form. Answer the outlined fields on the page."
+          paintStatus(sentence, "info", "muted", null)
+          announce(sentence, true)
         }
-        paintConnect(false)
         break
       }
       case "notice": {
         paintProgress(null)
         hideBar()
         reviewSection.hidden = true
-        paintStatus(notice?.text ?? "", notice?.tone === "error" ? "x" : "info", notice?.tone === "error" ? "destructive" : "muted")
-        paintFill("Review values", connected === null, connected !== null)
-        paintConnect(connected === null)
+        paintStatus(notice?.text ?? "", notice?.tone === "error" ? "x" : "info", notice?.tone === "error" ? "destructive" : "muted", null)
+        announce(notice?.text ?? "", true)
+        paintFill("Review values", connected === null, reviewPrimary())
         break
       }
       case "active": {
         const active = view.run
         const stopping = active.status === "stopping"
         reviewSection.hidden = true
-        status.setAttribute("aria-busy", "true")
         paintProgress(active)
-        showStopBar(stopping)
+        showStopBar(stopping, false)
         paintFill("Review values", true, false)
-        paintConnect(false)
         const firstOfRun = seenRunId !== active.id
         seenRunId = active.id
         if (stopping) {
-          announceStatus("Stopping…", "spinner", "muted", firstOfRun)
+          paintStatus("Stopping…", "spinner", "muted", null)
+          announce("Stopping…", true)
           break
         }
         if (active.current === null) {
-          announceStatus("Filling the values you reviewed…", "spinner", "muted", firstOfRun)
+          paintStatus("Filling the values you reviewed…", "spinner", "muted", null)
+          announce("Filling the values you reviewed…", true)
           break
         }
+        const line = itemLine(active.current)
+        paintStatus(line, "spinner", "muted", null)
         const itemNumber = active.current.index + 1
-        // Document steps and every fifth item are announced; the rest only move the progress line.
-        const announce = firstOfRun || active.current.kind !== "value" || itemNumber % 5 === 0
-        announceStatus(itemLine(active.current, active.total), "spinner", "muted", announce)
+        // First of a run, a document step and every fifth item may be announced; the rest only move the counter.
+        const documentStep = active.current.kind !== "value"
+        if (firstOfRun || documentStep || itemNumber % 5 === 0) announce(line, firstOfRun || documentStep)
         break
       }
       case "other-tab": {
         const elsewhere = view.run
+        const stopping = elsewhere.status === "stopping"
         reviewSection.hidden = true
-        status.removeAttribute("aria-busy")
         paintProgress(elsewhere)
-        showStopBar(false)
+        showStopBar(stopping, true)
         paintFill("Review values", true, false)
-        paintConnect(false)
-        announceStatus(`A fill is running in another tab. ${elsewhere.completed} of ${elsewhere.total} done.`, "info", "muted", seenRunId !== elsewhere.id)
+        const line = otherTabLine(elsewhere)
+        paintStatus(line, "info", "muted", null)
+        announce(line, true)
         seenRunId = elsewhere.id
         break
       }
@@ -472,9 +609,10 @@ void (() => {
         reviewSection.hidden = true
         paintProgress(null)
         hideBar()
-        paintFill("Review values", false, true)
-        paintConnect(false)
-        paintStatus(interruptedCopy(stale), "x", "destructive")
+        paintFill("Review values", false, reviewPrimary())
+        const sentence = interruptedCopy(stale)
+        paintStatus(sentence, "x", "destructive", null)
+        announce(sentence, true)
         // One FILL_STOP lets a worker that is still there settle the record; a dead one ignores it.
         if (staleStopSent !== stale.id) {
           staleStopSent = stale.id
@@ -487,22 +625,25 @@ void (() => {
         reviewSection.hidden = true
         paintProgress(null)
         hideBar()
-        paintFill("Review values", false, true)
-        paintConnect(false)
+        paintFill("Review values", false, reviewPrimary())
+        const sub = applicationLine(finished.application) === "" ? null : applicationLine(finished.application)
         if (finished.status === "failed") {
-          paintStatus(finished.error ?? "The fill stopped unexpectedly. Nothing was submitted.", "x", "destructive")
+          const sentence = finished.error ?? "The fill stopped unexpectedly. Nothing was submitted."
+          paintStatus(sentence, "x", "destructive", sub)
+          announce(sentence, true)
           break
         }
         if (finished.status === "stopped") {
           const copy = stoppedCopy(finished)
-          paintStatus(copy.headline, "stop", "muted")
-          paintLines(copy.lines)
+          paintStatus(copy.headline, "stop", "muted", sub)
+          paintRows(copy.rows)
+          announce(copy.headline, true)
           break
         }
-        const lines = resultOf(finished)
-        const notes = (finished.summary?.failures.length ?? 0) > 0 || (finished.summary?.mismatched.length ?? 0) > 0 || (finished.summary?.unanswered ?? 0) > 0
-        paintStatus(`${matchedName(finished.application)}.`, notes ? "alert" : "check", notes ? "warning" : "success")
-        paintLines(lines)
+        const result = resultOf(finished)
+        paintStatus(result.headline, result.rows.length > 0 ? "alert" : "check", result.rows.length > 0 ? "warning" : "success", sub)
+        paintRows(result.rows)
+        announce(result.headline, true)
         break
       }
     }
@@ -525,7 +666,6 @@ void (() => {
     const stored = await chrome.storage.local.get(ORIGIN_KEY)
     const origin = stored[ORIGIN_KEY]
     connected = typeof origin === "string" && origin !== "" ? origin : null
-    connection.textContent = connected === null ? "Not connected to Eve." : `Connected to ${connected}.`
     if (connected !== null) address.value = connected
 
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -558,9 +698,11 @@ void (() => {
     }
     await chrome.storage.local.set({ [ORIGIN_KEY]: parsed.origin })
     connected = parsed.origin
-    connection.textContent = `Connected to ${connected}.`
-    notice = { text: "Eve is connected.", tone: "info" }
+    editing = false
+    notice = null
     render()
+    // The line above already says it; this is for a screen reader that was not looking.
+    announce("Eve is connected.", true)
   }
 
   /** Step 1: read the page and show every label and value that a fill would type. Nothing is typed yet. */
@@ -634,7 +776,8 @@ void (() => {
     if (Date.now() < stopArmedUntil) return
     if (stopAccepted) return
     stopAccepted = true
-    stopButton.textContent = "Stopping…"
+    // The other tab's fill keeps its own words: Stop there is not this tab's Stop.
+    if (stopMode === "tab") stopButton.textContent = "Stopping…"
     stopButton.setAttribute("aria-disabled", "true")
     void send({ type: "FILL_STOP" })
   }
@@ -651,6 +794,14 @@ void (() => {
     repeatedKey = false
   })
   stopButton.addEventListener("click", onStopClick)
+
+  changeButton.addEventListener("click", () => {
+    if (connected === null) return
+    editing = !editing
+    address.value = connected
+    render()
+    if (editing) address.focus()
+  })
 
   connectButton.addEventListener("click", () => {
     void connectEve()
