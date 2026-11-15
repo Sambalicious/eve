@@ -1772,6 +1772,68 @@ check "A2: a pre-A2 three-file set still restores and verifies (candidates skipp
   bash -c '[[ $1 == 0 ]] && grep -q "step=candidates status=skipped reason=no-archive" "$2" && grep -q "eve-restore status=ok set=$3 verified=backup-log" "$2"' _ "$rc" "$T/a2-drill-old.out" "$LATEST"
 check "A2: outputs hold no markers, identity or recipient" no_markers "$T"/a2-*.out
 
+# --------------- a failed resume upload needs no stored file (GitHub Sambalicious/eve-factory#47)
+# A resume_upload row with status='failed' never produced a file, and the API treats it
+# as not required (apps/api/src/files/storage-migrate-rows.ts, `required: row.status !== "failed"`),
+# so the restore references check must not require one. The shared fixture above has no
+# status column, so every drill so far ran the status-less path (REG-004); this section
+# adds the column and its own rows, and drops both again at the end, so no earlier or
+# later check sees them.
+echo "# integration: a failed resume upload needs no stored file"
+check "REG-004: the shared fixture has no resume_upload.status column (the drills above ran the status-less path)" \
+  test "$(psql_owner -c "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'resume_upload' and column_name = 'status'")" = 0
+psql_owner >/dev/null <<SQL
+ALTER TABLE public.resume_upload ADD COLUMN status text;
+UPDATE public.resume_upload SET status = 'drafted';
+INSERT INTO public.resume_upload VALUES ('r-failed', 'gone.pdf', 'r-failed.pdf', '$C1'::uuid, 'failed');
+SQL
+failed_backup() { env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/backup.sh" --env-file "$T/a2.env" >"$1" 2>&1; }
+failed_set() { sed -nE 's/.* status=ok set=([0-9]{8}T[0-9]{6}Z) .*/\1/p' "$1" | tail -n 1; }
+failed_drill() { env -i PATH="$PATH" HOME="$TEST_HOME" DOCKER_CONFIG="$DOCKER_CFG" bash "$SCRIPTS/restore-drill.sh" --identity "$KEY" --backup-dir "$B" --set "$2" --project "$DRILL_PROJECT" --env-file /dev/null >"$1" 2>&1; }
+
+# REG-001: status='failed' and no file at all.
+failed_backup "$T/failed-nofile.out"; rc=$?
+SETF1="$(failed_set "$T/failed-nofile.out")"
+check "REG-001: a backup holding a failed, file-less upload row exits 0" test "$rc" = 0 -a -n "$SETF1"
+failed_drill "$T/failed-nofile-drill.out" "$SETF1"; rc=$?
+check "REG-001: restoring it verifies ok (exit 0) and resume_refs leaves the failed row out" \
+  bash -c '[[ $1 == 0 ]] && grep -q "step=references resume_refs=2 resume_missing=0" "$2" && grep -q "eve-restore status=ok set=$3 " "$2"' _ "$rc" "$T/failed-nofile-drill.out" "$SETF1"
+
+# REG-003: status='failed' with a file: not required, but its file still counts.
+# The row carries a Candidate ID, so its file lives in the candidates volume (A2
+# layout) and is counted by candidates_files, which the drill still compares.
+docker run --rm --network none -e C1="$C1" -v "$CAND_VOL:/c" --entrypoint sh postgres:17-alpine -c \
+  'printf "fake failed upload\n" >"/c/$C1/resumes/r-failed.pdf"; chown 1000:1000 "/c/$C1/resumes/r-failed.pdf"; chmod 600 "/c/$C1/resumes/r-failed.pdf"' >/dev/null
+failed_backup "$T/failed-withfile.out"; rc=$?
+SETF2="$(failed_set "$T/failed-withfile.out")"
+failed_drill "$T/failed-withfile-drill.out" "$SETF2"; rc2=$?
+check "REG-003: a failed row that does have a file restores ok, and the file count still matches backup.log" \
+  bash -c '[[ $1 == 0 && $2 == 0 ]] && grep -q " status=ok set=$3 .* candidates_files=8 " "$4/backup.log" && grep -q "eve-restore status=ok set=$3 verified=backup-log .* candidates_files=8 " "$5"' _ "$rc" "$rc2" "$SETF2" "$B" "$T/failed-withfile-drill.out"
+
+# REG-002: any other status is still required. 'drafted' with no file must fail.
+docker run --rm --network none -e C1="$C1" -v "$CAND_VOL:/c" --entrypoint sh postgres:17-alpine -c 'rm -f "/c/$C1/resumes/r-failed.pdf"' >/dev/null
+psql_owner -c "UPDATE public.resume_upload SET status = 'drafted' WHERE id = 'r-failed'" >/dev/null
+failed_backup "$T/failed-drafted.out"; rc=$?
+SETF3="$(failed_set "$T/failed-drafted.out")"
+failed_drill "$T/failed-drafted-drill.out" "$SETF3"; rc2=$?
+check "REG-002: a 'drafted' row with a missing file still fails with reason=mismatch,resume-files-missing" \
+  bash -c '[[ $1 == 0 && $2 == 1 ]] && grep -q "resume_missing=1" "$3" && grep -q "reason=mismatch,resume-files-missing" "$3"' _ "$rc" "$rc2" "$T/failed-drafted-drill.out"
+
+# REG-005: 'drafting' is still required too.
+psql_owner -c "UPDATE public.resume_upload SET status = 'drafting' WHERE id = 'r-failed'" >/dev/null
+failed_backup "$T/failed-drafting.out"; rc=$?
+SETF4="$(failed_set "$T/failed-drafting.out")"
+failed_drill "$T/failed-drafting-drill.out" "$SETF4"; rc2=$?
+check "REG-005: a 'drafting' row with a missing file is still reported missing (resume_refs counts it)" \
+  bash -c '[[ $1 == 0 && $2 == 1 ]] && grep -q "step=references resume_refs=3 resume_missing=1" "$3" && grep -q "reason=mismatch,resume-files-missing" "$3"' _ "$rc" "$rc2" "$T/failed-drafting-drill.out"
+check "failed-upload outputs hold no markers, identity or recipient" no_markers "$T"/failed-*.out
+
+# Leave the fixture as the other checks expect it: no extra row, no status column.
+psql_owner >/dev/null <<SQL
+DELETE FROM public.resume_upload WHERE id = 'r-failed';
+ALTER TABLE public.resume_upload DROP COLUMN status;
+SQL
+
 check "no backup run anywhere in this suite printed a marker" no_markers "$T"/*.out "$B/backup.log" "$B2/backup.log"
 
 check "F-QA-25: the whole integration suite leaves no new dangling anonymous volume" bash -c '[[ -z $(comm -13 <(printf "%s\n" "$1") <(docker volume ls -qf dangling=true -f label=com.docker.volume.anonymous | sort) | grep .) ]]' _ "$SUITE_DANGLING0"
