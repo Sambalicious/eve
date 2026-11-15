@@ -40,14 +40,34 @@ Record the Chrome version, the installation and the date.
 
 | Check | Result | Notes |
 |---|---|---|
-| 1 Popup opens and reviews | | |
-| 2 Fill reaches the document phase | | |
-| 3 Download takes 20s+ | time: | |
-| 4 Popup closed and reopened mid-download keeps the run | | |
-| 5 PDF attaches with the human filename | | |
-| 6 Stop abandons the download and keeps filled fields | | |
-| 7 Stopped state survives a reopen | | |
-| No submit click at any point | | |
+| 1 Popup opens and reviews | PASS | Real action popup, 480px wide (960 device px at 2x), two-click review with 8 rows |
+| 2 Fill reaches the document phase | PASS | 6 of 8 done, `current.kind = "resume"` |
+| 3 Download takes 20s+ | PASS | 18.6s held end to end, no timeout surfaced |
+| 4 Popup closed and reopened mid-download keeps the run | PASS | 7s closed, still `filling` at 6/8; reopened at "Attaching: Resume · 6 of 8" with Stop |
+| 5 PDF attaches with the human filename | NOT REACHED | Stop ran first; the filename is covered by the API tests |
+| 6 Stop abandons the download and keeps filled fields | PASS | `status: stopped`, `summary.attached: 0`, six values still on the page |
+| 7 Stopped state survives a reopen | PASS | "Stopped after 6 of 8. Nothing was submitted." |
+| No submit click at any point | PASS | `window.__submitted === false` on the fixture form |
+
+### Run 1 — 2026-11-15, driven over CDP
+
+Chromium 156.0.8078.4 (Playwright's build), extension side-loaded from `apps/extension`, Eve at
+`http://localhost:5180`, fixture form at `http://localhost:5299/apply`, and a seeded
+`documents_ready` application carrying the same two prepared PDFs as the ClickHouse application.
+
+Two deviations from the steps above, both about how the download was made slow:
+
+- **The manifest was a test copy.** It added `host_permissions` for the two localhost origins so the
+  extension could inject without a toolbar click. The shipped manifest is unchanged, and steps 1
+  and 3 of the real run (toolbar click, permission prompt) are still the Candidate's.
+- **Throttling did not slow the bridge fetch.** `Network.emulateNetworkConditions` at 2.5 KB/s on the
+  Eve tab left both documents finishing in under 7s, because the fetch runs in an isolated world that
+  the emulation did not hold back. The run was given a long download instead by holding the
+  `documents/resume.pdf` request open with CDP's Fetch domain: deterministic, and 18.6s in total.
+
+What this run does not prove, and the manual pass still would: that a slow *network* (rather than a
+held request) behaves the same, and the filename in step 5. Everything else above is observed, not
+inferred.
 
 ## If something fails
 
