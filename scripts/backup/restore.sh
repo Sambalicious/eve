@@ -313,9 +313,17 @@ has_cid() { # has_cid TABLE: prints 1 when public.TABLE has candidate_id
   q_names "select count(*) from information_schema.columns where table_schema = 'public' and table_name = '$1' and column_name = 'candidate_id'"
 }
 cid_expr() { if [[ "$(has_cid "$1")" == 1 ]]; then echo "candidate_id::text"; else echo "''"; fi; }
+# A failed upload keeps no stored file: the API treats such a row as not required
+# (apps/api/src/files/storage-migrate-rows.ts, `required: row.status !== "failed"`).
+# Older schemas have no status column, so add the filter only when it exists.
+has_status() { # has_status TABLE: prints 1 when public.TABLE has a status column
+  q_names "select count(*) from information_schema.columns where table_schema = 'public' and table_name = '$1' and column_name = 'status'"
+}
+failed_filter() { if [[ "$(has_status "$1")" == 1 ]]; then echo " where status is distinct from 'failed'"; else echo ""; fi; }
 RES_CID="$(cid_expr resume_upload)" || die count
 DOC_CID="$(cid_expr tailored_document)" || die count
-RES_SQL="select case when to_regclass('public.resume_upload') is null then '' else (select coalesce(string_agg($RES_CID || '|' || storage_name, E'\n'), '') from public.resume_upload) end"
+RES_WHERE="$(failed_filter resume_upload)" || die count
+RES_SQL="select case when to_regclass('public.resume_upload') is null then '' else (select coalesce(string_agg($RES_CID || '|' || storage_name, E'\n'), '') from public.resume_upload$RES_WHERE) end"
 DOC_SQL="select case when to_regclass('public.tailored_document') is null then '' else (select coalesce(string_agg(c || '|' || n, E'\n'), '') from (select $DOC_CID as c, pdf_storage_name as n from public.tailored_document union all select $DOC_CID, docx_storage_name from public.tailored_document) s) end"
 q_names "$RES_SQL" | grep . | sort -u >"$WORK/res.refs" || true
 q_names "$DOC_SQL" | grep . | sort -u >"$WORK/doc.refs" || true
