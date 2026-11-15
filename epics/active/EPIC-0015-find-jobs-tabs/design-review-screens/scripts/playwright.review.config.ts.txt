@@ -1,0 +1,18 @@
+import { defineConfig, devices } from "@playwright/test"
+
+import { resolveWebPort } from "../support/web-port.ts"
+
+/** Scratch config for the EPIC-0015 design review gate. Same stack and global setup as the e2e suite. */
+export default defineConfig({
+  testDir: ".",
+  testMatch: /review2\.spec\.ts/,
+  globalSetup: "../support/global-setup.ts",
+  workers: 1,
+  fullyParallel: false,
+  retries: 0,
+  timeout: 120_000,
+  expect: { timeout: 15_000 },
+  reporter: [["list"]],
+  use: { baseURL: `http://localhost:${resolveWebPort()}` },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } } }],
+})

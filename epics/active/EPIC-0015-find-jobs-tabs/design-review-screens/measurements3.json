@@ -1,0 +1,42 @@
+{
+  "w700": {
+    "scrollWidth": 700,
+    "wide": []
+  },
+  "w760": {
+    "scrollWidth": 760,
+    "wide": []
+  },
+  "w767": {
+    "scrollWidth": 767,
+    "wide": []
+  },
+  "w768": {
+    "scrollWidth": 775,
+    "wide": [
+      {
+        "tag": "BUTTON",
+        "text": "Google Alerts queries",
+        "inPanel": "Search",
+        "right": 775,
+        "parent": "flex flex-col items-start gap-2"
+      }
+    ]
+  },
+  "w769": {
+    "scrollWidth": 775,
+    "wide": [
+      {
+        "tag": "BUTTON",
+        "text": "Google Alerts queries",
+        "inPanel": "Search",
+        "right": 775,
+        "parent": "flex flex-col items-start gap-2"
+      }
+    ]
+  },
+  "w780": {
+    "scrollWidth": 780,
+    "wide": []
+  }
+}

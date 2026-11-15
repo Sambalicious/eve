@@ -1,0 +1,295 @@
+{
+  "hash-cases-fresh": {
+    "#hiring-posts": {
+      "selected": "Hiring posts",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1j_-heading",
+        "text": "Hiring posts"
+      },
+      "url": "#hiring-posts",
+      "scrollY": 0,
+      "targetTopInViewport": 329
+    },
+    "#search-links": {
+      "selected": "Search",
+      "focus": {
+        "tag": "BODY",
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#search-links",
+      "scrollY": 194,
+      "targetTopInViewport": 626
+    },
+    "#set-up-alerts": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1n_-heading",
+        "text": "Set up alerts"
+      },
+      "url": "#set-up-alerts",
+      "scrollY": 177,
+      "targetTopInViewport": 152
+    },
+    "#job-sources": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "H3",
+        "id": "_r_1q_",
+        "text": "Job boards"
+      },
+      "url": "#job-sources",
+      "scrollY": 1085,
+      "targetTopInViewport": 152
+    },
+    "#alert-feeds": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1o_-heading",
+        "text": "Alert feeds"
+      },
+      "url": "#alert-feeds",
+      "scrollY": 259,
+      "targetTopInViewport": 152
+    },
+    "#hiring-alert-feeds": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1p_-heading",
+        "text": "Hiring alert feeds"
+      },
+      "url": "#hiring-alert-feeds",
+      "scrollY": 658,
+      "targetTopInViewport": 152
+    },
+    "#confirm-feeds": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BODY",
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#confirm-feeds",
+      "scrollY": 0,
+      "targetTopInViewport": null
+    },
+    "#employer-list": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BODY",
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#employer-list",
+      "scrollY": 1173,
+      "targetTopInViewport": 152
+    },
+    "#hiring-search-links": {
+      "selected": "Search",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1d_-heading",
+        "text": "Hiring search links"
+      },
+      "url": "#hiring-search-links",
+      "scrollY": 177,
+      "targetTopInViewport": 152
+    },
+    "#check-this-job": {
+      "selected": "Search",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1f_-heading",
+        "text": "Check this job"
+      },
+      "url": "#check-this-job",
+      "scrollY": 194,
+      "targetTopInViewport": 455
+    },
+    "#practitioner-posts": {
+      "selected": "Posts from your field",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1l_-heading",
+        "text": "Posts from your field"
+      },
+      "url": "#practitioner-posts",
+      "scrollY": 0,
+      "targetTopInViewport": 329
+    },
+    "#nope": {
+      "selected": "Search",
+      "focus": {
+        "tag": "BODY",
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#nope",
+      "scrollY": 0,
+      "targetTopInViewport": null
+    },
+    "#%E0%A4%A": {
+      "selected": "Search",
+      "focus": {
+        "tag": "BODY",
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#%E0%A4%A",
+      "scrollY": 0,
+      "targetTopInViewport": null
+    },
+    "?spage=1": {
+      "selected": "Posts from your field",
+      "focus": {
+        "tag": "BODY",
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "?spage=1",
+      "scrollY": 0,
+      "targetTopInViewport": null
+    },
+    "?page=1": {
+      "selected": "Hiring posts",
+      "focus": {
+        "tag": "BODY",
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "?page=1",
+      "scrollY": 0,
+      "targetTopInViewport": null
+    },
+    "?spage=1#hiring-posts": {
+      "selected": "Hiring posts",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1j_-heading",
+        "text": "Hiring posts"
+      },
+      "url": "?spage=1#hiring-posts",
+      "scrollY": 0,
+      "targetTopInViewport": null
+    },
+    "?page=1#set-up-alerts": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1n_-heading",
+        "text": "Set up alerts"
+      },
+      "url": "?page=1#set-up-alerts",
+      "scrollY": 177,
+      "targetTopInViewport": null
+    },
+    "?family=backend": {
+      "selected": "Search",
+      "focus": {
+        "tag": "BODY",
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "?family=backend",
+      "scrollY": 0,
+      "targetTopInViewport": null
+    },
+    "?spage=2": {
+      "selected": "Posts from your field",
+      "focus": {
+        "tag": "H2",
+        "id": "_r_1l_-heading",
+        "text": "Posts from your field"
+      },
+      "url": "",
+      "scrollY": 0,
+      "targetTopInViewport": null
+    }
+  },
+  "live-regions": [
+    {
+      "tag": "P",
+      "role": "status",
+      "live": "polite",
+      "label": null,
+      "inPanel": "Search",
+      "outerStart": "<p role=\"status\" aria-live=\"polite\" class=\"sr-only\"></p>"
+    },
+    {
+      "tag": "P",
+      "role": "status",
+      "live": "polite",
+      "label": null,
+      "inPanel": "Search",
+      "outerStart": "<p role=\"status\" aria-live=\"polite\" class=\"sr-only\"></p>"
+    },
+    {
+      "tag": "SECTION",
+      "role": null,
+      "live": "polite",
+      "label": "Messages",
+      "inPanel": null,
+      "outerStart": "<section aria-label=\"Messages\" tabindex=\"-1\" aria-live=\"polite\" aria-relevant=\"additions text\" aria-atomic=\"false\" data-react-aria-top-layer=\"true\" data-slot=\"t"
+    }
+  ],
+  "overflow-768-/find-jobs": {
+    "scrollWidth": 775,
+    "innerWidth": 768,
+    "wide": [
+      "BUTTON.group/button inline-flex shrink-0 items-center justify-center border b r=775"
+    ]
+  },
+  "overflow-768-/dashboard": {
+    "scrollWidth": 768,
+    "innerWidth": 768,
+    "wide": []
+  },
+  "overflow-768-/postings": {
+    "scrollWidth": 768,
+    "innerWidth": 768,
+    "wide": []
+  },
+  "overflow-800-/find-jobs": {
+    "scrollWidth": 800,
+    "innerWidth": 800,
+    "wide": []
+  },
+  "overflow-800-/dashboard": {
+    "scrollWidth": 800,
+    "innerWidth": 800,
+    "wide": []
+  },
+  "overflow-800-/postings": {
+    "scrollWidth": 800,
+    "innerWidth": 800,
+    "wide": []
+  },
+  "overflow-900-/find-jobs": {
+    "scrollWidth": 900,
+    "innerWidth": 900,
+    "wide": []
+  },
+  "overflow-900-/dashboard": {
+    "scrollWidth": 900,
+    "innerWidth": 900,
+    "wide": []
+  },
+  "overflow-900-/postings": {
+    "scrollWidth": 900,
+    "innerWidth": 900,
+    "wide": []
+  },
+  "deep-link-feeds-failing": {
+    "selected": "Set up alerts",
+    "focus": {
+      "tag": "H2",
+      "id": "_r_1n_-heading",
+      "text": "Set up alerts"
+    },
+    "alerts": 2
+  }
+}
