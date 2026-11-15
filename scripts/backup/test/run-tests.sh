@@ -949,6 +949,64 @@ check "F-QA-24: every helper docker run in restore.sh is guarded by the stop-fla
   bash -c 'n=$(grep -c "docker run --rm" "$1"); [[ $(grep -B3 "docker run --rm" "$1" | grep -c "^ *helper_guard || return 15") == "$n" ]]' _ "$SCRIPTS/restore.sh"
 check "F-QA-24: teardown writes the stop flag before it removes anything" \
   bash -c 'awk "/^teardown\\(\\) \\{/{t=1} t&&/stop_flag/{print NR; exit}" "$1" | grep -q . && grep -q "EVE_RESTORE_STOP_FILE" "$1"' _ "$SCRIPTS/restore-drill.sh"
+
+# --------------- a failed reference query must fail the restore (#164 review)
+# q_names fails when psql fails (a broken schema, a lost connection). A `|| true` on the
+# whole pipeline swallowed that, leaving an empty refs file, so the run reported
+# resume_missing=0 document_missing=0 and status=ok on a query that never ran: a silent
+# pass on the very check the drill exists for. The stub docker answers every step of
+# restore.sh and fails only the reference query STUB_MODE names, so the run reaches
+# step=references either way. Real age files and local target dirs keep it in $T.
+FDRF="$T/fakedocker-refs"; mkdir -p "$FDRF"
+cat >"$FDRF/docker" <<'STUB'
+#!/usr/bin/env bash
+q=""
+for a in "$@"; do [[ "$a" == Q=* ]] && q="${a#Q=}"; done
+if [[ $1 == ps ]]; then echo fakepg0029; exit 0; fi
+if [[ -n $q ]]; then
+  case "$q" in
+    *string_agg*)
+      # The two reference queries: fail the one STUB_MODE names, answer the other.
+      case "$STUB_MODE:$q" in
+        resfail:*string_agg*public.resume_upload*) echo "psql: error: could not read resume_upload" >&2; exit 1 ;;
+        docfail:*string_agg*public.tailored_document*) echo "psql: error: could not read tailored_document" >&2; exit 1 ;;
+      esac
+      # A query that succeeded over an empty table: one row, the empty string.
+      echo ""
+      exit 0 ;;
+    *) echo 0; exit 0 ;;
+  esac
+fi
+case "$*" in
+  exec\ -i*) cat >/dev/null ;;
+  *EVE_COUNT_SH*) echo "EVECOUNTS tables=1 rows=1 counts=0123456789abcdef" ;;
+  exec*) echo 0 ;;
+  run\ *) cat >/dev/null; echo 0 ;;
+esac
+exit 0
+STUB
+chmod 755 "$FDRF/docker"
+mkdir -p "$T/rf-src/documents" "$T/rf-src/resumes" "$T/rf-set"
+printf 'doc\n' >"$T/rf-src/documents/kept.pdf"
+printf 'res\n' >"$T/rf-src/resumes/kept.pdf"
+printf 'dump\n' >"$T/rf-src/db"
+age -e -r "$RECIPIENT" -o "$T/rf-set/eve-db-20261023T010000Z.dump.age" "$T/rf-src/db"
+tar -cf - -C "$T/rf-src/documents" . | age -e -r "$RECIPIENT" -o "$T/rf-set/eve-documents-20261023T010000Z.tar.age"
+tar -cf - -C "$T/rf-src/resumes" . | age -e -r "$RECIPIENT" -o "$T/rf-set/eve-resumes-20261023T010000Z.tar.age"
+refs_run() { # refs_run MODE: a full restore against the stub, into fresh empty target dirs
+  rm -rf "$T/rf-docs" "$T/rf-res"; mkdir -p "$T/rf-docs" "$T/rf-res"
+  out="$(env -i PATH="$FDRF:$PATH" HOME="$TEST_HOME" STUB_MODE="$1" bash "$SCRIPTS/restore.sh" --env-file /dev/null --identity "$KEY" --set 20261023T010000Z --backup-dir "$T/rf-set" --no-verify-log --target-project ja-a2j-refs --documents-dir "$T/rf-docs" --resumes-dir "$T/rf-res" 2>&1)"; rc=$?
+}
+refs_run resfail
+check "REG-006: a failed resume reference query exits 1 with status=failed step=references reason=refs and never prints status=ok" \
+  bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=references reason=refs" <<<"$2" && ! grep -q "status=ok" <<<"$2"' _ "$rc" "$out"
+refs_run docfail
+check "REG-007: a failed tailored_document reference query fails the same way (exit 1, step=references reason=refs, no status=ok)" \
+  bash -c '[[ $1 == 1 ]] && grep -q "status=failed step=references reason=refs" <<<"$2" && ! grep -q "status=ok" <<<"$2"' _ "$rc" "$out"
+refs_run empty
+check "REG-008: a reference query that succeeds with no rows still passes (an empty table is legitimate): exit 0, refs=0, missing=0" \
+  bash -c '[[ $1 == 0 ]] && grep -q "step=references resume_refs=0 resume_missing=0 document_refs=0 document_missing=0" <<<"$2" && grep -q "eve-restore status=ok set=20261023T010000Z verified=references-only" <<<"$2"' _ "$rc" "$out"
+
 # F-SEC-24: on_signal waits for every process of the step (the docker CLIs restore.sh
 # started), not only restore.sh, before teardown runs.
 check "F-SEC-24: on_signal waits until no descendant of the step is left (bounded, then KILL)" \

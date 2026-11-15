@@ -227,7 +227,7 @@ The log holds only times, the run mode, step names, durations, encrypted byte si
 3. It checks the result:
    - the table count, the total rows and the per-table count digest match the set's `status=ok` line in `backup.log`. Both sides count logged tables only, so the empty restored `tenant_binding.candidate_binding` is not compared;
    - the document and résumé file counts match that line, and so does the candidates file count (`candidates_files`) for a set with a candidates archive;
-   - every `resume_upload.storage_name` (except rows whose `status` is `failed`) and every `tailored_document` PDF and DOCX name exists in the restored folders: flat for a pre-A2 set, or at `<candidate_id>/resumes/<name>` and `<candidate_id>/documents/<name>` in the candidates target.
+   - every `resume_upload.storage_name` (except rows whose `status` is `failed`) and every `tailored_document` PDF and DOCX name exists in the restored folders: flat for a pre-A2 set, or at `<candidate_id>/resumes/<name>` and `<candidate_id>/documents/<name>` in the candidates target. A reference query that fails stops the restore (`eve-restore status=failed step=references reason=refs`, exit 1) instead of reporting no missing files: a list it could not read is not a set with no rows.
 
 The target database must exist and contain no tables. Target volumes and folders must be empty. The identity file is read by `age` only. It is never copied, printed or logged. Bring it onto the machine for the restore and remove it afterwards.
 
