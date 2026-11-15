@@ -29,6 +29,10 @@ void (() => {
   const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
   /** Well under the argument limit of `String.fromCharCode(...)`, so a large PDF cannot overflow the call stack. */
   const BASE64_CHUNK = 0x8000
+  /** Every request is bounded: a fetch that never settles must not leave the popup waiting on it. */
+  const SESSION_TIMEOUT_MS = 10_000
+  const FILL_TIMEOUT_MS = 20_000
+  const DOWNLOAD_TIMEOUT_MS = 30_000
 
   function failed(status: number, error: EveBridgeError): EveBridgeResult {
     return { ok: false, status, error }
@@ -36,6 +40,36 @@ void (() => {
 
   function failedDownload(status: number, error: EveBridgeError): EveBridgeDownloadResult {
     return { ok: false, status, error }
+  }
+
+  /**
+   * A fetch that cannot outlive its bound. The timer aborts the request and
+   * rejects even if the fetch itself never answers, so no caller waits forever.
+   */
+  function fetchWithin(url: string, init: RequestInit, ms: number): Promise<Response> {
+    const controller = new AbortController()
+    return new Promise<Response>((resolve, reject) => {
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const finish = (): boolean => {
+        if (settled) return false
+        settled = true
+        if (timer !== undefined) clearTimeout(timer)
+        return true
+      }
+      timer = setTimeout(() => {
+        controller.abort()
+        if (finish()) reject(new Error("Eve's request timed out."))
+      }, ms)
+      fetch(url, { ...init, signal: controller.signal }).then(
+        (response) => {
+          if (finish()) resolve(response)
+        },
+        (error: unknown) => {
+          if (finish()) reject(error)
+        }
+      )
+    })
   }
 
   /**
@@ -85,12 +119,16 @@ void (() => {
     if (route === null) return failedDownload(0, "download")
     let response: Response
     try {
-      response = await fetch(`${EVE_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/documents/${route}.pdf`, {
-        credentials: "include",
-        headers: { accept: "application/pdf" },
-        // A redirect leaves the Eve origin, and its target is not the prepared PDF.
-        redirect: "error",
-      })
+      response = await fetchWithin(
+        `${EVE_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/documents/${route}.pdf`,
+        {
+          credentials: "include",
+          headers: { accept: "application/pdf" },
+          // A redirect leaves the Eve origin, and its target is not the prepared PDF.
+          redirect: "error",
+        },
+        DOWNLOAD_TIMEOUT_MS
+      )
     } catch {
       // `redirect: "error"` rejects the same way a lost network does; neither yields a document.
       return failedDownload(0, "download")
@@ -115,7 +153,7 @@ void (() => {
   async function fill(body: EveFillBody): Promise<EveBridgeResult> {
     let session: Response
     try {
-      session = await fetch(EVE_SESSION_PATH, { credentials: "include", headers: { accept: "application/json" } })
+      session = await fetchWithin(EVE_SESSION_PATH, { credentials: "include", headers: { accept: "application/json" } }, SESSION_TIMEOUT_MS)
     } catch {
       return failed(0, "network")
     }
@@ -133,12 +171,16 @@ void (() => {
 
     let response: Response
     try {
-      response = await fetch(EVE_FILL_PATH, {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json", "x-csrf-token": csrfToken, accept: "application/json" },
-        body: JSON.stringify(body),
-      })
+      response = await fetchWithin(
+        EVE_FILL_PATH,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json", "x-csrf-token": csrfToken, accept: "application/json" },
+          body: JSON.stringify(body),
+        },
+        FILL_TIMEOUT_MS
+      )
     } catch {
       return failed(0, "network")
     }

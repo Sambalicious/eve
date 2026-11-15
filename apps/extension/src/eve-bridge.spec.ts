@@ -17,6 +17,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 async function load(): Promise<void> {
@@ -49,6 +50,51 @@ describe("the Eve-tab bridge (ADR 0016: the Candidate's own session, no extensio
     )
     await load()
     expect(await bridge().fill(BODY)).toEqual({ ok: false, status: 0, error: "network" })
+  })
+
+  it("aborts a session fetch at 10s and answers network instead of waiting forever", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})))
+    await load()
+    const pending = bridge().fill(BODY)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(pending).resolves.toEqual({ ok: false, status: 0, error: "network" })
+  })
+
+  it("aborts a fill fetch at 20s and answers network instead of waiting forever", async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn()
+    fetchMock.mockResolvedValueOnce(json({ csrfToken: "csrf-token" }))
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}))
+    vi.stubGlobal("fetch", fetchMock)
+    await load()
+    const pending = bridge().fill(BODY)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(20_000)
+    await expect(pending).resolves.toEqual({ ok: false, status: 0, error: "network" })
+  })
+
+  it("ignores a session answer that arrives after its timeout", async () => {
+    vi.useFakeTimers()
+    let answer: (response: Response) => void = () => {}
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve
+          })
+      )
+    )
+    await load()
+    const pending = bridge().fill(BODY)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(pending).resolves.toEqual({ ok: false, status: 0, error: "network" })
+    answer(json({ csrfToken: "csrf-token" }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await pending).toEqual({ ok: false, status: 0, error: "network" })
   })
 
   it("maps a session the API could not serve to session, and a missing token to csrf", async () => {
@@ -107,6 +153,16 @@ describe("the Eve-tab bridge's document download (ADR 0016: the prepared PDF, af
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(init.redirect).toBe("error")
     expect(init.credentials).toBe("include")
+  })
+
+  it("abandons a download fetch at 30s instead of waiting forever", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})))
+    await load()
+    const pending = bridge().download(APPLICATION_ID, "resume")
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await expect(pending).resolves.toEqual({ ok: false, status: 0, error: "download" })
   })
 
   it("refuses a 200 HTML page instead of calling it a PDF", async () => {

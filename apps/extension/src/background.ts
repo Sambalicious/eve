@@ -30,6 +30,16 @@ void (() => {
   const PLAN_KEY = "fillPlan"
   const RUN_KEY = "fillRun"
   const LOAD_TIMEOUT_MS = 20_000
+  /** Each phase of a review has its own bound, so the popup can say which one stopped answering. */
+  const PAGE_READ_TIMEOUT_MS = 10_000
+  const EVE_TAB_TIMEOUT_MS = 15_000
+  const BRIDGE_FILL_TIMEOUT_MS = 20_000
+  /** A ceiling over the whole review: no path may leave the popup reading the same line forever. */
+  const PLAN_TIMEOUT_MS = 30_000
+  const PAGE_READ_TIMEOUT_COPY = "This page did not respond. Reload it and try again. Nothing was filled."
+  const EVE_TAB_TIMEOUT_COPY = "Eve did not respond. Open Eve in this browser, then try again."
+  const BRIDGE_FILL_TIMEOUT_COPY = "Eve did not answer in time. Nothing was filled. Try again."
+  const PLAN_TIMEOUT_COPY = "Reviewing took too long. Nothing was filled. Try again."
   const MAX_PAGE_URL = 2048
   const REF_PATTERN = /^[fr]\d{1,4}$/
   /** While a run steps, its `updatedAt` is refreshed this often, so the popup can tell a live run from a dead one. */
@@ -69,6 +79,36 @@ void (() => {
   function failure(error: unknown): string {
     const text = error instanceof Error ? error.message : ""
     return text === "" ? "The fill stopped unexpectedly. Nothing was submitted." : text
+  }
+
+  /**
+   * Bounds one phase of a review. The timer is cleared on either settle, and an
+   * answer that arrives after the timeout is dropped rather than acted on.
+   */
+  function withTimeout<T>(work: Promise<T>, ms: number, errorText: string, onTimeout?: () => void): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const finish = (): boolean => {
+        if (settled) return false
+        settled = true
+        if (timer !== undefined) clearTimeout(timer)
+        return true
+      }
+      timer = setTimeout(() => {
+        if (!finish()) return
+        onTimeout?.()
+        reject(new Error(errorText))
+      }, ms)
+      work.then(
+        (value) => {
+          if (finish()) resolve(value)
+        },
+        (error: unknown) => {
+          if (finish()) reject(error)
+        }
+      )
+    })
   }
 
   function webUrl(raw: string): URL | null {
@@ -213,8 +253,35 @@ void (() => {
     return "unattached"
   }
 
+  /** Inject the page reader and read the form, as one phase the review can bound. */
+  async function readPageFields(tabId: number): Promise<EvePageField[]> {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: [PAGE_SCRIPT] })
+    } catch {
+      throw new Error("This page can't be filled. Try an application form in a normal tab.")
+    }
+    return (await runInTab<EvePageField[]>(tabId, () => (globalThis as unknown as { __evePage: EvePageApi }).__evePage.read())) ?? []
+  }
+
   /** Ask Eve what it would type. This is the only step that reads the page; it never fills. */
   async function planFill(): Promise<EveFillPlanSummary> {
+    let abandoned = false
+    try {
+      return await withTimeout(
+        planFillOnce(() => abandoned),
+        PLAN_TIMEOUT_MS,
+        PLAN_TIMEOUT_COPY,
+        () => {
+          abandoned = true
+        }
+      )
+    } catch (error) {
+      return { ok: false, error: failure(error) }
+    }
+  }
+
+  async function planFillOnce(abandoned: () => boolean): Promise<EveFillPlanSummary> {
+    const expired = (): EveFillPlanSummary | null => (abandoned() ? { ok: false, error: PLAN_TIMEOUT_COPY } : null)
     // A review while a run is stepping would compete with it for the page.
     const running = await readRun()
     if (running !== null && (running.status === "filling" || running.status === "stopping")) return { ok: false, error: "A fill is already running." }
@@ -225,19 +292,40 @@ void (() => {
     const active = await activePage()
     if ("error" in active) return { ok: false, error: active.error }
 
+    const pageExpired = expired()
+    if (pageExpired !== null) return pageExpired
+    let fields: EvePageField[]
     try {
-      await chrome.scripting.executeScript({ target: { tabId: active.tabId }, files: [PAGE_SCRIPT] })
-    } catch {
-      return { ok: false, error: "This page can't be filled. Try an application form in a normal tab." }
+      fields = await withTimeout(readPageFields(active.tabId), PAGE_READ_TIMEOUT_MS, PAGE_READ_TIMEOUT_COPY)
+    } catch (error) {
+      return { ok: false, error: failure(error) }
     }
-    const fields = (await runInTab<EvePageField[]>(active.tabId, () => (globalThis as unknown as { __evePage: EvePageApi }).__evePage.read())) ?? []
     if (fields.length === 0) return { ok: false, error: "No form fields found on this page." }
 
-    const eve = await bridgeTab()
+    const eveExpired = expired()
+    if (eveExpired !== null) return eveExpired
+    let eve: { tabId: number } | { error: string }
+    try {
+      eve = await withTimeout(bridgeTab(), EVE_TAB_TIMEOUT_MS, EVE_TAB_TIMEOUT_COPY)
+    } catch (error) {
+      return { ok: false, error: failure(error) }
+    }
     if ("error" in eve) return { ok: false, error: eve.error }
-    const bridge = await runInTab<EveBridgeResult>(eve.tabId, (body: unknown) => (globalThis as unknown as { __eveBridge: EveBridgeApi }).__eveBridge.fill(body as EveFillBody), [
-      { url: active.url, fields },
-    ])
+
+    const bridgeExpired = expired()
+    if (bridgeExpired !== null) return bridgeExpired
+    let bridge: EveBridgeResult | null
+    try {
+      bridge = await withTimeout(
+        runInTab<EveBridgeResult>(eve.tabId, (body: unknown) => (globalThis as unknown as { __eveBridge: EveBridgeApi }).__eveBridge.fill(body as EveFillBody), [
+          { url: active.url, fields },
+        ]),
+        BRIDGE_FILL_TIMEOUT_MS,
+        BRIDGE_FILL_TIMEOUT_COPY
+      )
+    } catch (error) {
+      return { ok: false, error: failure(error) }
+    }
     if (bridge === null) return { ok: false, error: "Eve did not answer. Nothing was filled." }
     if (!bridge.ok) return { ok: false, error: bridgeFailure(bridge) }
 
@@ -252,6 +340,8 @@ void (() => {
       .filter((document) => labelOf.has(document.ref))
       .map((document) => ({ ref: document.ref, label: labelOf.get(document.ref) ?? "", document: document.document }))
     const unanswered = Array.isArray(plan.unanswered) ? plan.unanswered : []
+    const storedExpired = expired()
+    if (storedExpired !== null) return storedExpired
     const stored: EveStoredFillPlan = { tabId: active.tabId, url: active.url, fields: fields.length, application: plan.application, values, documents, unanswered }
     await chrome.storage.session.set({ [PLAN_KEY]: stored })
     return { ok: true, application: plan.application, fields: fields.length, values, documents, unanswered }
