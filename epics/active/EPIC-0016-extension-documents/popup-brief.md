@@ -4,14 +4,16 @@ One artifact for Flash. It combines the visual system, the fill behaviour, the t
 
 Base: branch `design/extension-popup-brief` is cut from `9cee42fd` (PR #154, `feat/extension-documents`), as instructed. `origin/main` has since moved to `d0cd8929`; `9cee42fd` is its ancestor, so the implementation branch should start from current `origin/main`, not from this brief's branch.
 
+**Reconciled again on 2026-11-15 to the design-blocker rewrite** (PR #155, head `42abaed6`): the copy table (§5), the DOM sketch (§3.1), the view table (§3.2), the live region (§3.2), the sensitive badge (§2.4, now lowercase), the review rows and unanswered rows (§2.4, A2) and the test list (§6.4). Where this file and PR #155 differ after that date, the PR's behaviour is the one that was reviewed; §10 lists what changed and what is still open. The design-blocker numbers `B1–B11` in the PR are a different list from the `B1–B14` background tests here.
+
 ## 0. How to read this brief
 
 - **Verified** means read from the repo at `9cee42fd` or measured by script on 2026-11-14. Source files are cited as `file:line`.
 - **Approved** means settled by the approved behaviour brief (decisions, exact copy and test IDs). Where this file and that brief differ, the brief wins. §4, §5 and §6 are reconciled to it; the earlier DRAFT and TC-1 notes are gone because it settles them.
 - **TC-n** marks something that could not be verified here. Each is listed in §9. Do not treat a TC item as settled; confirm it, or leave the stated default and say so in the PR.
-- **DRAFT** is now used once only (the "Sensitive" badge capitalisation, §5), where the approved brief is silent.
+- **DRAFT** is no longer used. The sensitive badge capitalisation it covered was settled by the design review: it stays lowercase `sensitive` (§2.4, §5).
 
-Meaning of the test prefixes used here: **B** = `background.spec.ts`, **P** = `page.spec.ts`, **U** = `popup.spec.ts` (and the asset contract). **G** = the new guardrail spec (§6.5). **A** = extra asset/style tests this file adds (§6.4).
+Meaning of the test prefixes used here: **B** = `background.spec.ts`, **P** = `page.spec.ts`, **U** = `popup.spec.ts` (and the asset contract). **G** = the new guardrail spec (§6.5). **A** = extra asset/style tests this file adds (§6.4). **D** = the design-review checks added by the rewrite, in `popup.spec.ts` and `assets.spec.ts` (§6.4).
 
 ### Files Flash may touch
 
@@ -37,7 +39,7 @@ Not touched: `apps/web`, `apps/api`, `eve-bridge.ts`, `origin.ts`, the permissio
 2. **The Candidate can stop a fill.** Stop abandons the in-flight download, keeps what is already filled and never submits. Values now go before documents.
 3. **The popup is restyled** onto Eve's system (`DESIGN.md`): bundled Geist and Bricolage, the app's OKLCH tokens, hairline rows, one filled cobalt primary per view. Today it is system-ui with hard-coded hex colours (`popup.html:6-9`, `#6b6b6b`, `#fde7e7`) and a boxed, inner-scrolling list (`popup.html:62-69`).
 
-Out of scope, on purpose: restoring a half-finished review after the popup closes (reopening shows idle; **Review again**), collapsing the address form when connected, any change to what is filled or when, any change to the bridge, a toolbar icon.
+Out of scope, on purpose: restoring a half-finished review after the popup closes (reopening shows idle; **Review again**), any change to what is filled or when, any change to the bridge, a toolbar icon. (Collapsing the address form when connected was out of scope here and was brought in by the design review: see §3.1 and §10.)
 
 ## 2. Visual system
 
@@ -143,8 +145,12 @@ Layout constants:
 ### 2.4 Components
 
 **Buttons** (`<button>`, never `<a>`): min-height 40px, padding 0 16px, radius 10px, 14px / 500, text may wrap (no fixed height, no `white-space: nowrap`).
-- *Primary (filled)*: `background: var(--primary); color: var(--primary-foreground); border: 0`. Cobalt text contrast 5.31:1 light, 6.64:1 dark.
+- *Primary (filled)*: `background: var(--primary); color: var(--primary-foreground); border: 1px solid transparent`. Cobalt text contrast 5.31:1 light, 6.64:1 dark. The transparent edge keeps the box the same size as an outline button and gives forced-colours mode a border to recolour.
 - *Outline*: `background: transparent; border: 1px solid var(--field-edge); color: var(--foreground)`; hover `background: var(--accent)`.
+- **`#fill` has no style of its own.** It takes `.btn-primary` or `.btn-outline` from script and is never listed in the `.btn-outline` selector or its `:hover` (an id selector there outranks `.btn-primary` and turned the one filled button into an outline). D1 scans for it.
+- `button { appearance: none }` is declared once on the base rule, as a defensive reset. It changes no rendering in the harness Chromium (§10).
+- *Link button* `.btn-link` (the connection line's Change/Cancel): no box, no border, underlined, inherits size. *Reveal button* `.btn-reveal` (Show/Hide on a sensitive row): muted, underlined, 12.5px, under the value it reveals. Neither is ever filled.
+- `[hidden] { display: none !important }`: a hidden panel stays hidden even where a rule gives it `display: flex` (D2).
 - Press: `transform: scale(0.97)`, 75ms in, 150ms out, `cubic-bezier(0.25, 1, 0.5, 1)` (DESIGN.md Motion), declared under `prefers-reduced-motion: no-preference` only (see Reduced motion).
 - Disabled (`:disabled` and `[aria-disabled="true"]`): `opacity: 0.5; cursor: default` (exempt from contrast, still readable).
 - **One filled primary per view** (the view table in §3.2 names it). Everything else is outline.
@@ -153,7 +159,9 @@ Layout constants:
 
 **Input** `#origin`: min-height 40px, `border: 1px solid var(--field-edge)`, radius 10px, background `--background`, 14px, placeholder `--muted-foreground`. Label above it, 12.5px / 500 muted.
 
-**Status panel** `#status` (`role="status" aria-live="polite"`): flex, gap 12px, padding 12px, `background: var(--muted)`, radius 12px. Left a 16px inline SVG (`aria-hidden="true"`, `stroke: currentColor`, 1.5px, `flex: none`, 2px top nudge), right the text in `--foreground`. **Tone is on the icon only; the text is never coloured.** Meaning is carried by the words, never by colour alone. `aria-busy="true"` while a run is `filling` or `stopping`. Below the text, while a run is active: `#progress-text` and a `<progress>` (§3.2).
+**Status panel** `#status`: flex, gap 12px, padding 12px, `background: var(--muted)`, radius 12px. **It is not a live region** (no `role`, no `aria-live`, nothing sets `aria-busy`): its text changes on every item, so announcements go through the separate `#announce` region (§3.2). Left a `1rem` inline SVG (`aria-hidden="true"`, `stroke: currentColor`, 1.5px, `flex: none`, `0.125rem` top nudge; sized in `rem` so it follows the font setting, D11), right the text in `--foreground`, and for a terminal run a muted `#status-sub` line (`${company} · ${roleTitle}`, 12.5px). **Tone is on the icon only; the text is never coloured.** Meaning is carried by the words, never by colour alone. While a run is active, `#progress-block` (`#progress-text` and a `<progress>`) sits under the panel (§3.2).
+
+**Result rows** `#result-lines` sit **outside** the panel, under it, one `<li>` per thing: `<svg class="row-icon" aria-hidden="true">` (`1rem`, muted) and a `<span>` of text in `--foreground`, a hairline between rows, no coloured text. **A row icon must paint the same way the panel icon does**: the `<svg>` carries `fill="none" stroke="currentColor"` and the 1.5px round stroke (inline attributes or one `.row-icon` rule), because the sprite symbols draw nothing of their own and the SVG default is a solid black fill. The first shipped rewrite missed this; §10 has it as open and D6 must assert a computed `fill: none` on `.row-icon`.
 
 | State | Icon | Icon colour |
 |---|---|---|
@@ -173,7 +181,9 @@ Ada                             ← 14px, --foreground, overflow-wrap: anywhere,
 ```
 Values are shown in full: **no line clamp, no `max-height`, no `overflow`** on the list. The Candidate is approving each value; truncating one defeats the review. The popup scrolls as a page and the sticky bar stays reachable (fixture F5 in §7 proves it with an 800-character answer). Document rows use the same markup; the value is the existing sentence (§5).
 
-**Sensitive badge** (`.sensitive`): quiet. 12.5px / 500, `--muted-foreground` on `--muted`, padding 0 8px, full radius, text "Sensitive" (**DRAFT**, the approved brief is silent; was "sensitive"). The value is still masked with `maskedValue` as today. No red, no icon needed; the word is the signal. 5.45:1 / 6.39:1.
+**Sensitive badge** (`.sensitive`): quiet. 12.5px / 500, `--muted-foreground` on `--muted`, padding 0 8px, full radius, text **`sensitive` (lowercase, as it was before this epic; settled by the design review)**. No red, no icon; the word is the signal. 5.45:1 / 6.39:1. The value is masked with `maskedValue` and the row gets a native **Show / Hide** button (`aria-label` `Show value for ${label}` / `Hide value for ${label}`). The mask is `aria-hidden`; the real value is **not in the DOM until Show** is pressed; a re-render (Review again) puts the mask back.
+
+**Review rows, in order:** values, then documents, then each unanswered field as a row whose value reads `No approved answer`. There is no separate unanswered paragraph (`#review-unanswered` is gone).
 
 **Safety notes sit above the list**, between the review summary and the rows, in this order: the upload note (only when the plan has a document), then the page-can-read note. Both are 13px `--foreground`, no box, no icon, one hairline below the pair. Both strings are existing and unchanged (§5).
 
@@ -188,6 +198,8 @@ Values are shown in full: **no line clamp, no `max-height`, no `overflow`** on t
 }
 ```
 No `!important` reset is needed.
+
+**Forced colours** (`@media (forced-colors: active)`, B9): `progress` border and its track border `ButtonText`, track `Canvas`, value `Highlight` with `forced-color-adjust: none` (also `::-moz-progress-bar`); disabled buttons (`:disabled`, `[aria-disabled="true"]`) take `opacity: 1` and `color: GrayText`, since the system already greys them. The focus ring stays an `outline` so it survives (§2.4 Focus).
 
 **200% text.** Because sizes are in `rem` and nothing has a fixed height, setting the root font-size to 200% must not clip or overlap: labels and values wrap (`overflow-wrap: anywhere`), the status panel grows, buttons wrap their text, the stacked rows never need a second column.
 
@@ -227,21 +239,27 @@ A1 recomputes this table from `popup.css` and fails under 4.5 (text) or 3 (non-t
 
 ### 3.1 DOM order (top to bottom)
 
-Keep every existing id (`connection`, `origin`, `connect`, `fill`, `apply`, `review`, `review-summary`, `review-values`, `review-unanswered`, `upload-note`, `status`); add `bar`, `stop`, `page-note`, `progress`, `progress-text`. Existing tests select by these ids.
+Ids kept: `origin`, `connect`, `fill`, `apply`, `review`, `review-summary`, `review-values`, `upload-note`, `status`, `connection`. Ids added: `bar`, `stop`, `page-note`, `progress-block`, `progress`, `progress-text`, `connection-text`, `change`, `address-block`, `actions`, `status-icon`, `status-text`, `status-sub`, `result-lines`, `limits`, `announce`. **Id removed: `review-unanswered`.** Existing tests select by these ids.
 
 ```
-header           h1 "Eve fill"  ·  p#connection (13px muted)
-section.connect  label[for=origin] · .row (input#origin + button#connect)        ← unchanged behaviour: always visible
-div.actions      button#fill ("Review values" / "Review again")
-div#status       icon + text (+ result lines)                                    ← role=status, live
-p#progress-text  "Filling 3 of 7: …"  ·  progress#progress                         ← shown only while a run is active; not live
+header           h1 "Eve fill"
+                 p#connection   span#connection-text · button#change.btn-link (hidden until an address is saved)
+section#address-block.connect   label[for=origin] · .row (input#origin + button#connect)
+                                 ← open when not connected or while Change is on; collapsed when connected; hidden during a run
+div#actions.actions             button#fill ("Review values" / "Review again")  ← hidden during a run
+div#status       svg#status-icon + div.status-body (p#status-text, p#status-sub)  ← no role, no aria-live
+ul#result-lines  li (svg.row-icon + span)…                                       ← OUTSIDE #status, under it; terminal runs only
+div#progress-block   p#progress-text "2 of 7 done"  ·  progress#progress        ← active, stopping and other-tab runs; not live
 section#review   h2 "Review" · p#review-summary · p#upload-note · p#page-note
-                 ul#review-values · p#review-unanswered
-footer           p.note · p.limits                                               ← strings unchanged
-div#bar          button#apply | button#stop                                      ← sticky, last in the DOM
+                 ul#review-values (values, then documents, then unanswered rows)
+footer           p.note · p#limits.limits                                       ← #limits hidden outside a decision (§3.2)
+div#bar          button#apply | button#stop                                     ← sticky
+p#announce.sr-only  role=status aria-live=polite                                ← the only live region; clipped, never display:none
 ```
 
-`#upload-note` and `#page-note` move above `#review-values` (today the page note sits under the button, `popup.html:121-123`).
+**Connection line.** Not connected: `Not connected to Eve.` and the address block open, Connect filled. Connected: one line `Connected to ${origin} ·` followed by the **Change** button (`aria-label="Change Eve address"`); the address block is collapsed. Change toggles to **Cancel**, opens the block and moves focus to `#origin`; Connect or Cancel collapses it. While editing, Connect is the one filled primary and Review is outline. During active, stopping and other-tab runs the Change button, the address block and `.actions` are hidden (Review stays visible and disabled while planning). The old `Eve is connected.` panel is gone: the connection line already says it, and `#announce` says `Eve is connected.` for a screen reader.
+
+`#upload-note` and `#page-note` sit above `#review-values` (today the page note sits under the button, `popup.html:121-123`).
 
 ### 3.2 View table (what shows, which button is the one filled primary)
 
@@ -249,30 +267,32 @@ div#bar          button#apply | button#stop                                     
 
 | View | `#fill` | `#apply` / `#stop` in the bar | Status panel | Filled primary |
 |---|---|---|---|---|
-| V0 Not connected | "Review values", disabled | bar hidden | "Not connected to Eve." stays in `#connection` | `#connect` |
-| V1 Connected, idle | "Review values", enabled | hidden | empty (panel hidden) | `#fill` |
-| V2 Planning | disabled | hidden | "Reading this page and asking Eve…" spinner | none |
-| V3 Review ready | "Review again", outline | `#apply` "Fill these values (n)" / "Fill these values and documents (n)" | "Check the list, then press Fill these values. Nothing has been filled yet." | `#apply` |
+| V0 Not connected | "Review values", disabled | bar hidden | panel hidden; `Not connected to Eve.` in the connection line, address block open | `#connect` |
+| V1 Connected, idle | "Review values", enabled | hidden | empty (panel hidden); address block collapsed behind Change; limits shown | `#fill` |
+| V2 Planning | disabled | hidden | "Reading this page and asking Eve…" spinner; limits hidden | none |
+| V3 Review ready | "Review again", outline | `#apply` "Fill these values (n)" / "Fill these values and documents (n)" | `Check the list, then press "${the apply label}". Nothing has been filled yet.` (quotes the real label) | `#apply` |
 | V4 Review empty | "Review again" | hidden | "Eve has no values for this form. Answer the outlined fields on the page." | none (`#fill` is outline here) |
-| V5 Filling, before the first item | disabled | `#stop` "Stop" | "Filling the values you reviewed…" + `<progress value=0 max=total>` | none |
-| V6 Filling a value | disabled | `#stop` | `Filling ${n} of ${total}: ${label}` + `<progress value=completed max=total>` | none |
-| V7 Filling a document | disabled | `#stop` | `Attaching ${n} of ${total}: Resume` / `…: Cover letter` + `<progress>` | none |
-| V8 Stopping | disabled | `#stop`, label "Stopping…", `aria-disabled="true"` | "Stopping…" (progress stays) | none |
-| V9 Done, clean | "Review values" | hidden | existing done-summary lines | `#fill` |
-| V10 Done with notes | "Review values" | hidden | same, warning icon | `#fill` |
-| V11 Stopped | "Review values" | hidden | stopped copy (§5) | `#fill` |
-| V12 Failed / error | "Review values" | hidden | the error sentence (§5, includes the interrupted, timeout, tab-closed and page-changed cases) | `#fill` |
-| V13 Run in another tab | "Review values", disabled | `#stop` enabled | `A fill is running in another tab. ${n} of ${total} done.` | none |
+| V5 Filling, before the first item | disabled | `#stop` "Stop" | "Filling the values you reviewed…"; counter `0 of ${total} done`, `<progress value=0 max=total>`; limits hidden | none |
+| V6 Filling a value | disabled | `#stop` | `Filling: ${label}`; counter `${completed} of ${total} done`, `<progress value=completed max=total>` | none |
+| V7 Filling a document | disabled | `#stop` | `Attaching: Resume` / `Attaching: Cover letter`; same counter and `<progress>` | none |
+| V8 Stopping | disabled | `#stop`, label "Stopping…", `aria-disabled="true"` | "Stopping…" (counter and progress stay) | none |
+| V9 Done, clean | "Review values" | hidden | headline `Filled ${n} of ${total}.`, sub line `${company} · ${roleTitle}`, no rows; check icon | `#fill` |
+| V10 Done with notes | "Review values" | hidden | same headline plus ` 1 thing needs you.` / ` ${N} things need you.`; one row per thing under it (unanswered, mismatched, each failed document); alert icon on the panel | `#fill` |
+| V11 Stopped | "Review values" | hidden | stopped headline, sub line, then the stopped rows (§5) | `#fill` |
+| V12 Failed / error | "Review values" | hidden | the error sentence as the headline, sub line when Eve matched an application (§5, includes the interrupted, timeout, tab-closed and page-changed cases) | `#fill` |
+| V13 Run in another tab | "Review values", disabled | `#stop` enabled, reads `Stop the other tab's fill` | `Filling ${company} · ${roleTitle} in another tab.` (empty parts dropped; both empty → `Filling your Eve application in another tab.`); `Stopping the fill in another tab…` once stopping; counter as V6 | none |
 
-`n` in the item lines is `current.index + 1` (the item being worked on); `completed` is what is already done, so `<progress>` shows `completed` while the text shows the item in progress. U1 pins `Filling 3 of 7: First name` with `<progress value=2 max=7>`.
+`#limits` (the long "what Eve will and will not do" paragraph) belongs to a decision: it shows in V0, V1, V3, V4 and a notice, and is hidden in V2, V5–V8, V9–V12 and V13. `.note` ("Review, then click the employer's Submit yourself.") shows everywhere.
+
+The item line names the item in progress and nothing else; **the counter counts what is done** (`completed`), never the item in flight, so the text can no longer say "3 of 7" while the bar is at 2. U1 pins `Filling: First name`, `2 of 7 done` and `<progress value=2 max=7>`.
 
 Rules:
 - At most one filled button on screen in every view (the contact sheet and the checklist in §7 assert it for V0–V13).
-- While a run is active, `#origin` and `#connect` stay usable only for text entry; Connect is outline and does not interrupt the run.
+- While a run is active, the Change button, the address block and `.actions` are hidden (there is no address to edit mid-run). This replaces the earlier "address block stays usable for text entry" rule.
 - **The popup renders a run only if `run.tabId` equals the active tab's id.** A `filling`/`stopping` run on another tab shows V13 with Stop enabled (it sends `FILL_STOP`, which stops the run wherever it is). A terminal run for another tab stays hidden: the popup is idle (V1).
 - **A `filling` run whose `updatedAt` is older than 60 s renders as interrupted (V12, interrupted copy) and the popup sends `FILL_STOP` once** to let the worker settle the record (§4.3).
 - **Item label:** value labels are truncated to 40 characters followed by `…`; an empty label renders as `a field`. Labels come from the plan, never from the page after the fact (B2).
-- **`<progress>`:** `<progress id="progress" value=completed max=total>`, 6px high, radius full, `appearance: none`; track `--muted`, fill `--muted-foreground` (measured 5.45:1 light / 6.39:1 dark, §2.5). It is not cobalt. It has an accessible name via `aria-labelledby="progress-text"`. `#progress-text` is updated for every item but is **not** a live region.
+- **`<progress>`:** `<progress id="progress" value=completed max=total>`, 6px high, radius full, `appearance: none`; track `--muted`, fill `--muted-foreground` (measured 5.45:1 light / 6.39:1 dark, §2.5). It is not cobalt. It has an accessible name via `aria-labelledby="progress-text"`. `#progress-text` always reads `${completed} of ${total} done`, is updated for every item and is **not** a live region.
 
 **Stop control.** `#stop` is a `<button>` labelled "Stop" with `aria-label="Stop filling"`.
 1. **Focus moves to `#stop` when a run starts** (after the `FILL_APPLY` ack), and back to `#fill` when the run reaches a terminal state. Focus is never dropped to `<body>`.
@@ -281,7 +301,7 @@ Rules:
 4. One accepted click sends exactly one `FILL_STOP`, changes the label to "Stopping…" and sets `aria-disabled="true"` (still focusable). A later click sends nothing.
 5. `[aria-disabled="true"]` is styled like `:disabled` (opacity 0.5, `cursor: default`).
 
-**Announcements.** `#status` keeps `role="status" aria-live="polite"`. It is updated on: the first appearance of a run, every document step, every item where `N % 5 === 0` (`N` is the item number), and every terminal state. At most one update per 2 s, **except terminal states**, which always go through. All other item changes update only `#progress-text` and `<progress>`. `aria-busy="true"` while `filling` or `stopping`.
+**Announcements.** One live region, `#announce` (`role="status" aria-live="polite"`, class `sr-only`: clipped, not `display:none`, which would silence it). The visible `#status` text updates on every render and is not a live region; nothing sets `aria-busy`. `#announce` is written only when its words change and: the first item of a run, every document step, every item where the item number is a multiple of 5, and each non-item status (planning, review, refusal, stopping, interrupted, other tab) and each terminal state, which go through at once. Item announcements are throttled to one per 2 s; a terminal state always lands. So seven fast items announce at most twice (U7).
 
 ## 4. Fill behaviour
 
@@ -421,34 +441,44 @@ The popup's render is a pure function of `{ connected, run, review, planning, ac
 Existing strings are verified from `popup.ts` / `background.ts` and **must not change** unless listed under "Changed".
 
 Unchanged (existing, verbatim):
-- "Not connected to Eve." / "Connected to {origin}." / "Eve is connected." / "Chrome did not allow access to that address." / the two address errors (`popup.ts:65,75-76,83,88`)
-- Review: "Reading this page and asking Eve…", "Eve did not answer. Nothing was submitted.", "This page is not an Eve application. Nothing was filled.", "Matched {company} · {role}" / "Matched your Eve application", "{n} value(s) will be typed", "{n} document(s) will be attached", "; review each one.", "Nothing will be typed.", "{n} field(s) Eve cannot answer; they are left empty and outlined on the page.", "Eve has no values for this form. Answer the outlined fields on the page.", "Check the list, then press Fill these values. Nothing has been filled yet."
+- "Not connected to Eve." / "Chrome did not allow access to that address." / the two address errors (`popup.ts:65,75-76,83,88`). ("Connected to {origin}." and "Eve is connected." changed, see below.)
+- Review: "Reading this page and asking Eve…", "Eve did not answer. Nothing was submitted.", "This page is not an Eve application. Nothing was filled.", "Matched {company} · {role}" / "Matched your Eve application", "; review each one.", "Nothing will be typed.", "Eve has no values for this form. Answer the outlined fields on the page." (The count phrases, the unanswered phrase and the "Check the list…" status changed, see below.)
 - Rows: "will attach the prepared resume PDF" / "will attach the prepared cover letter PDF"
 - Buttons: "Review values", "Review again", "Fill these values ({n})", "Fill these values and documents ({n})", "Connect"
 - Safety notes: "Attaching a file can send it to the employer's site right away, before you submit." and "The employer's page and its scripts can read every value Eve types. Check each one before you fill."
 - Footer: "Review, then click the employer's Submit yourself." and the `.limits` paragraph (`popup.html:127`)
-- Results (every done-summary line): "Filled {n} of {m} fields.", "Attached {n} document(s)." / "Attached {n} of {m} document(s); attach the rest yourself.", "{n} required field(s) still need your answer; they are outlined on the page.", "{n} field(s) did not keep the value Eve set. Check them."
-- Failures: "{Resume|Cover letter} was not attached: sign in to Eve and try again." / "…: Eve has no prepared PDF for it." / "…: the file is too large." / "{name} was not attached. Attach it yourself."
+- Failures (each is one result row): "{Resume|Cover letter} was not attached: sign in to Eve and try again." / "…: Eve has no prepared PDF for it." / "…: the file is too large." / "{name} was not attached. Attach it yourself."
 - Background errors: every existing sentence in `background.ts` (`bridgeFailure`, "Connect Eve first.", "This page can't be filled.", "The review expired. Review the values again.", …), including "The fill stopped unexpectedly. Nothing was submitted." (`background.ts:51`) as the fallback for an unexpected throw.
 
 Changed:
-- Sensitive badge: "sensitive" becomes "Sensitive" (**DRAFT**: not covered by the approved extract; keep unless the reviewer says otherwise).
-- The result is no longer one joined sentence; it is the lines above as a list under a headline.
+- **No `(s)` anywhere in the popup**: every count has a singular and a plural.
+- Sensitive badge: **stays lowercase `sensitive`** (the earlier proposal to capitalise it was rejected).
+- The result is no longer one joined sentence; it is a headline plus one row per thing under it. The three old done-summary lines ("Filled {n} of {m} fields.", "Attached {n} document(s).", "{n} required field(s) still need your answer…") are replaced by the headline and rows below.
+- The connection line, the review summary, the review status and the unanswered rows are reworded as below.
 
-New (exact; `n` is the item number or count, `total` is `run.total`):
+New or changed (exact; `completed` is `run.completed`, `total` is `run.total`, `N` is the number of things that need the Candidate):
 
 | Where | String |
 |---|---|
 | Section title | "Review" |
+| Connection, saved address | `Connected to ${origin} ·` then a **Change** button (`aria-label` "Change Eve address"); while editing the button reads **Cancel**. Announced once on connect: "Eve is connected." |
+| Show / Hide | button text `Show` / `Hide`; `aria-label` `Show value for ${label}` / `Hide value for ${label}` |
+| Review summary | `Matched ${company} · ${role}. ` then `1 value will be typed` / `${n} values will be typed`, `1 document will be attached` / `${n} documents will be attached` (joined with " and ", then "; review each one."), or "Nothing will be typed."; when anything is unanswered, append " Fields with no approved answer are left empty and outlined on the page." |
+| Review status | `Check the list, then press "${apply label}". Nothing has been filled yet.` (the label is the real button text, e.g. "Fill these values and documents (4)") |
+| Unanswered row | the field's label, value `No approved answer` (rows come after values and documents) |
 | Stop button | "Stop", `aria-label` "Stop filling" |
 | Stopping | "Stopping…" |
 | Before the first item | "Filling the values you reviewed…" |
-| Value item | `Filling ${n} of ${total}: ${label}` (label truncated to 40 chars + `…`; empty label: `a field`) |
-| Document item | `Attaching ${n} of ${total}: Resume` / `Attaching ${n} of ${total}: Cover letter` |
-| Stopped | `Stopped after ${n} of ${total}. Nothing was submitted.` then, as a second line, `What was filled stays on the page.` |
-| Stopped, n = 0 | "Stopped before anything was filled. Nothing was submitted." |
-| Stopped, attached > 0 | add the line "Attached documents stay on the page; remove them there if you do not want them sent." |
-| Another tab | `A fill is running in another tab. ${n} of ${total} done.` |
+| Counter | `${completed} of ${total} done` |
+| Value item | `Filling: ${label}` (label truncated to 40 chars + `…`; empty label: `a field`) |
+| Document item | `Attaching: Resume` / `Attaching: Cover letter` |
+| Done headline | `Filled ${filled + attached} of ${total}.` plus, when `N > 0`, ` 1 thing needs you.` / ` ${N} things need you.` (`N` = unanswered + mismatched + failed documents). A clean run is `Filled 7 of 7.` |
+| Done sub line | `${company} · ${roleTitle}` (empty parts dropped; none when both empty) |
+| Done rows | `1 required field has no approved answer. It is outlined on the page.` / `${n} required fields have no approved answer. They are outlined on the page.`; `1 field did not keep the value Eve set. Check it.` / `${n} fields did not keep the value Eve set. Check them.`; one failure sentence per failed document (above) |
+| Stopped | headline `Stopped after ${completed} of ${total}. Nothing was submitted.`, then a row `What was filled stays on the page.` |
+| Stopped, completed = 0 | "Stopped before anything was filled. Nothing was submitted." (no rows) |
+| Stopped, attached > 0 | add the row "Attached documents stay on the page; remove them there if you do not want them sent." |
+| Another tab | `Filling ${company} · ${roleTitle} in another tab.` (empty parts dropped; both empty: `Filling your Eve application in another tab.`); `Stopping the fill in another tab…`; button `Stop the other tab's fill` (`aria-label` the same) |
 | Refusal | "A fill is already running." |
 | Page changed mid-run | `The page changed while filling. Stopped after ${n} of ${total}. Nothing was submitted.` (n = 0: the existing "The page changed while you reviewed. Nothing was filled; review again.") |
 | Tab closed | "The tab was closed while filling. Nothing was submitted." |
@@ -506,16 +536,16 @@ IDs B1–B14, P1–P4, U1–U11 and G1–G2 are the approved ones; do not renumb
 
 | ID | Asserts |
 |---|---|
-| U1 | `Filling 3 of 7: First name` with `<progress value=2 max=7>` and Stop visible |
-| U2 | A document step reads `Attaching 6 of 7: Resume` |
+| U1 | `Filling: First name`, counter `2 of 7 done` and `<progress value=2 max=7>`, Stop visible |
+| U2 | A document step reads `Attaching: Resume` (the counter keeps counting what is done) |
 | U3 | Reopening with a stored `filling` run renders it with no message; `onChanged` updates it |
 | U4 | `stopped`, `done` and `failed` each render their copy and hide Stop |
 | U5 | A Stop click sends one `FILL_STOP`, shows "Stopping…" and sets `aria-disabled` |
 | U6 | Stop is ignored before 700 ms, when `event.detail` is 2, and on a repeated Enter `keydown` |
-| U7 | The announce throttle bounds `#status` updates for 7 fast items; a terminal state is always announced |
+| U7 | The announce throttle bounds `#announce` updates for 7 fast items (at most two); a terminal state is always announced |
 | U8 | A double-click on apply sends one `FILL_APPLY` |
-| U9 | Accessible names; `#status` keeps `role="status"` and `aria-live="polite"`; focus moves to `#stop` and back to `#fill` |
-| U10 | Other-tab behaviour (§3.2): a `filling` run on another tab shows the other-tab line with Stop enabled; a terminal run for another tab stays hidden; a `filling` run older than 60 s renders interrupted and sends `FILL_STOP` once |
+| U9 | Accessible names; `#announce` is the one live region and `#status` has neither `role` nor `aria-live`; focus moves to `#stop` and back to `#fill` |
+| U10 | Other-tab behaviour (§3.2): a `filling` run on another tab shows the other-tab line, its counter and `Stop the other tab's fill`, enabled, and one `FILL_STOP` on click; a terminal run for another tab stays hidden; a `filling` run older than 60 s renders interrupted and sends `FILL_STOP` once |
 | U11 | Every transition sits under `prefers-reduced-motion: no-preference` |
 
 **Extra (not in the approved list):**
@@ -523,7 +553,23 @@ IDs B1–B14, P1–P4, U1–U11 and G1–G2 are the approved ones; do not renumb
 | ID | Asserts |
 |---|---|
 | A1 | **Asset and style contract** (reads files with `node:fs`): `popup.css` has an `@font-face` for each bundled file, every one `font-display: block`; `popup.html` has the two preload links with `crossorigin`; the three `.woff2` and both OFL files exist and are non-empty; each shared token equals the value in `apps/web/src/app/styles/index.css` (light and dark); the contrast table in §2.5 is recomputed from `popup.css` and passes (4.5 text, 3 non-text); no computed or declared font-size below 12.5px; `#review-values` has no `max-height` or `overflow`; a `:focus-visible` rule with `2px`; `#progress-text` is not inside a live region |
-| A2 | DOM order: `#upload-note` and `#page-note` before `#review-values`; at most one filled primary (`.btn-primary`, or the class Flash chooses, defined once) visible in each of V0–V13; a sensitive row shows the masked value and a badge with the text "Sensitive" and no red token |
+| A2 | DOM order: `#upload-note` and `#page-note` before `#review-values`, and unanswered rows after the value and document rows (there is no `#review-unanswered`); at most one filled primary (`.btn-primary`) visible in each of V0–V13; a sensitive row shows the masked value, a badge reading lowercase `sensitive`, a Show button, and no red token |
+
+**Design-review checks (the rewrite).** Named `D1`–`D11`; `D1`, `D9` and one `D11` are static CSS scans in `assets.spec.ts`, the rest are in `popup.spec.ts`.
+
+| ID | Asserts |
+|---|---|
+| D1 | `#fill` is not in the `.btn-outline` selector or its `:hover`, and carries no background, border or colour of its own |
+| D2 | `[hidden]` is `display: none !important`; a connected idle popup has no visible status panel or progress block |
+| D3 | The counter starts at `0 of N done` and follows what is finished, not what is in flight |
+| D4 | Other-tab strings, with and without a matched application; `Stopping the fill in another tab…` |
+| D5 | One connected line; Change opens the address block and focuses `#origin`, Cancel closes it; Change, the block and Review's actions hide during a run |
+| D6 | Terminal runs draw a headline, a sub line and one row per thing that needs the Candidate, with `1 thing` / `N things` plurals, and a stopped run still draws its rows. **Add: each `.row-icon` paints (computed `fill: none`, a stroke), not just carries a `<use href>`** (open, §10) |
+| D7 | Plurals instead of `(s)`; the review status quotes the real apply label; unanswered fields are `No approved answer` rows |
+| D8 | `#limits` shows in idle, notice and review and hides in planning, active, other-tab, interrupted and terminal |
+| D9 | A filled button keeps a transparent edge; the `forced-colors` block names the progress and the disabled state in system colours |
+| D10 | A sensitive value is masked, absent from the DOM until Show, re-masked by a re-render, and Show/Hide have their `aria-label`s |
+| D11 | Announcements go only through `#announce`; both status and row icons are sized in `rem` |
 
 ### 6.5 Guardrails (G)
 
@@ -550,8 +596,8 @@ Matrix: **widths 320 and 360 × light and dark × the fixtures below** = 15 × 4
 | F5 | V3 with a very long label, a 90-character unbroken token, a long URL, a multi-line answer and an 800-character answer |
 | F6 | V3 with sensitive rows (gender, salary, veteran) |
 | F7 | V4 review empty |
-| F8 | V6 filling a value, `Filling 3 of 7: First name` |
-| F9 | V7 filling a document, `Attaching 6 of 7: Resume` |
+| F8 | V6 filling a value, `Filling: First name`, `2 of 7 done` |
+| F9 | V7 filling a document, `Attaching: Resume`, `5 of 7 done` |
 | F10 | V8 stopping |
 | F11 | V9 done, clean |
 | F12 | V10 done with notes (one `not_available` failure, one mismatch, two unanswered) |
@@ -575,7 +621,7 @@ Extra rows:
 5. Title is Bricolage 20px; nothing else uses Bricolage.
 6. Review is stacked rows: hairline between, **no outer box, no inner scroll**, values in full (F5 proves it).
 7. Safety notes sit above the list, upload note only when a document is planned.
-8. Sensitive badge is quiet (muted on muted, text "Sensitive"), value still masked.
+8. Sensitive badge is quiet (muted on muted, text lowercase `sensitive`), value masked and absent from the DOM until Show.
 9. Status panel: icon plus text, tone on the icon only, text is never coloured, meaning is clear in greyscale. `<progress>` is neutral, not cobalt.
 10. Exactly one filled cobalt primary per view (V0–V13), everything else outline; cobalt appears nowhere else but focus.
 11. 2px focus ring on every control, visible on both grounds, never clipped by the panel or hidden under the sticky bar; `#stop` keeps its ring while `aria-disabled`.
@@ -605,12 +651,25 @@ Merge only when **all** hold:
 | TC-3 | Whether `<link rel="preload">` removes the `font-display: block` wait in an extension popup | Keep the preload |
 | TC-4 | Legal read of redistributing fontsource-subset OFL files | Ship the unmodified OFL texts and copyright lines as in §2.2 |
 | TC-5 | `"minimum_chrome_version": "111"` in the manifest (OKLCH, `color-mix`; `storage.session` needs 102). Not tested against an older Chrome | Add it |
-| TC-6 | MV3 worker survives a long awaited `executeScript`/download; something wakes a dead worker so reconcile runs when only the popup opens (there is no `FILL_STATE`) | §3.2's 60 s stale rule and the popup's one `FILL_STOP` cover it; confirm manually with a 20 s+ download |
-| TC-7 | `chrome.storage.session` is readable from the popup by default and `onChanged` fires there for the `session` area | Assumed; U1–U3 stub it, so confirm once in a real build |
+| TC-6 | MV3 worker survives a long awaited `executeScript`/download; something wakes a dead worker so reconcile runs when only the popup opens (there is no `FILL_STATE`) | §3.2's 60 s stale rule and the popup's one `FILL_STOP` cover it; confirm manually with a 20 s+ download. **Open: the user runs it after the rebuild.** |
+| TC-7 | `chrome.storage.session` is readable from the popup by default and `onChanged` fires there for the `session` area | **Observed (2026-11-15, PR #155):** in a real Chromium with the unpacked extension loaded, `popup.html` opened as an extension page reads `storage.session`, re-renders from `onChanged` alone for the same tab, another tab and a terminal record, with no page errors. It was an ordinary tab, not the toolbar popup. |
 | TC-8 | `--field-edge` value under `prefers-contrast: more` is not measured | Reuse the overridden `--muted-foreground` |
 | TC-9 | Edge popup parity with Chrome (width, height, zoom, preload) | Test in Chrome; note Edge as untested |
 | TC-10 | The design-spec "Status vocabulary" referenced by DESIGN.md rule 5 is not in this checkout; the icon mapping in §2.4 is drawn from DESIGN.md rule 5 and "status colours only when they carry meaning" | Use §2.4's mapping |
 | TC-11 | How the contact sheet is produced and where evidence is stored (no repo convention found; `apps/e2e` uses Playwright 1.64.1 but is the web app's suite) | Throwaway harness, attached to the PR only |
 | TC-12 | 16px between sections (the app uses 28px), `scroll-padding-bottom: 5rem` at 200% text | Confirm on F4/F5/F12 captures |
 | TC-13 | The approved `fillRun` has no per-document record, but a reopened popup must say "Resume was not attached: …". Proposal: each `summary.failures` entry also carries `document: EveDocumentKind` (no value, no bytes) | Add `document` to `EveDocumentFailure` inside `summary`; confirm with the lead |
-| TC-14 | Presentation details the approved extract does not give: the "Sensitive" capitalisation, the `<progress>` styling (§3.2), the V13 icon, and the A1/A2 test IDs | Use this file's versions |
+| TC-14 | Presentation details the approved extract does not give: the `<progress>` styling (§3.2), the V13 icon, and the A1/A2 test IDs. (The "Sensitive" capitalisation is settled: lowercase.) | Use this file's versions |
+
+## 10. Rewrite log (PR #155, `42abaed6`) and what is still open
+
+What the design-blocker rewrite changed against this brief, beyond the copy and DOM edits above: `#fill` leaves the `.btn-outline` selector (§2.4); `[hidden]` wins with `!important`; the counter counts what is done and the item line names only the item; announcements moved to `#announce`; other-tab Stop names whose fill it stops; the connection line with Change/Cancel; result rows outside the panel with a count of what needs the Candidate; plurals, not `(s)`; `#limits` belongs to decisions; a forced-colours block; Show/Hide on a sensitive value. `background.ts`, `page.ts` and the bridge are unchanged by it, and two subset tests (one approved ref of two, one approved document of two) were restored in `background.spec.ts`.
+
+Open items (not decided here):
+
+1. **Result-row icons paint as solid black** in the shipped rewrite (no `fill="none"`/stroke on `.row-icon`). The requirement is in §2.4; the fix is one rule plus a D6 assertion and a recapture. Blocks merge.
+2. **`F4 #fill` focus capture shows no ring** (the harness never put keyboard focus on it). The sheet needs that one recaptured after a Tab/Shift+Tab, not a click.
+3. **Deviation 5: Stop's 700 ms arming window (§3.2 Stop control, U6).** Left in place as approved behaviour. The design re-pass decides whether a Stop that is dimmed and inert for 0.7 s is acceptable, or whether the window should be shorter or removed. It is a one-constant change plus U6.
+4. **`button { appearance: none }`** was added outside the blocker list on the stated ground that Chrome paints `ButtonFace` under a transparent outline button. It could not be reproduced in the harness Chromium (14 renders byte-identical with and without it), so it is recorded as a defensive reset, not as a fix.
+5. **TC-6** (worker survival over a 20 s+ download) is not yet run; the user runs it after the rebuild. **TC-2** (the 800×600 popup cap) is still unverified. Real Chrome and Edge, Windows high contrast and a real OS font-scale change are unverified; zoom evidence is emulated geometry only.
+6. **CI** did not run on #155: the GitHub Actions jobs failed to start on a billing limit, and the project owner granted an exception to merge without green CI. Local evidence only.
