@@ -20,6 +20,12 @@ type StubOptions = Readonly<{
   downloadThrows?: boolean
   /** A page call that throws, standing in for a tab that closed mid-run. */
   throwsOn?: string
+  /** A phase that never settles, standing in for a tab, Eve, or a fetch that stopped answering. */
+  hangOn?: "origin" | "page" | "pageRead" | "eveTab" | "bridgeFill"
+  /** The page injection waits until the test calls `releasePage`, so a late answer can be proven ignored. */
+  latePage?: boolean
+  /** The Eve-origin read waits until the test calls `releaseOrigin`, proving a late ceiling answer is ignored. */
+  lateOrigin?: boolean
 }>
 
 const APPLICATION = { id: "6f1c2a4e-0000-4000-8000-000000000001", company: "Acme Payments", roleTitle: "Senior Frontend Engineer" }
@@ -58,6 +64,8 @@ function stubChrome(options: StubOptions = {}) {
     finishCalls: 0,
   }
   const gates = new Map<string, Promise<void>>()
+  const pageGate = deferred()
+  const originGate = deferred()
   let activeUrl = activeTab?.url ?? ""
   let listener: MessageListener | undefined
 
@@ -94,6 +102,7 @@ function stubChrome(options: StubOptions = {}) {
   /** `globalThis.__eveBridge`: the Eve tab's double. */
   const bridgeApi: EveBridgeApi = {
     fill: async (body) => {
+      if (options.hangOn === "bridgeFill") return new Promise(() => {})
       sentUrls.push(body.url)
       return bridge
     },
@@ -110,9 +119,14 @@ function stubChrome(options: StubOptions = {}) {
     executeScript: vi.fn(async (injection: { target?: { tabId?: number }; files?: string[]; func?: (...args: unknown[]) => unknown; args?: unknown[] }) => {
       if (injection.target?.tabId !== undefined) injectedTabs.push(injection.target.tabId)
       // A file injection arms the tab; the calls the worker makes are functions.
-      if (injection.files !== undefined) return [{ result: undefined }]
+      if (injection.files !== undefined) {
+        if (options.hangOn === "page" && injection.files.includes("dist/page.js")) return new Promise(() => {})
+        if (options.latePage === true && injection.files.includes("dist/page.js")) await pageGate.promise
+        return [{ result: undefined }]
+      }
       const func = injection.func
       if (func === undefined) return [{ result: null }]
+      if (options.hangOn === "pageRead") return new Promise(() => {})
       const result = await func(...(injection.args ?? []))
       return [{ result: result ?? null }]
     }),
@@ -125,7 +139,13 @@ function stubChrome(options: StubOptions = {}) {
       onMessage: { addListener: (fn: MessageListener) => (listener = fn) },
     },
     storage: {
-      local: { get: vi.fn(async () => (origin === null ? {} : { eveOrigin: origin })) },
+      local: {
+        get: vi.fn(async () => {
+          if (options.hangOn === "origin") return new Promise(() => {})
+          if (options.lateOrigin === true) await originGate.promise
+          return origin === null ? {} : { eveOrigin: origin }
+        }),
+      },
       // chrome.storage.session is in-memory per browser session; this map stands in for it.
       session: {
         get: vi.fn(async (key: string) => (sessionStore.has(key) ? { [key]: sessionStore.get(key) } : {})),
@@ -143,7 +163,7 @@ function stubChrome(options: StubOptions = {}) {
     tabs: {
       query: vi.fn(async (query: { active?: boolean; currentWindow?: boolean; url?: string }) => {
         if (query.active === true) return activeUrl === "" ? [] : [{ id: activeTab?.id, url: activeUrl }]
-        if (typeof query.url === "string") return eveTabs
+        if (typeof query.url === "string") return options.hangOn === "eveTab" ? new Promise(() => {}) : eveTabs
         return []
       }),
       create: vi.fn(async () => ({ id: createdTab.id })),
@@ -169,12 +189,15 @@ function stubChrome(options: StubOptions = {}) {
     runWrites,
     getListener: () => listener,
     setActiveUrl: (url: string) => (activeUrl = url),
+    releasePage: () => pageGate.release(),
+    releaseOrigin: () => originGate.release(),
     gate: (name: string) => {
       const gate = deferred()
       gates.set(name, gate.promise)
       return gate
     },
     run: () => sessionStore.get("fillRun") as EveFillRun | undefined,
+    stored: (key: string) => sessionStore.get(key),
     save: (key: string, value: unknown) => sessionStore.set(key, value),
   }
 }
@@ -388,6 +411,97 @@ describe("the background worker (ADR 0016: review first, then fill only what was
     const stub = stubChrome({ bridge: { ok: true, status: 200, body: { application: null, values: [], documents: [], unanswered: [] } } })
     expect(await plan(stub)).toEqual({ ok: true, application: null, fields: 1, values: [], documents: [], unanswered: [] })
     expect(stub.page.calls).toEqual([])
+  })
+
+  it("times out the page inject and read at 10s with the page's own sentence", async () => {
+    vi.useFakeTimers()
+    const stub = stubChrome({ hangOn: "page" })
+    const pending = plan(stub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(pending).resolves.toEqual({ ok: false, error: "This page did not respond. Reload it and try again. Nothing was filled." })
+    expect(stub.sentUrls).toEqual([])
+  })
+
+  it("times out a page read that starts but never answers, at the same 10s", async () => {
+    vi.useFakeTimers()
+    const stub = stubChrome({ hangOn: "pageRead" })
+    const pending = plan(stub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(pending).resolves.toEqual({ ok: false, error: "This page did not respond. Reload it and try again. Nothing was filled." })
+    expect(stub.sentUrls).toEqual([])
+  })
+
+  it("times out finding and injecting the Eve tab at 15s", async () => {    vi.useFakeTimers()
+    const stub = stubChrome({ hangOn: "eveTab" })
+    const pending = plan(stub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(15_000)
+    await expect(pending).resolves.toEqual({ ok: false, error: "Eve did not respond. Open Eve in this browser, then try again." })
+  })
+
+  it("times out the bridge fill at 20s with 'Eve did not answer in time'", async () => {
+    vi.useFakeTimers()
+    const stub = stubChrome({ hangOn: "bridgeFill" })
+    const pending = plan(stub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(20_000)
+    await expect(pending).resolves.toEqual({ ok: false, error: "Eve did not answer in time. Nothing was filled. Try again." })
+  })
+
+  it("answers at 30s even when a plan path outside every phase stops responding", async () => {
+    vi.useFakeTimers()
+    const stub = stubChrome({ hangOn: "origin" })
+    const pending = plan(stub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await expect(pending).resolves.toEqual({ ok: false, error: "Reviewing took too long. Nothing was filled. Try again." })
+  })
+
+  it("ignores a plan answer that arrives after the 30s ceiling", async () => {
+    vi.useFakeTimers()
+    const stub = stubChrome({ lateOrigin: true })
+    const pending = plan(stub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await expect(pending).resolves.toEqual({ ok: false, error: "Reviewing took too long. Nothing was filled. Try again." })
+
+    stub.releaseOrigin()
+    await vi.advanceTimersByTimeAsync(0)
+    // The review ended at the ceiling: no page was read and no plan was stored for a later Apply.
+    expect(stub.injectedTabs).toEqual([])
+    expect(stub.stored("fillPlan")).toBeUndefined()
+  })
+
+  it("answers even when executeScript never settles and the bridge fetch never settles", async () => {
+    vi.useFakeTimers()
+    const pageStub = stubChrome({ hangOn: "page" })
+    const pagePending = plan(pageStub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(pagePending).resolves.toEqual({ ok: false, error: "This page did not respond. Reload it and try again. Nothing was filled." })
+
+    const bridgeStub = stubChrome({ pageFields: [{ ref: "f0", label: "First name", kind: "text", required: true }], hangOn: "bridgeFill" })
+    const bridgePending = plan(bridgeStub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(20_000)
+    await expect(bridgePending).resolves.toEqual({ ok: false, error: "Eve did not answer in time. Nothing was filled. Try again." })
+  })
+
+  it("ignores a page answer that arrives after its timeout", async () => {
+    vi.useFakeTimers()
+    const stub = stubChrome({ latePage: true })
+    const pending = plan(stub)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(pending).resolves.toEqual({ ok: false, error: "This page did not respond. Reload it and try again. Nothing was filled." })
+
+    stub.releasePage()
+    await vi.advanceTimersByTimeAsync(0)
+    // The late read neither reached Eve nor kept the plan alive.
+    expect(stub.sentUrls).toEqual([])
+    expect(stub.injectedTabs).not.toContain(2)
   })
 
   it("B1: acks at once with a run id, and the run is filling with values plus documents", async () => {
