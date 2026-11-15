@@ -6,7 +6,8 @@
 # into target volumes (or empty host directories), then checks the result:
 #   - table count, total rows and the per-table count digest match backup.log;
 #   - document, resume (and candidates) file counts match backup.log;
-#   - every resume_upload / tailored_document row points at a restored file,
+#   - every resume_upload / tailored_document row points at a restored file
+#     (a resume_upload row with status=failed is not required to have one),
 #     either flat (pre-A2) or at <candidate_id>/{resumes,documents}/<name> in the
 #     candidates target (A2 layout).
 #
@@ -313,7 +314,7 @@ has_cid() { # has_cid TABLE: prints 1 when public.TABLE has candidate_id
   q_names "select count(*) from information_schema.columns where table_schema = 'public' and table_name = '$1' and column_name = 'candidate_id'"
 }
 cid_expr() { if [[ "$(has_cid "$1")" == 1 ]]; then echo "candidate_id::text"; else echo "''"; fi; }
-# A failed upload keeps no stored file: the API treats such a row as not required
+# A failed upload is not required to have a stored file (it may or may not have one): the API treats such a row as not required
 # (apps/api/src/files/storage-migrate-rows.ts, `required: row.status !== "failed"`).
 # Older schemas have no status column, so add the filter only when it exists.
 has_status() { # has_status TABLE: prints 1 when public.TABLE has a status column

@@ -1773,7 +1773,7 @@ check "A2: a pre-A2 three-file set still restores and verifies (candidates skipp
 check "A2: outputs hold no markers, identity or recipient" no_markers "$T"/a2-*.out
 
 # --------------- a failed resume upload needs no stored file (GitHub Sambalicious/eve-factory#47)
-# A resume_upload row with status='failed' never produced a file, and the API treats it
+# A resume_upload row with status='failed' is not required to have a file, and the API treats it
 # as not required (apps/api/src/files/storage-migrate-rows.ts, `required: row.status !== "failed"`),
 # so the restore references check must not require one. The shared fixture above has no
 # status column, so every drill so far ran the status-less path (REG-004); this section
