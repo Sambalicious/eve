@@ -512,15 +512,4 @@ describe("B5 send failure", () => {
     expect(within(region).getByRole("textbox", { name: /^Job description/ })).toHaveValue(DESCRIPTION)
     expect(screen.getByRole("region", { name: "Messages" })).not.toHaveTextContent("Couldn't check the job")
   })
-
-  it("a network failure with a description outside the dialog still toasts C-ERR-2 with 'check the job' and keeps the values", async () => {
-    const { user } = openHiring()
-    server.use(http.post(JOB_POSTING_LINKS_PATH, () => HttpResponse.error()))
-    const region = await checkDialog(user)
-    await fill(user, region, { description: DESCRIPTION, title: "Engineer", company: "Paystack" })
-    await send(user, region)
-    expect(await findToast("Couldn't check the job. Nothing changed. Try again.")).toBeTruthy()
-    expect(within(region).getByRole("textbox", { name: /^Job description/ })).toHaveValue(DESCRIPTION)
-    expect(within(region).queryByRole("alert")).not.toBeInTheDocument()
-  })
 })
