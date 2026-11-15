@@ -137,7 +137,7 @@ describe("PD-1.1 the description panel in each paste form (PD:44)", () => {
     expect(linkPastes(api)).toHaveLength(0)
   })
 
-  it("keeps the label and Remove on one row: a block label with Optional on its line, and a link-styled Remove with its icon", async () => {
+  it("keeps the label and Remove on one row: a block label with Optional on its line, and a muted Remove with its icon", async () => {
     const { user } = openDiscovery("/postings")
     const region = await addRegion(user)
     await fill(user, region, {})
@@ -150,7 +150,13 @@ describe("PD-1.1 the description panel in each paste form (PD:44)", () => {
     expect(label?.querySelector("span")).toHaveTextContent("(Optional)")
 
     const remove = within(region).getByRole("button", { name: "Remove description" })
-    expect(remove).toHaveClass("text-primary", "h-auto", "px-0", "py-1", "ml-auto")
+    // Neutral, not `text-primary`: cobalt stays on the primary action, focus and the
+    // active nav item (DESIGN.md), and this only clears text. The hover colour and the
+    // base focus ring carry the affordance instead.
+    expect(remove).toHaveClass("text-muted-foreground", "hover:text-foreground")
+    expect(remove).not.toHaveClass("text-primary")
+    expect(remove).toHaveClass("h-auto", "px-0", "py-1", "ml-auto", "pointer-coarse:min-h-11")
+    expect(remove).toHaveClass("focus-visible:ring-3", "focus-visible:ring-ring/40")
     expect(remove.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
   })
 })

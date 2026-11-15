@@ -94,6 +94,9 @@ describe("Check this job dialog follow-ups", () => {
     expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-hidden", "flex", "flex-col", "sm:max-w-md")
     const header = dialog.querySelector('[data-slot="dialog-header"]') as HTMLElement
     expect(header).toHaveClass("flex-none")
+    // Pinned above the scroll, with a hairline under it: at 375x420 the help is cut
+    // in half by the scroll edge, and the rule makes that edge explicit.
+    expect(header).toHaveClass("border-b", "border-border")
 
     const body = dialog.querySelector('[data-slot="check-this-job-body"]') as HTMLElement
     expect(body).not.toBeNull()
@@ -101,6 +104,11 @@ describe("Check this job dialog follow-ups", () => {
     expect(body.className).toContain("flex-1")
     expect(body.className).toContain("overflow-y-auto")
     expect(body.className).toContain("overscroll-contain")
+    // The rule and the body's content share one width: the body pulls out past the
+    // popup's padding and re-insets itself, and it stays the only scroller.
+    expect(body.className).toContain("-mx-6")
+    expect(body.className).toContain("px-6")
+    expect(header.className).not.toContain("overflow")
     // The title stays outside the scrolling body; the link field and panel are inside it.
     expect(body.contains(within(dialog).getByRole("heading", { name: "Check this job" }))).toBe(false)
     expect(body.contains(within(dialog).getByRole("textbox", { name: "Application link" }))).toBe(true)

@@ -108,6 +108,12 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     expect(body.className).toContain("flex-1")
     expect(body.className).toContain("overflow-y-auto")
     expect(body.className).toContain("overscroll-contain")
+    // Pinned header, hairline under it, and the body still the only scroller.
+    const header = dialog.querySelector('[data-slot="dialog-header"]') as HTMLElement
+    expect(header).toHaveClass("flex-none", "border-b", "border-border")
+    expect(body.className).toContain("-mx-6")
+    expect(body.className).toContain("px-6")
+    expect(popup.className).not.toContain("overflow-y-auto")
     // The title stays outside the scrolling body; the link field and panel are inside it.
     expect(body.contains(within(dialog).getByRole("heading", { name: "Add a job link" }))).toBe(false)
     expect(body.contains(within(dialog).getByLabelText("Job link"))).toBe(true)

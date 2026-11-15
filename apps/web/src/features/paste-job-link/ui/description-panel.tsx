@@ -71,10 +71,14 @@ export function DescriptionPanel(props: DescriptionPanelProps) {
           <FieldLabel htmlFor={`${id}-description`} className="block">
             {pasteCopy.descriptionLabel} <span className="font-normal text-muted-foreground">({pasteCopy.optional})</span>
           </FieldLabel>
+          {/* Neutral, not `text-primary`: DESIGN.md keeps cobalt to the primary action, focus
+              and the active nav item, and Remove only clears the pasted text. The link
+              variant owns the geometry and the underline-on-hover, and the hover colour
+              does the affordance, so no accent is needed here. */}
           <Button
             type="button"
             variant="link"
-            className="ml-auto h-auto px-0 py-1 pointer-coarse:min-h-11"
+            className="ml-auto h-auto px-0 py-1 text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
             onClick={props.onRemove}
           >
             <ClipboardX aria-hidden="true" />

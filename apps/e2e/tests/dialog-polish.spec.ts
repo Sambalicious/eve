@@ -37,8 +37,21 @@ const CHECK_BODY = "check-this-job-body"
 const LONG_DESCRIPTION = description("DIALOG-POLISH-E2E")
 /** Short enough that the whole panel fits the capture viewport; the failure set uses the long one. */
 const CAPTURE_DESCRIPTION = `Senior Frontend Engineer\n\n${"Build merchant dashboards in React and TypeScript. ".repeat(3)}`
-/** A 140-character phrase: long enough to need two lines at 375. */
-const PHRASE = "Senior Frontend Engineer with a long employer name that keeps on going past the corner close button".slice(0, 140).padEnd(140, " for the team")
+/**
+ * A long title built from whole words, filled to 140 characters. A hard cut at 140
+ * would end mid-word ("...for the team f"), which reads as a clipped string in the
+ * capture rather than a long title, so the phrase stops at its last full word.
+ */
+const PHRASE_WORDS = "Senior Frontend Engineer for a long employer name that keeps going past the corner close".split(" ")
+const PHRASE = (() => {
+  let title = ""
+  for (let i = 0; title.length < 140; i += 1) {
+    const next = title ? `${title} ${PHRASE_WORDS[i % PHRASE_WORDS.length]}` : (PHRASE_WORDS[0] as string)
+    if (next.length > 140) break
+    title = next
+  }
+  return title
+})()
 /** One unbroken token: only `overflow-wrap: anywhere` can break it. */
 const UNBROKEN = "W".repeat(60)
 /** The corner Close is 32px wide with a 16px inset; the title reserves 40px (pe-10). */
@@ -122,6 +135,15 @@ async function labelRowGeometry(dialog: Locator) {
       return (rect.top + rect.bottom) / 2
     }
     const lineHeight = Number.parseFloat(getComputedStyle(label).lineHeight)
+    /** The theme's cobalt, resolved the way Remove would resolve it under `text-primary`. */
+    const primaryColour = (() => {
+      const probe = document.createElement("span")
+      probe.className = "text-primary"
+      row.append(probe)
+      const colour = getComputedStyle(probe).color
+      probe.remove()
+      return colour
+    })()
     return {
       lineHeight: Number.isFinite(lineHeight) ? lineHeight : Number.parseFloat(getComputedStyle(label).fontSize) * 1.4,
       label: box(label),
@@ -131,6 +153,11 @@ async function labelRowGeometry(dialog: Locator) {
       labelTextCentre: textCentre(label),
       removeTextCentre: textCentre(remove),
       removeHasIcon: remove.querySelector("svg") !== null,
+      // The muted label text and Remove must resolve to one colour: Remove is neutral,
+      // and no cobalt (`--primary`) reaches it.
+      optionalColour: getComputedStyle(optional).color,
+      removeColour: getComputedStyle(remove).color,
+      primaryColour,
     }
   })
 }
@@ -162,6 +189,11 @@ test.describe("the description panel's label row", () => {
       expect(g.remove.height, "Remove height (one line)").toBeLessThanOrEqual(40)
       expect(g.removeHasIcon, "Remove has its icon").toBe(true)
 
+      // Neutral: Remove resolves to the same muted colour as the label's "(Optional)",
+      // so cobalt stays on the primary action, focus and the active nav item.
+      expect(g.removeColour, "Remove is muted, not cobalt").toBe(g.optionalColour)
+      expect(g.removeColour, "Remove is not the primary colour").not.toBe(g.primaryColour)
+
       const sameRow = Math.abs(g.labelTextCentre - g.removeTextCentre) <= 1
       if (width >= 1280) {
         expect(sameRow, `same row at ${width}: label ${g.labelTextCentre} vs remove ${g.removeTextCentre}`).toBe(true)
@@ -185,6 +217,16 @@ type CapMeasurement = Readonly<{
   scrolls: boolean
   bodyScrollTop: number
   bodyOverflows: boolean
+  bodyOverflowY: string
+  header: Readonly<{
+    left: number
+    right: number
+    width: number
+    borderBottomWidth: string
+    borderBottomStyle: string
+    borderBottomColour: string
+  }>
+  body: Readonly<{ left: number; width: number; paddingLeft: number; paddingRight: number }>
   viewport: Readonly<{ width: number; height: number }>
   popup: Readonly<{ top: number; right: number; bottom: number; left: number }>
   title: Readonly<{ top: number; right: number; bottom: number; left: number }>
@@ -195,22 +237,58 @@ async function measureCap(dialog: Locator, slot: string): Promise<CapMeasurement
   return await dialog.evaluate((root, bodySlot) => {
     const textarea = root.querySelector('[data-slot="textarea"]') as HTMLTextAreaElement
     const body = root.querySelector(`[data-slot="${bodySlot}"]`) as HTMLElement
+    const header = root.querySelector('[data-slot="dialog-header"]') as HTMLElement
     const box = (el: Element) => {
       const rect = el.getBoundingClientRect()
       return { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left }
     }
+    const headerStyle = getComputedStyle(header)
+    const bodyStyle = getComputedStyle(body)
+    const headerRect = header.getBoundingClientRect()
+    const bodyRect = body.getBoundingClientRect()
     return {
       maxHeight: getComputedStyle(textarea).maxHeight,
       height: textarea.getBoundingClientRect().height,
       scrolls: textarea.scrollHeight > textarea.clientHeight + 1,
       bodyScrollTop: body.scrollTop,
       bodyOverflows: body.scrollHeight > body.clientHeight + 1,
+      bodyOverflowY: bodyStyle.overflowY,
+      header: {
+        left: headerRect.left,
+        right: headerRect.right,
+        width: headerRect.width,
+        borderBottomWidth: headerStyle.borderBottomWidth,
+        borderBottomStyle: headerStyle.borderBottomStyle,
+        borderBottomColour: headerStyle.borderBottomColor,
+      },
+      body: {
+        left: bodyRect.left,
+        width: bodyRect.width,
+        paddingLeft: Number.parseFloat(bodyStyle.paddingLeft),
+        paddingRight: Number.parseFloat(bodyStyle.paddingRight),
+      },
       viewport: { width: window.innerWidth, height: window.innerHeight },
       popup: box(root),
       title: box(root.querySelector('[data-slot="dialog-title"]') as HTMLElement),
       close: box(root.querySelector('[data-slot="dialog-close"]') as HTMLElement),
     }
   }, slot)
+}
+
+/** The pinned header's hairline is drawn, and it spans exactly the body's content width. */
+function expectPinnedHeaderRule(m: CapMeasurement): void {
+  expect(m.header.borderBottomWidth, "the header carries a hairline").toBe("1px")
+  expect(m.header.borderBottomStyle, "the hairline is drawn").toBe("solid")
+  expect(m.header.borderBottomColour, "the hairline is not transparent").not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
+  // The body pulls out to the popup's edge and re-insets itself, so the rule above it
+  // lines up with the body's content rather than with the popup's edges.
+  expect(m.header.left, "rule starts at the body's content").toBeCloseTo(m.body.left + m.body.paddingLeft, 0)
+  expect(m.header.width, "rule spans the body's content").toBeCloseTo(
+    m.body.width - m.body.paddingLeft - m.body.paddingRight,
+    0
+  )
+  // And the body is still the one that scrolls, not the header or the popup.
+  expect(m.bodyOverflowY, "the body is the scroll container").toBe("auto")
 }
 
 for (const [height, cap] of [
@@ -234,6 +312,8 @@ for (const [height, cap] of [
     expect(m.height, "textarea height at the cap").toBeGreaterThanOrEqual(cap - 1)
     expect(m.height, "textarea height at the cap").toBeLessThanOrEqual(cap + 1)
     expect(m.scrolls, "the textarea scrolls").toBe(true)
+    // The pinned header keeps its hairline, so the cut is a visible edge.
+    expectPinnedHeaderRule(m)
 
     // 16px gutters all round, with the title and the corner Close in view.
     expect(m.popup.left).toBeGreaterThanOrEqual(15.5)
@@ -272,6 +352,8 @@ test("the Check this job dialog caps its description the same way at 375x420", a
   expect(m.height, "textarea height at the cap").toBeGreaterThanOrEqual(209)
   expect(m.height, "textarea height at the cap").toBeLessThanOrEqual(211)
   expect(m.scrolls).toBe(true)
+  // The pinned help is cut by the scroll edge at 375x420: the hairline is its divider.
+  expectPinnedHeaderRule(m)
 
   await scrollBodyToEnd(dialog, CHECK_BODY)
   await expect(dialog.getByRole("button", { name: PD.send })).toBeInViewport()
@@ -348,6 +430,13 @@ async function expectTitleClearsClose(dialog: Locator, label: string): Promise<v
 }
 
 test.describe("the title's reserved end at 375", () => {
+  test("the injected long title ends on a whole word, so the capture is not a clipped string", () => {
+    expect(PHRASE.length, "long enough to wrap past the corner Close").toBeGreaterThan(120)
+    expect(PHRASE.length, "within the 140 it claims").toBeLessThanOrEqual(140)
+    expect(PHRASE, "ends on a whole word").toMatch(/[a-z]$/)
+    expect(PHRASE, "no trailing or doubled spaces").not.toMatch(/ {2}| $/)
+  })
+
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
   })
