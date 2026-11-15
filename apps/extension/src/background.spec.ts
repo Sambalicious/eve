@@ -732,6 +732,84 @@ describe("the background worker (ADR 0016: review first, then fill only what was
     expect(stub.run()).toBeUndefined()
   })
 
+  it("fills only the approved subset of a plan and never types a ref left out", async () => {
+    const stub = stubChrome({
+      pageFields: [
+        { ref: "f0", label: "First name", kind: "text", required: true },
+        { ref: "f1", label: "Email", kind: "text", required: true },
+      ],
+      bridge: {
+        ok: true,
+        status: 200,
+        body: {
+          application: APPLICATION,
+          values: [
+            { ref: "f0", value: "Ada", kind: "text" },
+            { ref: "f1", value: "ada@example.com", kind: "text" },
+          ],
+          documents: [],
+          unanswered: [],
+        },
+      },
+    })
+    const planned = await plan(stub)
+    expect(planned).toMatchObject({ ok: true })
+    if (!planned.ok || planned.application === null) throw new Error("the plan did not arrive")
+    expect(planned.values).toHaveLength(2)
+
+    // The Candidate approved the second value only.
+    expect(await apply(stub, ["f1"])).toMatchObject({ ok: true })
+    const finished = await settled(stub)
+
+    // One item in the run, not two: the form counts what was approved.
+    expect(finished.total).toBe(1)
+    expect(finished.completed).toBe(1)
+    expect(finished.summary).toMatchObject({ filled: 1 })
+    expect(stub.page.values).toEqual([{ ref: "f1", value: "ada@example.com", kind: "text" }])
+    expect(stub.page.calls).toEqual(["begin", "fillValue:f1", "finish"])
+  })
+
+  it("downloads and attaches only the approved document, never the one left out", async () => {
+    const stub = stubChrome({
+      pageFields: [
+        { ref: "f0", label: "First name", kind: "text", required: true },
+        { ref: "f1", label: "Resume", kind: "file", required: true },
+        { ref: "f2", label: "Cover letter", kind: "file", required: false },
+      ],
+      bridge: {
+        ok: true,
+        status: 200,
+        body: {
+          application: APPLICATION,
+          values: [{ ref: "f0", value: "Ada", kind: "text" }],
+          documents: [
+            { ref: "f1", document: "resume" },
+            { ref: "f2", document: "cover_letter" },
+          ],
+          unanswered: [],
+        },
+      },
+      downloads: {
+        resume: { ok: true, name: "Ada Okafor - Resume.pdf", type: "application/pdf", base64: btoa("resume") },
+        cover_letter: { ok: true, name: "Ada Okafor - Cover letter.pdf", type: "application/pdf", base64: btoa("cover") },
+      },
+    })
+    const planned = await plan(stub)
+    expect(planned).toMatchObject({ ok: true })
+    // The review downloads nothing.
+    expect(stub.downloadCalls).toEqual([])
+
+    // The Candidate approved the resume only.
+    expect(await apply(stub, ["f0", "f1"])).toMatchObject({ ok: true })
+    const finished = await settled(stub)
+
+    expect(stub.downloadCalls).toEqual([{ applicationId: APPLICATION.id, document: "resume" }])
+    expect(stub.page.calls.filter((call) => call.startsWith("attachFile:"))).toEqual(["attachFile:f1"])
+    expect(stub.page.documents.map((document) => document.ref)).toEqual(["f1"])
+    expect(finished.total).toBe(2)
+    expect(finished.summary).toMatchObject({ documents: 1, attached: 1 })
+  })
+
   it("reports a failed download as unattached and still fills every value", async () => {
     const stub = stubChrome({
       pageFields: [
