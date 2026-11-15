@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import { ASHBY_JOB_URL, GREENHOUSE_JOB_URL, HIDDEN_CASES, LEVER_JOB_URL } from "../support/ats-fixtures.mjs"
+import { AddJobLinkDialog } from "../support/add-job-link.ts"
 import { COPY } from "../support/copy.ts"
 import { CSRF_HEADER, aiCallsForUrl, insertPastedPosting, outboundRequests, postingCount, postingsWithUrl, resetPostings, setRelevance, signIn } from "../support/db.ts"
 import { HiringPage, expectNoPasteRequest, pasteRequests, recordRequests } from "../support/hiring-page.ts"
@@ -89,11 +90,12 @@ test.describe("Check this job: section and submit (AC 5.1 to 5.3)", () => {
   test("CTJ-03 the request carries no new field and goes to the same endpoint as the existing paste form", async ({ page }) => {
     const requests = recordRequests(page)
     await page.goto("/postings")
-    const legacy = page.getByRole("region", { name: COPY.addJobLinkTitle })
-    await legacy.getByRole("textbox").fill(LEVER_JOB_URL)
+    const legacy = new AddJobLinkDialog(page)
+    await legacy.open()
+    await legacy.field().fill(LEVER_JOB_URL)
     // Repair wave 1: wait for the paste response (the posting is stored) before removing it, or the reset races the insert.
     const stored = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/v1/job-postings/links"))
-    await legacy.getByRole("button", { name: COPY.submit, exact: true }).click()
+    await legacy.submitButton().click()
     await stored
     expect(pasteRequests(requests)).toHaveLength(1)
     await resetPostings()
@@ -288,11 +290,12 @@ test.describe("Check this job: same behaviour as the existing form (r3 CTJ:260, 
   test("CTJ-23 (CTJ:260) the same visible URL pasted by Ada through /postings, removed, then through Check this job gives the same stored result", async ({ page, context }) => {
     await signIn(context, ADA.email)
     await page.goto("/postings")
-    const legacy = page.getByRole("region", { name: COPY.addJobLinkTitle })
-    await legacy.getByRole("textbox").fill(GREENHOUSE_JOB_URL)
-    await legacy.getByRole("button", { name: COPY.submit, exact: true }).click()
-    await expect(page.getByRole("region", { name: "Messages" }).getByText(COPY.linkAccepted, { exact: true })).toBeVisible()
-    await expect(legacy.getByText(/Saved, but hidden/)).toHaveCount(0)
+    const legacy = new AddJobLinkDialog(page)
+    await legacy.submit(GREENHOUSE_JOB_URL)
+    await expect(legacy.toasts().getByText(COPY.linkAccepted, { exact: true })).toBeVisible()
+    // A visible posting closes the dialog: the hidden line is checked on the page, not in the form.
+    await expect(legacy.dialog()).toBeHidden()
+    await expect(page.getByText(/Saved, but hidden/)).toHaveCount(0)
     const settle = async () => {
       await expect.poll(async () => (await postingsWithUrl(GREENHOUSE_JOB_URL))[0]?.status, { timeout: 15_000 }).not.toBe("checking")
       const [row] = await postingsWithUrl(GREENHOUSE_JOB_URL)
@@ -315,10 +318,9 @@ test.describe("Check this job: same behaviour as the existing form (r3 CTJ:260, 
     await signIn(adaContext, ADA.email)
     const adaPage = await adaContext.newPage()
     await adaPage.goto("/postings")
-    const legacy = adaPage.getByRole("region", { name: COPY.addJobLinkTitle })
-    await legacy.getByRole("textbox").fill(GREENHOUSE_JOB_URL)
-    await legacy.getByRole("button", { name: COPY.submit, exact: true }).click()
-    await expect(adaPage.getByRole("region", { name: "Messages" }).getByText(COPY.linkAccepted, { exact: true })).toBeVisible()
+    const legacy = new AddJobLinkDialog(adaPage)
+    await legacy.submit(GREENHOUSE_JOB_URL)
+    await expect(legacy.toasts().getByText(COPY.linkAccepted, { exact: true })).toBeVisible()
     await adaContext.close()
 
     const bolaContext = await browser.newContext()
