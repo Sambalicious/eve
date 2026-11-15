@@ -41,6 +41,14 @@ const PLAN_WITHOUT_DOCUMENTS: EveFillPlanSummary = {
 
 const PLAN_EMPTY: EveFillPlanSummary = { ok: true, application: APPLICATION, fields: 3, values: [], documents: [], unanswered: [] }
 
+/** What an older background build, or a stale service worker, sends: the array fields are absent. */
+const PLAN_FROM_OLDER_BACKGROUND = {
+  ok: true,
+  application: APPLICATION,
+  fields: 1,
+  values: [{ ref: "f0", label: "First name", value: "Ada", kind: "text" }],
+} as unknown as EveFillPlanSummary
+
 type Changes = Record<string, { oldValue?: unknown; newValue?: unknown }>
 type ChangeListener = (changes: Changes, areaName: string) => void
 
@@ -196,6 +204,30 @@ describe("the popup's review (ADR 0016: the page label next to the prepared PDF)
     const rows = reviewRows().map((row) => row.textContent ?? "")
     expect(rows[1]).toContain("Resume")
     expect(rows[1]).toContain("will attach the prepared resume PDF")
+  })
+
+  it("renders a plan whose documents and unanswered arrays are missing", async () => {
+    // A stale service worker can answer with the summary an older background build sent.
+    await open({ plan: PLAN_FROM_OLDER_BACKGROUND })
+    await review()
+
+    expect(statusText()).toBe('Check the list, then press "Fill these values (1)". Nothing has been filled yet.')
+    expect(applyButton().textContent).toBe("Fill these values (1)")
+    expect(applyButton().disabled).toBe(false)
+    expect(element("upload-note").hidden).toBe(true)
+    expect(reviewRows()).toHaveLength(1)
+    expect(reviewRows()[0]?.querySelector(".review-label")?.textContent).toBe("First name")
+  })
+
+  it("still renders document rows when the background sends documents", async () => {
+    await open({ plan: PLAN_WITH_DOCUMENTS })
+    await review()
+
+    expect(reviewRows()).toHaveLength(2)
+    expect(reviewRows()[1]?.querySelector(".review-label")?.textContent).toBe("Resume")
+    expect(reviewRows()[1]?.querySelector(".review-value")?.textContent).toContain("will attach the prepared resume PDF")
+    expect(element("upload-note").hidden).toBe(false)
+    expect(applyButton().textContent).toBe("Fill these values and documents (2)")
   })
 
   it("approves every reviewed ref, the document refs included", async () => {
