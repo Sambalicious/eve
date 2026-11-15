@@ -1,0 +1,44 @@
+import { mkdirSync, writeFileSync } from "node:fs"
+import path from "node:path"
+
+import { expect, test } from "@playwright/test"
+
+import { signIn } from "../support/db.ts"
+import { setHiringInputs } from "../support/hiring-db.ts"
+import { insertHiringFeed, insertStackFeed, resetPhase3, setHiringVerification } from "../support/hiring-feeds-db.ts"
+import { insertStackPosts, setOwnStackRecord } from "../support/stack-feed-db.ts"
+import { ADA } from "../support/stack.ts"
+
+const OUT = "/Users/sambalicious/Desktop/codes/job-assistant-worktrees/find-jobs-review/epics/active/EPIC-0015-find-jobs-tabs/design-review-screens"
+mkdirSync(OUT, { recursive: true })
+
+test("E paging push and Back keep the tab", async ({ page, context }) => {
+  await signIn(context, ADA.email)
+  await resetPhase3()
+  await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: ["React"], technologies: ["TypeScript"] })
+  await setHiringVerification(ADA.email)
+  await setOwnStackRecord(ADA.email)
+  await insertHiringFeed(ADA.email, "https://www.google.com/alerts/feeds/11111111111111111111/2222222222222222222", "Frontend hiring")
+  await insertStackFeed(ADA.email, "https://www.google.com/alerts/feeds/11111111111111111111/3333333333333333333", "React posts")
+  await insertStackPosts(ADA.email, 60, "Field post")
+  const out: Record<string, unknown> = {}
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto("/dashboard")
+  await page.goto("/find-jobs")
+  await expect(page.getByRole("tablist")).toBeVisible()
+  await page.getByRole("tab", { name: "Posts from your field", exact: true }).click()
+  await expect(page.getByText("Field post 0")).toBeVisible()
+  const h0 = await page.evaluate(() => history.length)
+  await page.getByRole("navigation").getByRole("link", { name: /next|2/i }).first().click()
+  await page.waitForTimeout(1500)
+  out.afterPaging = { url: page.url().replace(/^.*\/find-jobs/, ""), historyDelta: (await page.evaluate(() => history.length)) - h0, selected: await page.evaluate(() => document.querySelector('[role=tab][aria-selected="true"]')?.textContent), focus: await page.evaluate(() => document.activeElement?.textContent?.slice(0, 30)) }
+  await page.screenshot({ path: path.join(OUT, "paging-spage2-1280.png") })
+  await page.goBack()
+  await page.waitForTimeout(800)
+  out.afterBack = { url: page.url().replace(/^.*\/find-jobs/, ""), selected: await page.evaluate(() => document.querySelector('[role=tab][aria-selected="true"]')?.textContent) }
+  // reload at ?spage=2 returns to the tab
+  await page.goto("/find-jobs?spage=2")
+  await page.waitForTimeout(800)
+  out.reloadSpage2 = await page.evaluate(() => document.querySelector('[role=tab][aria-selected="true"]')?.textContent)
+  writeFileSync(path.join(OUT, "measurements4.json"), JSON.stringify(out, null, 2))
+})

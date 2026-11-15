@@ -1,0 +1,13 @@
+{
+  "afterPaging": {
+    "url": "?spage=2",
+    "historyDelta": 1,
+    "selected": "Posts from your field",
+    "focus": "Posts from your field"
+  },
+  "afterBack": {
+    "url": "",
+    "selected": "Posts from your field"
+  },
+  "reloadSpage2": "Posts from your field"
+}

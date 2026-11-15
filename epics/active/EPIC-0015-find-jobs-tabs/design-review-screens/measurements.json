@@ -1,0 +1,1337 @@
+{
+  "landing-empty-375": {
+    "tabs": [
+      "Search",
+      "Hiring posts",
+      "Posts from your field",
+      "Set up alerts"
+    ],
+    "selected": "Search",
+    "tablistCount": 1,
+    "tablistName": "Find jobs",
+    "visibleH2s": [
+      "Hiring search links",
+      "Check this job",
+      "Search links"
+    ],
+    "tablistTopY": 274.03125,
+    "tablistWithinFold": true,
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "landing-empty-1280": {
+    "tabs": [
+      "Search",
+      "Hiring posts",
+      "Posts from your field",
+      "Set up alerts"
+    ],
+    "selected": "Search",
+    "tablistCount": 1,
+    "tablistName": "Find jobs",
+    "visibleH2s": [
+      "Hiring search links",
+      "Check this job",
+      "Search links"
+    ],
+    "tablistTopY": 271.578125,
+    "tablistWithinFold": true,
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "landing-populated-375": {
+    "tabs": [
+      "Search",
+      "Hiring posts",
+      "Posts from your field",
+      "Set up alerts"
+    ],
+    "selected": "Search",
+    "tablistCount": 1,
+    "tablistName": "Find jobs",
+    "visibleH2s": [
+      "Hiring search links",
+      "Check this job",
+      "Search links"
+    ],
+    "tablistTopY": 274.03125,
+    "tablistWithinFold": true,
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "landing-populated-1280": {
+    "tabs": [
+      "Search",
+      "Hiring posts",
+      "Posts from your field",
+      "Set up alerts"
+    ],
+    "selected": "Search",
+    "tablistCount": 1,
+    "tablistName": "Find jobs",
+    "visibleH2s": [
+      "Hiring search links",
+      "Check this job",
+      "Search links"
+    ],
+    "tablistTopY": 271.578125,
+    "tablistWithinFold": true,
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "tab-1-375": {
+    "visibleH2s": [
+      "Hiring search links",
+      "Check this job",
+      "Search links"
+    ],
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "tab-2-375": {
+    "visibleH2s": [
+      "Hiring posts"
+    ],
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "tab-3-375": {
+    "visibleH2s": [
+      "Posts from your field"
+    ],
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "tab-4-375": {
+    "visibleH2s": [
+      "Set up alerts",
+      "Alert feeds",
+      "Hiring alert feeds",
+      "Employer list",
+      "Remote-job boards"
+    ],
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "tab-1-1280": {
+    "visibleH2s": [
+      "Hiring search links",
+      "Check this job",
+      "Search links"
+    ],
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "tab-2-1280": {
+    "visibleH2s": [
+      "Hiring posts"
+    ],
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "tab-3-1280": {
+    "visibleH2s": [
+      "Posts from your field"
+    ],
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "tab-4-1280": {
+    "visibleH2s": [
+      "Set up alerts",
+      "Alert feeds",
+      "Hiring alert feeds",
+      "Employer list",
+      "Remote-job boards"
+    ],
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "hiring-empty-text": "Hiring posts appear here once you set up job alerts. You can also use the Search tab.",
+  "hash-cases": {
+    "#hiring-posts": {
+      "selected": "Hiring posts",
+      "focus": {
+        "tag": "H2",
+        "role": null,
+        "id": "_r_1j_-heading",
+        "text": "Hiring posts"
+      },
+      "url": "#hiring-posts",
+      "scrollY": 0
+    },
+    "#search-links": {
+      "selected": "Search",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#search-links",
+      "scrollY": 194
+    },
+    "#set-up-alerts": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#set-up-alerts",
+      "scrollY": 894
+    },
+    "#job-sources": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#job-sources",
+      "scrollY": 1085
+    },
+    "#alert-feeds": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#alert-feeds",
+      "scrollY": 259
+    },
+    "#hiring-alert-feeds": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#hiring-alert-feeds",
+      "scrollY": 658
+    },
+    "#confirm-feeds": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#confirm-feeds",
+      "scrollY": 658
+    },
+    "#employer-list": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#employer-list",
+      "scrollY": 1173
+    },
+    "#hiring-search-links": {
+      "selected": "Search",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#hiring-search-links",
+      "scrollY": 177
+    },
+    "#check-this-job": {
+      "selected": "Search",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#check-this-job",
+      "scrollY": 194
+    },
+    "#practitioner-posts": {
+      "selected": "Posts from your field",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#practitioner-posts",
+      "scrollY": 0
+    },
+    "#nope": {
+      "selected": "Posts from your field",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#nope",
+      "scrollY": 0
+    },
+    "#%E0%A4%A": {
+      "selected": "Posts from your field",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "#%E0%A4%A",
+      "scrollY": 0
+    },
+    "?spage=1": {
+      "selected": "Posts from your field",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "?spage=1",
+      "scrollY": 0
+    },
+    "?page=1": {
+      "selected": "Hiring posts",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "?page=1",
+      "scrollY": 0
+    },
+    "?spage=1#hiring-posts": {
+      "selected": "Hiring posts",
+      "focus": {
+        "tag": "H2",
+        "role": null,
+        "id": "_r_1j_-heading",
+        "text": "Hiring posts"
+      },
+      "url": "?spage=1#hiring-posts",
+      "scrollY": 0
+    },
+    "?page=1#set-up-alerts": {
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "H2",
+        "role": null,
+        "id": "_r_1n_-heading",
+        "text": "Set up alerts"
+      },
+      "url": "?page=1#set-up-alerts",
+      "scrollY": 177
+    },
+    "?family=backend": {
+      "selected": "Search",
+      "focus": {
+        "tag": "BODY",
+        "role": null,
+        "id": "",
+        "text": "EveHomeJobsFind jobsApplicationsPipeline"
+      },
+      "url": "?family=backend",
+      "scrollY": 0
+    }
+  },
+  "history-tab-clicks": {
+    "before": 3,
+    "after": 3,
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "history-back-after-clicks": {
+    "url": "http://localhost:5287/dashboard"
+  },
+  "history-back-after-hash-arrival": {
+    "url": "http://localhost:5287/dashboard"
+  },
+  "in-page-link": {
+    "selected": "Set up alerts",
+    "focus": {
+      "tag": "H2",
+      "role": null,
+      "id": "_r_1n_-heading",
+      "text": "Set up alerts"
+    },
+    "url": "http://localhost:5287/find-jobs",
+    "historyDelta": 0
+  },
+  "popover-go-to": [
+    {
+      "text": "Go to Hiring search links",
+      "selected": "Search",
+      "focus": {
+        "tag": "H2",
+        "role": null,
+        "id": "_r_1d_-heading",
+        "text": "Hiring search links"
+      },
+      "url": ""
+    },
+    {
+      "text": "Go to Check this job",
+      "selected": "Search",
+      "focus": {
+        "tag": "H2",
+        "role": null,
+        "id": "_r_1f_-heading",
+        "text": "Check this job"
+      },
+      "url": ""
+    },
+    {
+      "text": "Go to Hiring alert feeds",
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "H2",
+        "role": null,
+        "id": "_r_1p_-heading",
+        "text": "Hiring alert feeds"
+      },
+      "url": ""
+    }
+  ],
+  "hash-navigation-then-back": {
+    "afterHash": "Hiring posts",
+    "afterBack": "Hiring posts",
+    "url": "http://localhost:5287/find-jobs"
+  },
+  "a11y-structure": {
+    "tablists": [
+      {
+        "label": "Find jobs",
+        "labelledby": null,
+        "orientation": null
+      }
+    ],
+    "tabs": [
+      {
+        "text": "Search",
+        "id": "base-ui-_r_18_",
+        "selected": "true",
+        "controls": "base-ui-_r_1c_",
+        "tabindex": "0"
+      },
+      {
+        "text": "Hiring posts",
+        "id": "base-ui-_r_19_",
+        "selected": "false",
+        "controls": "base-ui-_r_1i_",
+        "tabindex": "-1"
+      },
+      {
+        "text": "Posts from your field",
+        "id": "base-ui-_r_1a_",
+        "selected": "false",
+        "controls": "base-ui-_r_1k_",
+        "tabindex": "-1"
+      },
+      {
+        "text": "Set up alerts",
+        "id": "base-ui-_r_1b_",
+        "selected": "false",
+        "controls": "base-ui-_r_1m_",
+        "tabindex": "-1"
+      }
+    ],
+    "panels": [
+      {
+        "id": "base-ui-_r_1c_",
+        "labelledby": "base-ui-_r_18_",
+        "labelText": "Search",
+        "hidden": false,
+        "tabindex": "-1",
+        "display": "block",
+        "ariaLabel": null
+      },
+      {
+        "id": "base-ui-_r_1i_",
+        "labelledby": "base-ui-_r_19_",
+        "labelText": "Hiring posts",
+        "hidden": true,
+        "tabindex": "-1",
+        "display": "none",
+        "ariaLabel": null
+      },
+      {
+        "id": "base-ui-_r_1k_",
+        "labelledby": "base-ui-_r_1a_",
+        "labelText": "Posts from your field",
+        "hidden": true,
+        "tabindex": "-1",
+        "display": "none",
+        "ariaLabel": null
+      },
+      {
+        "id": "base-ui-_r_1m_",
+        "labelledby": "base-ui-_r_1b_",
+        "labelText": "Set up alerts",
+        "hidden": true,
+        "tabindex": "-1",
+        "display": "none",
+        "ariaLabel": null
+      }
+    ],
+    "liveRegions": [
+      {
+        "role": "status",
+        "live": "polite",
+        "inHiddenPanel": false,
+        "visible": true,
+        "text": ""
+      },
+      {
+        "role": "status",
+        "live": "polite",
+        "inHiddenPanel": false,
+        "visible": true,
+        "text": ""
+      },
+      {
+        "role": null,
+        "live": "polite",
+        "inHiddenPanel": false,
+        "visible": true,
+        "text": ""
+      }
+    ]
+  },
+  "a11y-keys": [
+    {
+      "after": "click Search",
+      "selected": "Search",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_18_",
+        "text": "Search"
+      }
+    },
+    {
+      "key": "ArrowRight",
+      "selected": "Hiring posts",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_19_",
+        "text": "Hiring posts"
+      },
+      "tabindexes": [
+        "-1",
+        "0",
+        "-1",
+        "-1"
+      ]
+    },
+    {
+      "key": "ArrowRight",
+      "selected": "Posts from your field",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_1a_",
+        "text": "Posts from your field"
+      },
+      "tabindexes": [
+        "-1",
+        "-1",
+        "0",
+        "-1"
+      ]
+    },
+    {
+      "key": "ArrowRight",
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_1b_",
+        "text": "Set up alerts"
+      },
+      "tabindexes": [
+        "-1",
+        "-1",
+        "-1",
+        "0"
+      ]
+    },
+    {
+      "key": "ArrowRight",
+      "selected": "Search",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_18_",
+        "text": "Search"
+      },
+      "tabindexes": [
+        "0",
+        "-1",
+        "-1",
+        "-1"
+      ]
+    },
+    {
+      "key": "ArrowLeft",
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_1b_",
+        "text": "Set up alerts"
+      },
+      "tabindexes": [
+        "-1",
+        "-1",
+        "-1",
+        "0"
+      ]
+    },
+    {
+      "key": "End",
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_1b_",
+        "text": "Set up alerts"
+      },
+      "tabindexes": [
+        "-1",
+        "-1",
+        "-1",
+        "0"
+      ]
+    },
+    {
+      "key": "Home",
+      "selected": "Search",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_18_",
+        "text": "Search"
+      },
+      "tabindexes": [
+        "0",
+        "-1",
+        "-1",
+        "-1"
+      ]
+    },
+    {
+      "key": "ArrowLeft",
+      "selected": "Set up alerts",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_1b_",
+        "text": "Set up alerts"
+      },
+      "tabindexes": [
+        "-1",
+        "-1",
+        "-1",
+        "0"
+      ]
+    },
+    {
+      "key": "Tab from Search tab",
+      "focus": {
+        "tag": "A",
+        "role": null,
+        "id": "",
+        "text": "Change job criteria"
+      }
+    },
+    {
+      "key": "Shift+Tab back",
+      "focus": {
+        "tag": "BUTTON",
+        "role": "tab",
+        "id": "base-ui-_r_18_",
+        "text": "Search"
+      }
+    }
+  ],
+  "a11y-click-focus": {
+    "tag": "BUTTON",
+    "role": "tab",
+    "id": "base-ui-_r_19_",
+    "text": "Hiring posts"
+  },
+  "a11y-status-count-by-tab": [
+    {
+      "name": "Search",
+      "statusInA11yTree": 0,
+      "alertInA11yTree": 0
+    },
+    {
+      "name": "Hiring posts",
+      "statusInA11yTree": 0,
+      "alertInA11yTree": 0
+    },
+    {
+      "name": "Posts from your field",
+      "statusInA11yTree": 0,
+      "alertInA11yTree": 0
+    },
+    {
+      "name": "Set up alerts",
+      "statusInA11yTree": 0,
+      "alertInA11yTree": 0
+    }
+  ],
+  "responsive": {
+    "w320": {
+      "innerWidth": 320,
+      "docScrollWidth": 320,
+      "horizontalScroll": false,
+      "tablist": {
+        "x": 16,
+        "y": 292.875,
+        "w": 288,
+        "h": 73
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 16,
+          "w": 66,
+          "h": 71,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 90,
+          "w": 66,
+          "h": 71,
+          "lines": 2,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 164,
+          "w": 66,
+          "h": 71,
+          "lines": 3,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 238,
+          "w": 66,
+          "h": 71,
+          "lines": 2,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    },
+    "w375": {
+      "innerWidth": 375,
+      "docScrollWidth": 375,
+      "horizontalScroll": false,
+      "tablist": {
+        "x": 16,
+        "y": 274.03125,
+        "w": 343,
+        "h": 53
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 16,
+          "w": 79.8,
+          "h": 51,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 103.8,
+          "w": 79.8,
+          "h": 51,
+          "lines": 2,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 191.5,
+          "w": 79.8,
+          "h": 51,
+          "lines": 2,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 279.3,
+          "w": 79.8,
+          "h": 51,
+          "lines": 2,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    },
+    "w414": {
+      "innerWidth": 414,
+      "docScrollWidth": 414,
+      "horizontalScroll": false,
+      "tablist": {
+        "x": 16,
+        "y": 274.03125,
+        "w": 382,
+        "h": 53
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 16,
+          "w": 89.5,
+          "h": 51,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 113.5,
+          "w": 89.5,
+          "h": 51,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 211,
+          "w": 89.5,
+          "h": 51,
+          "lines": 2,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 308.5,
+          "w": 89.5,
+          "h": 51,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    },
+    "w639": {
+      "innerWidth": 639,
+      "docScrollWidth": 639,
+      "horizontalScroll": false,
+      "tablist": {
+        "x": 16,
+        "y": 232.6875,
+        "w": 607,
+        "h": 33
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 16,
+          "w": 145.8,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 169.8,
+          "w": 145.8,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 323.5,
+          "w": 145.8,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 477.3,
+          "w": 145.8,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    },
+    "w640": {
+      "innerWidth": 640,
+      "docScrollWidth": 640,
+      "horizontalScroll": false,
+      "tablist": {
+        "x": 16,
+        "y": 232.6875,
+        "w": 377.15625,
+        "h": 33
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 16,
+          "w": 48.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 72.3,
+          "w": 80.9,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 161.1,
+          "w": 138.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 307.4,
+          "w": 85.7,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    },
+    "w768": {
+      "innerWidth": 768,
+      "docScrollWidth": 775,
+      "horizontalScroll": true,
+      "tablist": {
+        "x": 272,
+        "y": 294.078125,
+        "w": 377.15625,
+        "h": 33
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 272,
+          "w": 48.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 328.3,
+          "w": 80.9,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 417.1,
+          "w": 138.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 563.4,
+          "w": 85.7,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    },
+    "w1024": {
+      "innerWidth": 1024,
+      "docScrollWidth": 1024,
+      "horizontalScroll": false,
+      "tablist": {
+        "x": 280,
+        "y": 271.578125,
+        "w": 377.15625,
+        "h": 33
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 280,
+          "w": 48.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 336.3,
+          "w": 80.9,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 425.1,
+          "w": 138.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 571.4,
+          "w": 85.7,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    },
+    "w1280": {
+      "innerWidth": 1280,
+      "docScrollWidth": 1280,
+      "horizontalScroll": false,
+      "tablist": {
+        "x": 280,
+        "y": 271.578125,
+        "w": 377.15625,
+        "h": 33
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 280,
+          "w": 48.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 336.3,
+          "w": 80.9,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 425.1,
+          "w": 138.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 571.4,
+          "w": 85.7,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    },
+    "w1440": {
+      "innerWidth": 1440,
+      "docScrollWidth": 1440,
+      "horizontalScroll": false,
+      "tablist": {
+        "x": 280,
+        "y": 271.578125,
+        "w": 377.15625,
+        "h": 33
+      },
+      "listScrollable": false,
+      "tabs": [
+        {
+          "label": "Search",
+          "x": 280,
+          "w": 48.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Hiring posts",
+          "x": 336.3,
+          "w": 80.9,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Posts from your field",
+          "x": 425.1,
+          "w": 138.3,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        },
+        {
+          "label": "Set up alerts",
+          "x": 571.4,
+          "w": 85.7,
+          "h": 31,
+          "lines": 1,
+          "textOverflowsButton": false,
+          "midWordBreaks": [],
+          "inViewport": true,
+          "fontSize": "14px"
+        }
+      ]
+    }
+  },
+  "responsive-coarse-375": {
+    "tabHeights": [
+      51,
+      51,
+      51,
+      51
+    ],
+    "coarse": true,
+    "horizontalScroll": false
+  },
+  "loading": {
+    "Search": {
+      "h2s": [
+        "Hiring search links",
+        "Check this job",
+        "Search links"
+      ],
+      "busy": 22
+    },
+    "Hiring posts": {
+      "h2s": [
+        "Hiring posts"
+      ],
+      "busy": 20
+    },
+    "Posts from your field": {
+      "h2s": [
+        "Posts from your field"
+      ],
+      "busy": 20
+    },
+    "Set up alerts": {
+      "h2s": [
+        "Set up alerts",
+        "Alert feeds",
+        "Hiring alert feeds"
+      ],
+      "busy": 29
+    }
+  },
+  "failures": {
+    "posts-from-your-field": {
+      "a11yTreeAlertsWhileOtherTabVisible": 0,
+      "domAlertsInHiddenPanel": 1,
+      "revealedAlerts": 1,
+      "tryAgainButtons": 1,
+      "others": [
+        {
+          "t": "Search",
+          "alerts": 0
+        },
+        {
+          "t": "Hiring posts",
+          "alerts": 0
+        },
+        {
+          "t": "Set up alerts",
+          "alerts": 0
+        }
+      ],
+      "alertsAfterRetry": 0
+    },
+    "hiring-posts": {
+      "a11yTreeAlertsWhileOtherTabVisible": 0,
+      "domAlertsInHiddenPanel": 1,
+      "revealedAlerts": 1,
+      "tryAgainButtons": 1,
+      "others": [
+        {
+          "t": "Search",
+          "alerts": 0
+        },
+        {
+          "t": "Posts from your field",
+          "alerts": 0
+        },
+        {
+          "t": "Set up alerts",
+          "alerts": 0
+        }
+      ],
+      "alertsAfterRetry": 0
+    },
+    "alert-feeds": {
+      "a11yTreeAlertsWhileOtherTabVisible": 0,
+      "domAlertsInHiddenPanel": 1,
+      "revealedAlerts": 1,
+      "tryAgainButtons": 1,
+      "others": [
+        {
+          "t": "Search",
+          "alerts": 0
+        },
+        {
+          "t": "Hiring posts",
+          "alerts": 0
+        },
+        {
+          "t": "Posts from your field",
+          "alerts": 0
+        }
+      ],
+      "alertsAfterRetry": 0
+    },
+    "hiring-alert-feeds": {
+      "a11yTreeAlertsWhileOtherTabVisible": 0,
+      "domAlertsInHiddenPanel": 1,
+      "revealedAlerts": 1,
+      "tryAgainButtons": 1,
+      "others": [
+        {
+          "t": "Search",
+          "alerts": 0
+        },
+        {
+          "t": "Hiring posts",
+          "alerts": 0
+        },
+        {
+          "t": "Posts from your field",
+          "alerts": 0
+        }
+      ],
+      "alertsAfterRetry": 0
+    }
+  }
+}
