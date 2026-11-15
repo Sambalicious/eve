@@ -370,3 +370,19 @@ describe("D1, D9 and D11: the stylesheet keeps one outline shape, a forced-colou
     expect(row).toContain("line-height: 1.45")
   })
 })
+
+describe("A1: the popup width is fixed px, because vw is circular in an action popup", () => {
+  const body = block(CSS, /\nbody\s*\{([^}]*)\}/)
+  // The body's one comment explains the vw trap and names vw, so scan declarations only.
+  const declared = body.replace(/\/\*[\s\S]*?\*\//g, "")
+
+  it("sets the body width in px, never in vw and never through min()", () => {
+    // In an action popup the viewport is sized from the content, so 100vw resolved to the
+    // popup's tiny initial width and the body collapsed to ~145px, one text fragment per
+    // line. A harness that opens popup.html as a tab with a fixed viewport cannot see that.
+    const width = /(?:^|;)\s*width:\s*([^;]+);/.exec(declared)?.[1]?.trim()
+    expect(width).toBe("480px")
+    expect(declared).not.toContain("vw")
+    expect(declared).not.toContain("min(")
+  })
+})
