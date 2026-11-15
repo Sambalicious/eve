@@ -55,5 +55,30 @@
       "--qa-tool",
       "Bash(docker:*)"
     ]
+  },
+  "feature": {
+    "label": "factory:prd-approved",
+    "command": [
+      "node",
+      "/Users/sambalicious/Desktop/codes/ai-team/scripts/agents/feature-runner.mjs",
+      "--id",
+      "{id}",
+      "--prd",
+      "{prd}",
+      "--packet",
+      "{packet}",
+      "--project",
+      "/Users/sambalicious/Desktop/codes/job-assistant",
+      "--run",
+      "/Users/sambalicious/.ai-team/runs/eve",
+      "--qa-tool",
+      "Bash(pnpm:*)",
+      "--qa-tool",
+      "Bash(node:*)",
+      "--qa-tool",
+      "Bash(bash:*)",
+      "--qa-tool",
+      "Bash(docker:*)"
+    ]
   }
 }
