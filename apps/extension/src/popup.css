@@ -8,7 +8,7 @@
 @font-face {
   font-family: "Geist Variable";
   font-style: normal;
-  /* No fallback flash in a 360px popup: the text waits for the face. */
+  /* No fallback flash in a 480px popup: the text waits for the face. */
   font-display: block;
   font-weight: 100 900;
   src: url("fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
@@ -120,7 +120,7 @@ html {
 body {
   margin: 0;
   padding: 0;
-  width: min(360px, 100vw);
+  width: min(480px, 100vw);
   min-width: 0;
   background: var(--background);
   color: var(--foreground);
