@@ -29,8 +29,9 @@ import { PasteJobLinkForm } from "./paste-job-link-form"
  *   field stay in view with the description panel open at 375 and a keyboard.
  * - The header is pinned above that scroll, with a hairline under it
  *   (`border-b border-border`), so where the body is cut is a visible edge and
- *   not a line of help text sliced in half. The body keeps `-mx-6 px-6`, so the
- *   rule and the body's content share the same width.
+ *   not a line of help text sliced in half. `pb-3` keeps the rule off the title
+ *   so it reads as a divider rather than an underline. The body keeps `-mx-6
+ *   px-6`, so the rule and the body's content share the same width.
  */
 export function AddJobLinkDialog({ className }: { className?: string }) {
   const helpId = useId()
@@ -61,7 +62,7 @@ export function AddJobLinkDialog({ className }: { className?: string }) {
         {addJobLinkCopy.title}
       </DialogTrigger>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md">
-        <DialogHeader className="flex-none border-b border-border">
+        <DialogHeader className="flex-none border-b border-border pb-3">
           <DialogTitle>{addJobLinkCopy.title}</DialogTitle>
         </DialogHeader>
         <div

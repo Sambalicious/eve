@@ -29,8 +29,9 @@ export const CHECK_THIS_JOB_SECTION_ID = "check-this-job"
  *
  * That pinned header carries a hairline under it (`border-b border-border`): the
  * body below it scrolls, and at 375x420 the help would otherwise be cut in half
- * with nothing marking it as the edge. The body keeps `-mx-6 px-6`, so the rule
- * and the body's content share the same width.
+ * with nothing marking it as the edge. `pb-3` keeps the rule off the last line so
+ * it reads as a divider and not as an underline on the help. The body keeps
+ * `-mx-6 px-6`, so the rule and the body's content share the same width.
  */
 export function CheckThisJobSection({
   hintShown = false,
@@ -55,7 +56,7 @@ export function CheckThisJobSection({
       <Button onClick={() => setOpen(true)}>{h.checkOpen}</Button>
       <Dialog open={open} onOpenChange={setOpen} dismissDisabled={isPending}>
         <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md">
-          <DialogHeader className="flex-none border-b border-border">
+          <DialogHeader className="flex-none border-b border-border pb-3">
             <DialogTitle>{h.checkTitle}</DialogTitle>
             <DialogDescription id={helpId} className="text-pretty">
               {help}

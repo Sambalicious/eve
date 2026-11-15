@@ -95,8 +95,9 @@ describe("Check this job dialog follow-ups", () => {
     const header = dialog.querySelector('[data-slot="dialog-header"]') as HTMLElement
     expect(header).toHaveClass("flex-none")
     // Pinned above the scroll, with a hairline under it: at 375x420 the help is cut
-    // in half by the scroll edge, and the rule makes that edge explicit.
-    expect(header).toHaveClass("border-b", "border-border")
+    // in half by the scroll edge, and the rule makes that edge explicit. `pb-3` keeps
+    // the rule off the last line, so it reads as a divider and not an underline.
+    expect(header).toHaveClass("border-b", "border-border", "pb-3")
 
     const body = dialog.querySelector('[data-slot="check-this-job-body"]') as HTMLElement
     expect(body).not.toBeNull()

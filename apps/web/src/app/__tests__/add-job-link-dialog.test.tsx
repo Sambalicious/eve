@@ -108,9 +108,10 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     expect(body.className).toContain("flex-1")
     expect(body.className).toContain("overflow-y-auto")
     expect(body.className).toContain("overscroll-contain")
-    // Pinned header, hairline under it, and the body still the only scroller.
+    // Pinned header, hairline under it, and the body still the only scroller. `pb-3`
+    // keeps the rule off the title so it reads as a divider, not an underline.
     const header = dialog.querySelector('[data-slot="dialog-header"]') as HTMLElement
-    expect(header).toHaveClass("flex-none", "border-b", "border-border")
+    expect(header).toHaveClass("flex-none", "border-b", "border-border", "pb-3")
     expect(body.className).toContain("-mx-6")
     expect(body.className).toContain("px-6")
     expect(popup.className).not.toContain("overflow-y-auto")

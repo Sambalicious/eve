@@ -551,8 +551,10 @@ test.describe("captures", () => {
   for (const theme of ["light", "dark"] as const) {
     // 375 wide, with the tall viewport the whole panel needs: a shorter one cuts the
     // panel's own bottom off, and a fixed dialog cannot be captured beyond the viewport.
+    // 940, not 900: the pinned header's `pb-3` costs 12px, and at 900 the Check panel's
+    // send button fell the wrong side of the popup's `100dvh-2rem` cap.
     for (const [width, height] of [
-      [375, 900],
+      [375, 940],
       [1280, 900],
     ] as const) {
       test(`add panel ${width}-${theme}`, async ({ page, context }) => {
