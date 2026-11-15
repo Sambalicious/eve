@@ -136,6 +136,23 @@ describe("PD-1.1 the description panel in each paste form (PD:44)", () => {
     expect(within(region).getByRole("textbox", { name: "Job title" })).toHaveValue("")
     expect(linkPastes(api)).toHaveLength(0)
   })
+
+  it("keeps the label and Remove on one row: a block label with Optional on its line, and a link-styled Remove with its icon", async () => {
+    const { user } = openDiscovery("/postings")
+    const region = await addRegion(user)
+    await fill(user, region, {})
+
+    const description = within(region).getByRole("textbox", { name: /^Job description/ }) as HTMLTextAreaElement
+    const label = description.labels?.[0]
+    expect(label).toHaveClass("block")
+    expect(label).toHaveTextContent("Job description (Optional)")
+    // Optional stays a muted span inside the label, on the same line.
+    expect(label?.querySelector("span")).toHaveTextContent("(Optional)")
+
+    const remove = within(region).getByRole("button", { name: "Remove description" })
+    expect(remove).toHaveClass("text-primary", "h-auto", "px-0", "py-1", "ml-auto")
+    expect(remove.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+  })
 })
 
 describe("Hiring post row panel label (design review P2)", () => {

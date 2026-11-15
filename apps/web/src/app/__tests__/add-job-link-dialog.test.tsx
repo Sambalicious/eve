@@ -115,6 +115,11 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add the job description" }))
     expect(body.contains(within(dialog).getByRole("textbox", { name: /^Job description/ }))).toBe(true)
     expect(body.className).toContain("overflow-y-auto")
+
+    // The panel's textarea is capped against the visible viewport, not the full one.
+    const textarea = within(dialog).getByRole("textbox", { name: /^Job description/ })
+    expect(textarea).toHaveClass("max-h-[50dvh]", "min-h-40", "overflow-y-auto")
+    expect(textarea).not.toHaveClass("max-h-[50vh]")
   })
 
   it("closes on Escape and returns focus to the trigger", async () => {
