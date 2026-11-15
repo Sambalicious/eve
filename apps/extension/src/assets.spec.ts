@@ -358,7 +358,15 @@ describe("D1, D9 and D11: the stylesheet keeps one outline shape, a forced-colou
       const rule = block(CSS, new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`))
       expect(rule, `${selector} rule`).toContain("width: 1rem")
       expect(rule).toContain("height: 1rem")
-      expect(rule).toContain("margin-top: 0.125rem")
     }
+    expect(block(CSS, /#status-icon\s*\{([^}]*)\}/)).toContain("margin-top: 0.125rem")
+  })
+
+  it("D11: the row icon is centred on its row's first line, in rem, so it stays centred when text scales", () => {
+    // The row's line box is 1.45 × 0.8125rem; the icon is 1rem; half the difference is the offset.
+    expect(block(CSS, /\.row-icon\s*\{([^}]*)\}/)).toContain("margin-top: calc((1.45 * 0.8125rem - 1rem) / 2)")
+    const row = block(CSS, /#result-lines li\s*\{([^}]*)\}/)
+    expect(row).toContain("font-size: 0.8125rem")
+    expect(row).toContain("line-height: 1.45")
   })
 })

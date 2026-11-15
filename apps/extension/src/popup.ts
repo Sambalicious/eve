@@ -13,8 +13,8 @@ import { isSensitiveLabel, maskedValue } from "./review.js"
 const STALE_MS = 60_000
 /** The live region announces at most one change per this long, except a terminal one. */
 const ANNOUNCE_MS = 2_000
-/** The Stop button ignores a click for this long after it appears: the second click of the former Fill button. */
-const ARM_MS = 700
+/** A Stop that replaces the Fill button ignores a click for this long: the second half of that click. Time only, no visual state. */
+const ARM_MS = 500
 /** An item line names the field in progress, cut short. A value never appears in it. */
 const MAX_ITEM_LABEL = 40
 
@@ -108,7 +108,6 @@ void (() => {
   let stopMode: "tab" | "other" | null = null
   let stopAccepted = false
   let stopArmedUntil = 0
-  let armTimer: ReturnType<typeof setTimeout> | undefined
   let repeatedKey = false
 
   let seenRunId: string | null = null
@@ -404,11 +403,30 @@ void (() => {
     connectButton.classList.toggle("btn-outline", !primary)
   }
 
+  /**
+   * The connection sentence. A saved origin gets a <wbr> after "//" and after each dot, so when it
+   * is longer than the line it breaks at a dot, not mid-label. Text nodes only, never innerHTML:
+   * the origin is the Candidate's own input.
+   */
+  function paintConnectionText(): void {
+    if (connected === null) {
+      connectionText.textContent = "Not connected to Eve."
+      return
+    }
+    const nodes: Node[] = [document.createTextNode("Connected to ")]
+    const pieces = connected.split(/(?<=\/\/|\.)/)
+    pieces.forEach((piece, index) => {
+      if (index > 0) nodes.push(document.createElement("wbr"))
+      nodes.push(document.createTextNode(piece))
+    })
+    connectionText.replaceChildren(...nodes)
+  }
+
   /** The line, the address block and the one filled button, for the view on screen. */
   function paintConnection(kind: View["kind"]): void {
     const running = kind === "active" || kind === "other-tab"
     const canChange = !running && connected !== null
-    connectionText.textContent = connected === null ? "Not connected to Eve." : `Connected to ${connected}`
+    paintConnectionText()
     // An unsaved or absent address is always open; a saved one collapses until Change.
     addressBlock.hidden = running || (connected !== null && !editing)
     // The dot only separates the address from a Change the Candidate can press.
@@ -424,13 +442,6 @@ void (() => {
     return connected !== null && !editing
   }
 
-  function clearArmTimer(): void {
-    if (armTimer !== undefined) {
-      clearTimeout(armTimer)
-      armTimer = undefined
-    }
-  }
-
   function showStopBar(stopping: boolean, otherTab: boolean): void {
     bar.hidden = false
     applyButton.hidden = true
@@ -439,7 +450,6 @@ void (() => {
     if (stopMode !== mode) {
       stopMode = mode
       stopAccepted = false
-      clearArmTimer()
       stopButton.removeAttribute("aria-disabled")
       stopArmedUntil = 0
       if (otherTab) {
@@ -449,14 +459,12 @@ void (() => {
         stopButton.textContent = "Stop"
         stopButton.setAttribute("aria-label", "Stop filling")
         // Only a Stop that replaces the Fill button the Candidate just pressed arms: that
-        // click's second half must not stop the fill. The button keeps focus and its ring,
-        // so the arming uses aria-disabled, never the disabled attribute.
+        // click's second half must not stop the fill. The arming is a time check inside
+        // onStopClick and nothing else: Stop looks and is announced as active from the
+        // first frame (no aria-disabled, no dimming), so the Candidate is never shown a
+        // control that is "off" while a fill is running.
         if (pendingStopFocus) {
           stopArmedUntil = Date.now() + ARM_MS
-          stopButton.setAttribute("aria-disabled", "true")
-          armTimer = setTimeout(() => {
-            stopButton.removeAttribute("aria-disabled")
-          }, ARM_MS)
           pendingStopFocus = false
           stopButton.focus()
         }
@@ -471,7 +479,6 @@ void (() => {
 
   function hideStopBar(): void {
     stopButton.hidden = true
-    clearArmTimer()
     if (stopMode !== null) {
       stopMode = null
       stopAccepted = false

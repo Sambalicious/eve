@@ -335,18 +335,28 @@ describe("U5-U6: Stop sends one message, and only when the Candidate means it", 
     expect(harness.sent.filter((message) => message.type === "FILL_STOP")).toHaveLength(1)
   })
 
-  it("U6: ignores the arming window, a double click and a held key", async () => {
+  it("U6: an inert click inside the window does nothing and shows nothing; after it, a click stops; a double click and a held key never do", async () => {
     let clock = 1_000_000
     vi.spyOn(Date, "now").mockImplementation(() => clock)
     const harness = await startFill()
 
-    // Inside the 700 ms window the second half of the Fill click must not stop anything.
+    // Stop is announced and drawn as active from the first frame: the arming is a time check only.
+    expect(stopButton().getAttribute("aria-disabled")).toBeNull()
+    expect(stopButton().disabled).toBe(false)
+    expect(stopButton().textContent).toBe("Stop")
+
+    // Inside the 500 ms window the second half of the Fill click must not stop anything,
+    // and must not change how Stop looks or is announced either.
+    clock += 200
     stopButton().click()
     await flush()
     expect(harness.sent.filter((message) => message.type === "FILL_STOP")).toHaveLength(0)
-    expect(stopButton().getAttribute("aria-disabled")).toBe("true")
+    expect(stopButton().getAttribute("aria-disabled")).toBeNull()
+    expect(stopButton().textContent).toBe("Stop")
+    expect(stopButton().style.opacity).toBe("")
 
-    clock += 800
+    // A double click after the window is still one choice, and not this one.
+    clock += 400
     stopButton().dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }))
     await flush()
     expect(harness.sent.filter((message) => message.type === "FILL_STOP")).toHaveLength(0)
@@ -357,10 +367,12 @@ describe("U5-U6: Stop sends one message, and only when the Candidate means it", 
     await flush()
     expect(harness.sent.filter((message) => message.type === "FILL_STOP")).toHaveLength(0)
 
+    // After the window, a real click stops.
     stopButton().dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }))
     stopButton().click()
     await flush()
     expect(harness.sent.filter((message) => message.type === "FILL_STOP")).toHaveLength(1)
+    expect(stopButton().getAttribute("aria-disabled")).toBe("true")
   })
 })
 
@@ -500,6 +512,41 @@ describe("U10 and D4: whose run the popup is looking at", () => {
     // The same record arriving again is not a second Stop.
     harness.fire({ ...stale, updatedAt: stale.updatedAt })
     expect(harness.sent.filter((message) => message.type === "FILL_STOP")).toHaveLength(1)
+  })
+})
+
+describe("B6: the connection address breaks at a dot", () => {
+  it("puts a <wbr> after '//' and after each dot, as text nodes and never markup", async () => {
+    await open({ origin: "https://app.eve.example.com" })
+    const line = element("connection-text")
+    expect(line.textContent).toBe("Connected to https://app.eve.example.com")
+    expect([...line.childNodes].map((node) => (node.nodeType === 3 ? node.textContent : node.nodeName))).toEqual([
+      "Connected to ",
+      "https://",
+      "WBR",
+      "app.",
+      "WBR",
+      "eve.",
+      "WBR",
+      "example.",
+      "WBR",
+      "com",
+    ])
+    // Only text and <wbr>: an address can never become an element.
+    expect([...line.children].every((child) => child.nodeName === "WBR")).toBe(true)
+  })
+
+  it("keeps a hostile origin as text", async () => {
+    await open({ origin: "https://<img src=x onerror=alert(1)>.example.com" })
+    const line = element("connection-text")
+    expect(line.querySelector("img")).toBeNull()
+    expect(line.textContent).toContain("<img src=x onerror=alert(1)>")
+  })
+
+  it("is a plain sentence when not connected", async () => {
+    await open({ origin: null })
+    expect(element("connection-text").children).toHaveLength(0)
+    expect(connectionText()).toBe("Not connected to Eve.")
   })
 })
 

@@ -355,7 +355,8 @@ input:focus-visible {
   flex: none;
   width: 1rem;
   height: 1rem;
-  margin-top: 0.125rem;
+  /* Centred on the row's first line (1.45 × 0.8125rem), not 2px low: half the gap between the icon and that line. */
+  margin-top: calc((1.45 * 0.8125rem - 1rem) / 2);
   color: var(--muted-foreground);
   /* A row icon is not inside the sprite's <svg>, so it carries its own drawing attributes. */
   fill: none;
