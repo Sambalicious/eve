@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
-import { ClipboardPaste, Link2, TriangleAlert } from "lucide-react"
+import { CircleX, ClipboardPaste, Link2, TriangleAlert } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import {
@@ -10,6 +10,7 @@ import {
   type JobPosting,
 } from "@/entities/job-posting"
 import { hiringCopy as h } from "@/entities/stack-post"
+import { actionFailedMessage } from "@/shared/lib/action-failed"
 import { useReducedMotion } from "@/shared/lib/use-reduced-motion"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
@@ -66,7 +67,20 @@ export type PasteJobLinkFormProps = {
    */
   openLabel?: string
 } & (
-  | { kind: "add"; help: string }
+  | {
+      kind: "add"
+      help: string
+      /**
+       * `/postings` dialog only (`AddJobLinkDialog`): a visible created posting closes
+       * the dialog and leaves the C-LINK-1 toast as the one message, a failed request
+       * shows C-ERR-2 in place of a toast, and the dialog is told when one is in flight
+       * so it cannot close on top of it.
+       */
+      dialog?: {
+        onSaved: () => void
+        onPendingChange: (isPasting: boolean) => void
+      }
+    }
   | {
       kind: "check"
       describedBy: string
@@ -116,12 +130,15 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   }, [exiting])
   const [errors, setErrors] = useState<PasteFieldMessages>({})
   const [formAlert, setFormAlert] = useState<PasteFormAlert | null>(null)
+  /** `/postings` dialog: the last request failed (C-ERR-2 shown in place of a toast). */
+  const [failed, setFailed] = useState(false)
   const [result, setResult] = useState<Result | null>(null)
   /** The trimmed linkedin.com value the warning was shown for; sending it again goes ahead (H5 step 3). */
   const [warnedFor, setWarnedFor] = useState<string | null>(null)
   /** Where focus goes after the next render (the element exists only once the panel opened or closed). */
   const focusNext = useRef<"description" | "toggle" | "link" | null>(null)
   const isCheck = props.kind === "check"
+  const dialog = props.kind === "add" ? props.dialog : undefined
   const overLimit = open && isDescriptionOverLimit(fields.description)
 
   useEffect(() => {
@@ -165,6 +182,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   }
 
   const { paste, isPasting } = usePasteJobLink({
+    reportFailure: dialog !== undefined,
     onOutcome: (outcome: PasteOutcome) => {
       if (outcome.kind === "description" || outcome.kind === "fields" || outcome.kind === "alert")
         return onDescriptionOutcome(outcome)
@@ -172,6 +190,8 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
         if (open) closePanel("link")
         else setFields(EMPTY)
         const { posting } = outcome
+        // `/postings` dialog: a visible posting closes it; the C-LINK-1 toast is the one message.
+        if (dialog && posting.hiddenReason === null) return dialog.onSaved()
         if (posting.hiddenReason)
           setResult({
             kind: "status",
@@ -190,10 +210,23 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
           created: false,
           hiddenReason: outcome.posting.hiddenReason,
         })
+      if (outcome.kind === "failed") {
+        setFailed(true)
+        inputRef.current?.focus()
+        return
+      }
       setErrors({ link: outcome.message })
       inputRef.current?.focus()
     },
   })
+
+  const onPendingChange = dialog?.onPendingChange
+  // The `/postings` dialog stays open while a request is in flight (Esc, overlay and close do
+  // nothing). The cleanup releases the guard, so a close on save cannot leave it stuck.
+  useEffect(() => {
+    onPendingChange?.(isPasting)
+    return () => onPendingChange?.(false)
+  }, [onPendingChange, isPasting])
 
   const focusFirstInvalid = (messages: PasteFieldMessages) => {
     if (messages.link) return inputRef.current?.focus()
@@ -214,6 +247,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
     if (overLimit) return
     setResult(null)
     setFormAlert(null)
+    setFailed(false)
     const request = open ? pasteRequestOf(fields) : { url: fields.link.trim() }
     if (open) {
       const problems = pasteFieldProblems(fields)
@@ -267,6 +301,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   const describedBy = [
     props.kind === "add" ? `${id}-help` : props.describedBy,
     linkError && `${id}-error`,
+    failed && `${id}-failure`,
     warnedFor && `${id}-warning`,
     result && `${id}-result`,
   ]
@@ -314,7 +349,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
           readOnly={readOnly}
           aria-invalid={linkError ? true : undefined}
           aria-describedby={describedBy}
-          autoFocus={props.kind === "check" && props.autoFocus}
+          autoFocus={(props.kind === "check" && props.autoFocus) || dialog !== undefined}
           onChange={(event) => edit("link", event.target.value)}
         />
         {!open && (
@@ -334,6 +369,13 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
         )}
       </InputGroup>
       {linkError && <FieldError id={`${id}-error`}>{linkError}</FieldError>}
+      {failed && (
+        // `/postings` dialog: C-ERR-2 in place, because a toast would sit behind the overlay.
+        <Alert id={`${id}-failure`} variant="destructive" role="alert" className="mt-1">
+          <CircleX aria-hidden="true" />
+          <AlertTitle className="font-normal">{actionFailedMessage("check the link")}</AlertTitle>
+        </Alert>
+      )}
       {open ? (
         <div className="mt-3 flex flex-col gap-4">
           <DescriptionPanel

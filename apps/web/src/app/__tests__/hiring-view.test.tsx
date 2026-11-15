@@ -29,6 +29,12 @@ import {
 } from "./hiring-view-helpers"
 import { renderApp } from "./test-app"
 
+/** `/postings` opens the add form in a dialog now: open it and return the dialog. */
+async function addJobLinkDialog(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Add a job link" }))
+  return await screen.findByRole("dialog", { name: "Add a job link" })
+}
+
 /** Focus moves from the selected tab through that panel's controls; the targets never reached are returned. */
 async function unreachedAfterTabbing(
   user: ReturnType<typeof userEvent.setup>,
@@ -535,13 +541,9 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
     hiring.unmount()
 
     const postings = openHiring({ path: "/postings" })
-    await postings.user.type(
-      await screen.findByLabelText("Job link"),
-      GREENHOUSE
-    )
-    await postings.user.click(
-      screen.getByRole("button", { name: "Check link" })
-    )
+    const dialog = await addJobLinkDialog(postings.user)
+    await postings.user.type(within(dialog).getByLabelText("Job link"), GREENHOUSE)
+    await postings.user.click(within(dialog).getByRole("button", { name: "Check link" }))
     expect(await findToast(LINK_ACCEPTED)).toBeInTheDocument()
     expect(pastes(postings.discovery)).toEqual(fromHiring)
     // The existing form keeps its own lines: no Hiring result line or LinkedIn warning there.
@@ -568,11 +570,12 @@ describe("Check this job (check-this-job.feature, Phase 2)", () => {
 
   it("the existing paste form does not warn for a LinkedIn link (unchanged behaviour)", async () => {
     const { user, discovery } = openHiring({ path: "/postings" })
+    const dialog = await addJobLinkDialog(user)
     await user.type(
-      await screen.findByLabelText("Job link"),
+      within(dialog).getByLabelText("Job link"),
       "https://www.linkedin.com/jobs/view/3999999999"
     )
-    await user.click(screen.getByRole("button", { name: "Check link" }))
+    await user.click(within(dialog).getByRole("button", { name: "Check link" }))
     expect(await findToast(LINK_ACCEPTED)).toBeInTheDocument()
     expect(screen.queryByText(LI_WARN)).not.toBeInTheDocument()
     expect(pastes(discovery)).toHaveLength(1)

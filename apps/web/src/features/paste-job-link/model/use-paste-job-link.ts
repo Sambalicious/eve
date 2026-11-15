@@ -29,6 +29,8 @@ export type PasteOutcome =
   | { kind: "created"; posting: JobPosting; waitingReason: WaitingReason | null }
   | { kind: "existing"; posting: JobPosting; waitingReason: WaitingReason | null }
   | { kind: "refused"; message: string }
+  /** `/postings` dialog: the request failed (C-ERR-2), shown inline instead of as a toast. */
+  | { kind: "failed" }
   /** v1.27.0: a paste that carried a description, answered with a `descriptionOutcome`. */
   | { kind: "description"; result: PasteResult }
   /** v1.27.0: a description paste refused on one or more fields. */
@@ -74,9 +76,16 @@ function descriptionRefusal(error: unknown): PasteOutcome | null {
  * `descriptionOutcome` (the form shows the result line, no toast), field
  * refusals and the two form-level refusals. Network and server failures toast
  * C-ERR-2 ("check the link", or C-PD-26 "check the job" with a description) and
- * keep the form.
+ * keep the form, unless the caller asked for `reportFailure`: then a link-only
+ * failure reports `{ kind: "failed" }` so the form can show it in place.
  */
-export function usePasteJobLink({ onOutcome }: { onOutcome: (outcome: PasteOutcome) => void }) {
+export function usePasteJobLink({
+  onOutcome,
+  reportFailure = false,
+}: {
+  onOutcome: (outcome: PasteOutcome) => void
+  reportFailure?: boolean
+}) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: async (request: PasteRequest) => pasteJobLink(request, await ensureCsrfToken(queryClient)),
@@ -96,6 +105,7 @@ export function usePasteJobLink({ onOutcome }: { onOutcome: (outcome: PasteOutco
       }
       if (hasErrorCode(error, "job_link_empty")) return onOutcome({ kind: "refused", message: LINK_EMPTY })
       if (hasErrorCode(error, "job_link_invalid")) return onOutcome({ kind: "refused", message: LINK_INVALID })
+      if (reportFailure) return onOutcome({ kind: "failed" })
       toastActionFailed("check the link")
     },
   })
