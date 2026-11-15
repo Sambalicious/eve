@@ -1,0 +1,191 @@
+[
+  {
+    "step": "browser.launched",
+    "version": "156.0.8078.4"
+  },
+  {
+    "step": "eve.session",
+    "status": 200,
+    "body": "{\"csrfToken\":\"TGmniE0Ye7QTmAlJei8hb8e3LTm_nrf4MAnXdMixnPM\"}"
+  },
+  {
+    "step": "extension.ready",
+    "id": "ehobhojandchflcilojhiijohbndgoim"
+  },
+  {
+    "step": "popup.opened",
+    "opened": "ok"
+  },
+  {
+    "step": "popup.review",
+    "status": "Check the list, then press \"Fill these values and documents (8)\". Nothing has been filled yet.",
+    "applyVisible": true,
+    "review": "Review\n\nMatched Fixture Employer · TC-6 Fixture Role. 6 values will be typed and 2 documents will be attached; review each one.\n\nAttaching a file can send it to the employer's site right away, before you submit.\n\nThe employer's page and its scripts can read every value Eve types. Check each one before you fill.\n\nFull name\nSamuel Ayegbusi\nEmail address\nstemitope370@gmail.com\nPhone number\n+2347033098551\nCurrent location\nRemote\nNotice period\n14 days\nStart date\n2026-12-01\nResume\nwill attach the prepared resume PDF\nCover letter\nwill attach the prepared cover letter PDF"
+  },
+  {
+    "step": "download.hold.enabled"
+  },
+  {
+    "step": "filling.stuck.on.download",
+    "elapsedMs": 501,
+    "held": [
+      "http://localhost:5180/v1/applications/aa000000-0000-4000-8000-000000000001/documents/resume.pdf"
+    ],
+    "run": {
+      "status": "filling",
+      "completed": 6,
+      "total": 8,
+      "current": {
+        "index": 6,
+        "kind": "resume",
+        "label": "Resume"
+      }
+    }
+  },
+  {
+    "step": "fixture.values",
+    "name": "Samuel Ayegbusi",
+    "email": "stemitope370@gmail.com",
+    "phone": "+2347033098551",
+    "location": "Remote",
+    "notice": "14 days",
+    "start": "2026-12-01",
+    "files": [
+      {
+        "id": "resume",
+        "count": 0
+      },
+      {
+        "id": "cover",
+        "count": 0
+      },
+      {
+        "id": "autofill",
+        "count": 0
+      }
+    ],
+    "submitted": false
+  },
+  {
+    "step": "popup.closed",
+    "atMs": 0
+  },
+  {
+    "step": "run.while.popup.closed",
+    "waitedMs": 7006,
+    "stillHeld": 1,
+    "run": {
+      "status": "filling",
+      "completed": 6,
+      "current": {
+        "index": 6,
+        "kind": "resume",
+        "label": "Resume"
+      }
+    }
+  },
+  {
+    "step": "popup.reopened",
+    "opened": "ok",
+    "reopened": {
+      "status": "Attaching: Resume",
+      "stopVisible": true,
+      "stopLabel": "Stop",
+      "body": "Eve fill\nConnected to http://localhost:5180\nAttaching: Resume\n6 of 8 done\nReview, then click the employer's Submit yourself.\nStop\nAttaching: Resume"
+    },
+    "run": {
+      "application": {
+        "company": "Fixture Employer",
+        "id": "aa000000-0000-4000-8000-000000000001",
+        "roleTitle": "TC-6 Fixture Role"
+      },
+      "completed": 6,
+      "current": {
+        "index": 6,
+        "kind": "resume",
+        "label": "Resume"
+      },
+      "error": null,
+      "id": "b287dc6a-b636-4966-a551-38d3963cf613",
+      "startedAt": 1794761730757,
+      "status": "filling",
+      "summary": null,
+      "tabId": 1950312691,
+      "total": 8,
+      "updatedAt": 1794761730761,
+      "url": "http://localhost:5299/apply"
+    }
+  },
+  {
+    "step": "stop",
+    "elapsedMs": 3004,
+    "beforeStop": {
+      "status": "filling",
+      "completed": 6,
+      "current": {
+        "index": 6,
+        "kind": "resume",
+        "label": "Resume"
+      }
+    },
+    "run": {
+      "status": "stopped",
+      "completed": 6,
+      "summary": {
+        "attached": 0,
+        "documents": 2,
+        "failures": [],
+        "fields": 10,
+        "filled": 6,
+        "mismatched": [],
+        "unanswered": 0
+      }
+    },
+    "popupStatus": "Stopped after 6 of 8. Nothing was submitted.\n\nFixture Employer · TC-6 Fixture Role"
+  },
+  {
+    "step": "after.stop",
+    "totalHeldMs": 18650,
+    "run": {
+      "application": {
+        "company": "Fixture Employer",
+        "id": "aa000000-0000-4000-8000-000000000001",
+        "roleTitle": "TC-6 Fixture Role"
+      },
+      "completed": 6,
+      "current": null,
+      "error": null,
+      "id": "b287dc6a-b636-4966-a551-38d3963cf613",
+      "startedAt": 1794761730757,
+      "status": "stopped",
+      "summary": {
+        "attached": 0,
+        "documents": 2,
+        "failures": [],
+        "fields": 10,
+        "filled": 6,
+        "mismatched": [],
+        "unanswered": 0
+      },
+      "tabId": 1950312691,
+      "total": 8,
+      "updatedAt": 1794761740366,
+      "url": "http://localhost:5299/apply"
+    },
+    "files": [
+      {
+        "id": "resume",
+        "count": 0
+      },
+      {
+        "id": "cover",
+        "count": 0
+      },
+      {
+        "id": "autofill",
+        "count": 0
+      }
+    ],
+    "submitted": false
+  }
+]
