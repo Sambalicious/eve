@@ -501,13 +501,26 @@ describe("PD-6.3, PD-6.4 waiting results (SAFE:152, SAFE:195)", () => {
 })
 
 describe("B5 send failure", () => {
-  it("a network failure with a description toasts C-ERR-2 with 'check the job' and keeps the panel and values", async () => {
+  it("a network failure with a description in the Add a job link dialog shows C-ERR-2 inline with 'check the job' and keeps the panel and values", async () => {
     const { user } = openDiscovery("/postings")
     server.use(http.post(JOB_POSTING_LINKS_PATH, () => HttpResponse.error()))
     const region = await addRegion(user)
     await fill(user, region, { description: DESCRIPTION, title: "Engineer", company: "Paystack" })
     await send(user, region)
+    const alert = await within(region).findByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't check the job. Nothing changed. Try again.")
+    expect(within(region).getByRole("textbox", { name: /^Job description/ })).toHaveValue(DESCRIPTION)
+    expect(screen.getByRole("region", { name: "Messages" })).not.toHaveTextContent("Couldn't check the job")
+  })
+
+  it("a network failure with a description outside the dialog still toasts C-ERR-2 with 'check the job' and keeps the values", async () => {
+    const { user } = openHiring()
+    server.use(http.post(JOB_POSTING_LINKS_PATH, () => HttpResponse.error()))
+    const region = await checkDialog(user)
+    await fill(user, region, { description: DESCRIPTION, title: "Engineer", company: "Paystack" })
+    await send(user, region)
     expect(await findToast("Couldn't check the job. Nothing changed. Try again.")).toBeTruthy()
     expect(within(region).getByRole("textbox", { name: /^Job description/ })).toHaveValue(DESCRIPTION)
+    expect(within(region).queryByRole("alert")).not.toBeInTheDocument()
   })
 })

@@ -1,24 +1,35 @@
-import { useEffect, useCallback, useRef, useState } from "react"
+import { useEffect, useCallback, useId, useRef, useState } from "react"
 import { Link2 } from "lucide-react"
 import { cn } from "cn"
 
 import { Button } from "@/shared/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/shared/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/shared/ui/dialog"
 import { addJobLinkCopy } from "../model/add-job-link-copy"
 import { PasteJobLinkForm } from "./paste-job-link-form"
 
 /**
  * "Add a job link" on `/postings` (EPIC-0011): one outline button on its own row
- * opens the same form in a dialog, so the page's first block is a row rather than
- * a full-width section. Home keeps the inline section (`AddJobLink`).
+ * opens the form in a dialog, so the page's first block is a row rather than a
+ * full-width section.
  *
  * - Outline, not primary: "Check link" inside stays the page's only filled button.
  * - The button is full width below `sm` and content width from `sm` up, where it
  *   lines up with the page column's start.
  * - A request in flight keeps the dialog open (Esc, the overlay and the close
  *   button do nothing until it settles), as `RaiseCeiling` does.
+ * - The popup is capped at the viewport height minus the 2rem gutters and the
+ *   body scrolls, as `VerifyAlertSourceDialog` does, so the title and the link
+ *   field stay in view with the description panel open at 375 and a keyboard.
  */
 export function AddJobLinkDialog({ className }: { className?: string }) {
+  const helpId = useId()
   const [open, setOpen] = useState(false)
   const [isPending, setIsPending] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -51,16 +62,21 @@ export function AddJobLinkDialog({ className }: { className?: string }) {
         <Link2 aria-hidden="true" />
         {addJobLinkCopy.title}
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md">
+        <DialogHeader className="flex-none">
           <DialogTitle>{addJobLinkCopy.title}</DialogTitle>
         </DialogHeader>
-        <PasteJobLinkForm
-          kind="add"
-          label={addJobLinkCopy.label}
-          help={addJobLinkCopy.help}
-          dialog={{ onSaved, onPendingChange }}
-        />
+        <div
+          data-slot="add-job-link-body"
+          className="-mx-6 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-6 py-1"
+        >
+          <DialogDescription id={helpId}>{addJobLinkCopy.help}</DialogDescription>
+          <PasteJobLinkForm
+            kind="add"
+            label={addJobLinkCopy.label}
+            dialog={{ onSaved, onPendingChange, describedBy: helpId }}
+          />
+        </div>
       </DialogContent>
     </Dialog>
   )

@@ -10,12 +10,11 @@ import {
   type JobPosting,
 } from "@/entities/job-posting"
 import { hiringCopy as h } from "@/entities/stack-post"
-import { actionFailedMessage } from "@/shared/lib/action-failed"
 import { useReducedMotion } from "@/shared/lib/use-reduced-motion"
 import { Alert, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { ButtonSpinner } from "@/shared/ui/button-spinner"
-import { FieldDescription, FieldError, FieldLabel } from "@/shared/ui/field"
+import { FieldError, FieldLabel } from "@/shared/ui/field"
 import {
   InputGroup,
   InputGroupAddon,
@@ -48,7 +47,10 @@ const EMPTY: PasteFields = { link: "", description: "", title: "", company: "" }
  * `usePasteJobLink`, with the same validation, toasts, C-LINK-2 line and
  * EPIC-0006 B7 hidden line (a created hidden posting shows that line instead
  * of the success toast and, in `check`, instead of the created result line).
- * - `add`: "Add a job link" (Home and `/postings`), its help line under the field.
+ * - `add`: "Add a job link" in its `/postings` dialog, whose description is the
+ *   help line (passed as `describedBy`). A created visible posting closes it,
+ *   and a failed request shows C-ERR-2 in place of a toast, which would sit
+ *   behind the overlay.
  * - `check`: Check this job (Hiring view, EPIC-0007 design-spec r1 H4, H5). It
  *   adds the linkedin.com warning (D7), the created result line, a read-only
  *   field while sending, and clears its result lines when the field is edited.
@@ -69,16 +71,17 @@ export type PasteJobLinkFormProps = {
 } & (
   | {
       kind: "add"
-      help: string
       /**
        * `/postings` dialog only (`AddJobLinkDialog`): a visible created posting closes
        * the dialog and leaves the C-LINK-1 toast as the one message, a failed request
-       * shows C-ERR-2 in place of a toast, and the dialog is told when one is in flight
-       * so it cannot close on top of it.
+       * shows C-ERR-2 in place of a toast, the dialog is told when one is in flight so
+       * it cannot close on top of it, and `describedBy` is the dialog's description id
+       * (the help line), which the form does not repeat.
        */
-      dialog?: {
+      dialog: {
         onSaved: () => void
         onPendingChange: (isPasting: boolean) => void
+        describedBy: string
       }
     }
   | {
@@ -130,8 +133,8 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
   }, [exiting])
   const [errors, setErrors] = useState<PasteFieldMessages>({})
   const [formAlert, setFormAlert] = useState<PasteFormAlert | null>(null)
-  /** `/postings` dialog: the last request failed (C-ERR-2 shown in place of a toast). */
-  const [failed, setFailed] = useState(false)
+  /** `/postings` dialog: the last request failed; the string is C-ERR-2, shown in place of a toast. */
+  const [failed, setFailed] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   /** The trimmed linkedin.com value the warning was shown for; sending it again goes ahead (H5 step 3). */
   const [warnedFor, setWarnedFor] = useState<string | null>(null)
@@ -211,7 +214,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
           hiddenReason: outcome.posting.hiddenReason,
         })
       if (outcome.kind === "failed") {
-        setFailed(true)
+        setFailed(outcome.message)
         inputRef.current?.focus()
         return
       }
@@ -247,7 +250,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
     if (overLimit) return
     setResult(null)
     setFormAlert(null)
-    setFailed(false)
+    setFailed(null)
     const request = open ? pasteRequestOf(fields) : { url: fields.link.trim() }
     if (open) {
       const problems = pasteFieldProblems(fields)
@@ -299,7 +302,7 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
 
   const linkError = errors.link
   const describedBy = [
-    props.kind === "add" ? `${id}-help` : props.describedBy,
+    props.kind === "add" ? props.dialog.describedBy : props.describedBy,
     linkError && `${id}-error`,
     failed && `${id}-failure`,
     warnedFor && `${id}-warning`,
@@ -373,8 +376,38 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
         // `/postings` dialog: C-ERR-2 in place, because a toast would sit behind the overlay.
         <Alert id={`${id}-failure`} variant="destructive" role="alert" className="mt-1">
           <CircleX aria-hidden="true" />
-          <AlertTitle className="font-normal">{actionFailedMessage("check the link")}</AlertTitle>
+          <AlertTitle className="font-normal">{failed}</AlertTitle>
         </Alert>
+      )}
+      {result?.kind === "description" && (
+        <p
+          id={`${id}-result`}
+          role="status"
+          className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm [overflow-wrap:anywhere] ${FADE_IN}`}
+        >
+          <span>{result.line.text}</span>
+          {result.line.badgePosting && <PostingStatusBadge posting={result.line.badgePosting} />}
+          <Link to={result.line.link.to} className="underline underline-offset-4">
+            {result.line.link.label}
+          </Link>
+        </p>
+      )}
+      {result?.kind === "status" && (
+        <p
+          id={`${id}-result`}
+          role="status"
+          className={`text-sm [overflow-wrap:anywhere] ${FADE_IN}`}
+        >
+          {result.hiddenReason
+            ? pastedHiddenLine(result.created, result.hiddenReason)
+            : ALREADY_SAVED}{" "}
+          <Link
+            to={`/postings/${result.postingId}`}
+            className="underline underline-offset-4"
+          >
+            {relevanceCopy.addJobLink.hidden.view}
+          </Link>
+        </p>
       )}
       {open ? (
         <div className="mt-3 flex flex-col gap-4">
@@ -479,39 +512,6 @@ export function PasteJobLinkForm(props: PasteJobLinkFormProps) {
             {h.checkView}
           </Link>
         </p>
-      )}
-      {result?.kind === "description" && (
-        <p
-          id={`${id}-result`}
-          role="status"
-          className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm [overflow-wrap:anywhere] ${FADE_IN}`}
-        >
-          <span>{result.line.text}</span>
-          {result.line.badgePosting && <PostingStatusBadge posting={result.line.badgePosting} />}
-          <Link to={result.line.link.to} className="underline underline-offset-4">
-            {result.line.link.label}
-          </Link>
-        </p>
-      )}
-      {result?.kind === "status" && (
-        <p
-          id={`${id}-result`}
-          role="status"
-          className="text-sm [overflow-wrap:anywhere]"
-        >
-          {result.hiddenReason
-            ? pastedHiddenLine(result.created, result.hiddenReason)
-            : ALREADY_SAVED}{" "}
-          <Link
-            to={`/postings/${result.postingId}`}
-            className="underline underline-offset-4"
-          >
-            {relevanceCopy.addJobLink.hidden.view}
-          </Link>
-        </p>
-      )}
-      {props.kind === "add" && (
-        <FieldDescription id={`${id}-help`}>{props.help}</FieldDescription>
       )}
     </form>
   )

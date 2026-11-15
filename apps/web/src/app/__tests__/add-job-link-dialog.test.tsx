@@ -19,7 +19,10 @@ const LINK_ACCEPTED =
 const LINK_EMPTY = "Paste a job link."
 const LINK_INVALID = "Enter a full link that starts with https:// or http://."
 const FAILED = "Couldn't check the link. Nothing changed. Try again."
+const FAILED_JOB = "Couldn't check the job. Nothing changed. Try again."
+const HELP = "Paste a link to a job. Eve checks how well it fits your profile."
 const URL = "https://jobs.lever.co/globex/abc-123"
+const DESCRIPTION = `Senior Frontend Engineer\n\n${"Build merchant dashboards in React and TypeScript. ".repeat(6)}`
 
 function trigger() {
   return screen.getByRole("button", { name: "Add a job link" })
@@ -43,6 +46,22 @@ function toasts() {
   return screen.getByRole("region", { name: "Messages" })
 }
 
+/** Opens the description panel and fills the description, title and company. */
+async function fillDescription(user: User, dialog: HTMLElement) {
+  await user.click(within(dialog).getByRole("button", { name: "Add the job description" }))
+  const description = within(dialog).getByRole("textbox", { name: /^Job description/ })
+  await user.click(description)
+  await user.paste(DESCRIPTION)
+  await user.type(within(dialog).getByRole("textbox", { name: "Job title" }), "Senior Frontend Engineer")
+  await user.type(within(dialog).getByRole("textbox", { name: "Company" }), "Globex")
+  return description
+}
+
+/** True when `first` comes before `second` in document order. */
+function precedes(first: HTMLElement, second: HTMLElement) {
+  return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+}
+
 describe("Add a job link dialog (EPIC-0011)", () => {
   it("shows one outline trigger and no form until it opens", async () => {
     openDiscovery("/postings")
@@ -60,9 +79,42 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     expect(within(dialog).getByRole("heading", { name: "Add a job link" })).toBeVisible()
     const field = within(dialog).getByLabelText("Job link")
     expect(field).toHaveFocus()
-    expect(field).toHaveAccessibleDescription(
-      "Paste a link to a job. Eve checks how well it fits your profile."
-    )
+    expect(field).toHaveAccessibleDescription(HELP)
+  })
+
+  it("renders the help once, as the dialog description, with no duplicate line in the form", async () => {
+    const { user } = openDiscovery("/postings")
+    const dialog = await openAddJobLink(user)
+
+    const help = within(dialog).getAllByText(HELP)
+    expect(help).toHaveLength(1)
+    expect(help[0]).toHaveAttribute("data-slot", "dialog-description")
+    // Directly above the form's field, not repeated below it.
+    expect(precedes(help[0], within(dialog).getByLabelText("Job link"))).toBe(true)
+  })
+
+  it("caps the popup at the viewport height and scrolls the body, with the description panel open too", async () => {
+    const { user } = openDiscovery("/postings")
+    const dialog = await openAddJobLink(user)
+
+    const popup = document.querySelector('[data-slot="dialog-content"]') as HTMLElement
+    expect(popup.className).toContain("max-h-[calc(100dvh-2rem)]")
+    expect(popup.className).toContain("overflow-hidden")
+    expect(popup.className).toContain("flex-col")
+
+    const body = dialog.querySelector('[data-slot="add-job-link-body"]') as HTMLElement
+    expect(body).not.toBeNull()
+    expect(body.className).toContain("min-h-0")
+    expect(body.className).toContain("flex-1")
+    expect(body.className).toContain("overflow-y-auto")
+    expect(body.className).toContain("overscroll-contain")
+    // The title stays outside the scrolling body; the link field and panel are inside it.
+    expect(body.contains(within(dialog).getByRole("heading", { name: "Add a job link" }))).toBe(false)
+    expect(body.contains(within(dialog).getByLabelText("Job link"))).toBe(true)
+
+    await user.click(within(dialog).getByRole("button", { name: "Add the job description" }))
+    expect(body.contains(within(dialog).getByRole("textbox", { name: /^Job description/ }))).toBe(true)
+    expect(body.className).toContain("overflow-y-auto")
   })
 
   it("closes on Escape and returns focus to the trigger", async () => {
@@ -172,6 +224,8 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     const created = api.state.postings[0]!
     expect(within(line).getByRole("link", { name: "View it" })).toHaveAttribute("href", `/postings/${created.id}`)
     expect(within(toasts()).queryByText(LINK_ACCEPTED)).not.toBeInTheDocument()
+    // The line sits under the input group, above the description toggle.
+    expect(precedes(line, within(dialog).getByRole("button", { name: "Add the job description" }))).toBe(true)
 
     await user.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a job link" })).not.toBeInTheDocument())
@@ -191,6 +245,39 @@ describe("Add a job link dialog (EPIC-0011)", () => {
     expect(dialog).toBeVisible()
     expect(within(dialog).getByRole("link", { name: "View it" })).toHaveAttribute("href", `/postings/${stored.id}`)
     expect(api.state.postings).toHaveLength(1)
+  })
+
+  it("a description result line sits under the input group, above the toggle, and clears the values", async () => {
+    const { user, api } = openDiscovery("/postings")
+    const dialog = await openAddJobLink(user)
+
+    await fillDescription(user, dialog)
+    await user.click(within(dialog).getByRole("button", { name: "Check this job" }))
+
+    const line = (await within(dialog).findByText("Saved from your description. Eve is checking it.")).closest("p")!
+    expect(line).toHaveAttribute("role", "status")
+    const toggle = within(dialog).getByRole("button", { name: "Add the job description" })
+    expect(precedes(line, toggle)).toBe(true)
+    expect(within(dialog).queryByRole("textbox", { name: /^Job description/ })).not.toBeInTheDocument()
+    expect(within(dialog).getByLabelText("Job link")).toHaveValue("")
+    expect(api.state.postings[0]!.origin).toBe("pasted_description")
+  })
+
+  it("a description paste that fails shows C-PD-26 inline, keeps the values and the dialog open, and sends no toast", async () => {
+    const { user } = openDiscovery("/postings")
+    server.use(http.post(JOB_POSTING_LINKS_PATH, () => apiErrorResponse("internal_error")))
+    const dialog = await openAddJobLink(user)
+    const description = await fillDescription(user, dialog)
+
+    await user.click(within(dialog).getByRole("button", { name: "Check this job" }))
+
+    const alert = await within(dialog).findByRole("alert")
+    expect(alert).toHaveTextContent(FAILED_JOB)
+    expect(dialog).toBeVisible()
+    expect(description).toHaveValue(DESCRIPTION)
+    expect(within(dialog).getByRole("textbox", { name: "Job title" })).toHaveValue("Senior Frontend Engineer")
+    expect(within(dialog).getByRole("textbox", { name: "Company" })).toHaveValue("Globex")
+    expect(within(toasts()).queryByText(FAILED_JOB)).not.toBeInTheDocument()
   })
 
   it("a job_link_invalid refusal from the server shows inline and keeps the dialog open", async () => {
