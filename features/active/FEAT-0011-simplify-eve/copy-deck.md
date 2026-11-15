@@ -236,9 +236,9 @@ Reason lines for a pasted job (`home.result.reason.*`). All PROPOSAL, limit 100 
 | jobs.tab.notMatch | Tab | Always | Not a match | 16 | AC-4.5 | EXACT |
 | jobs.tab.all | Tab | Always | All | 6 | AC-4.5 | EXACT |
 | jobs.hiddenCount | Line | Hidden > 0 | {n} jobs hidden by your job criteria. | 50 | | PROPOSAL. Singular "1 job hidden". Uses the word "Hidden" |
-| jobs.empty.good | Empty | Good matches tab | Jobs that fit your profile appear here. Paste one on Home or set up alerts. | 90 | AC-8.2 | PROPOSAL |
+| jobs.empty.good | Empty | Good matches tab | Jobs that fit your profile appear here. Add a job link above or set up alerts. | 90 | AC-8.2 | PROPOSAL |
 | jobs.empty.notMatch | Empty | Not a match tab | Jobs Eve rules out appear here, with the reason. | 60 | status-words.feature PENDING-COPY | PROPOSAL |
-| jobs.empty.all | Empty | All tab | Every job Eve finds or you paste appears here. Paste one on Home to start. | 90 | AC-8.2 | PROPOSAL |
+| jobs.empty.all | Empty | All tab | Every job Eve finds or you paste appears here. Add a job link above to start. | 90 | AC-8.2 | PROPOSAL |
 | posting.detail.applyOnSite | Detail line | Unsupported Application System | You'll apply on the employer's site | 44 | status-words.feature | EXACT |
 
 #### Status words
