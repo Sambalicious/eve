@@ -3,6 +3,7 @@ import { http } from "msw"
 import { describe, expect, it } from "vitest"
 
 import { JOB_POSTING_LINKS_PATH } from "@eve/contracts"
+import { hiringCopy } from "@/entities/stack-post"
 import { apiErrorResponse, server } from "@/shared/testing"
 import { checkLink, openCheck, openHiring } from "./hiring-view-helpers"
 
@@ -10,7 +11,8 @@ import { checkLink, openCheck, openHiring } from "./hiring-view-helpers"
  * The Check this job dialog (EPIC-0011 owner decision, follow-ups): it reports a
  * failed request in place, as the Add a job link dialog does, and it cannot be
  * dismissed while that request is in flight. Its header stays put and its body
- * scrolls, capped at the viewport height.
+ * scrolls, capped at the viewport height. The header also carries the help line
+ * as the dialog description, which is the link field's one description.
  */
 const FAILED_JOB = "Couldn't check the job. Nothing changed. Try again."
 const GREENHOUSE = "https://boards.greenhouse.io/acme/jobs/4012345"
@@ -42,6 +44,31 @@ describe("Check this job dialog follow-ups", () => {
     expect(within(dialog).getByRole("textbox", { name: "Job title" })).toHaveValue("Senior Frontend Engineer")
     expect(within(dialog).getByRole("textbox", { name: "Company" })).toHaveValue("Globex")
     expect(within(toasts()).queryByText(FAILED_JOB)).not.toBeInTheDocument()
+  })
+
+  it("shows the help once inside the dialog, as the link field's only description", async () => {
+    openHiring()
+    const dialog = await openCheck()
+
+    // Exactly one of the two help variants is in the popup: the description under
+    // the title, not a second copy the form repeats.
+    const shown = [hiringCopy.checkHelp, hiringCopy.checkHelpSolo].flatMap((help) =>
+      within(dialog).queryAllByText(help, { exact: true })
+    )
+    expect(shown).toHaveLength(1)
+    const [description] = shown
+    expect(description).toBeVisible()
+    expect(description.getAttribute("data-slot")).toBe("dialog-description")
+    const help = description.textContent ?? ""
+
+    // The field's description is that element and nothing outside the popup.
+    const field = within(dialog).getByRole("textbox", { name: "Application link" })
+    const ids = (field.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)
+    expect(ids).toHaveLength(1)
+    expect(document.getElementById(ids[0]!)).toBe(description)
+    expect(dialog.contains(document.getElementById(ids[0]!))).toBe(true)
+    // What a screen reader announces with the field is the text on screen.
+    expect(within(dialog).getByRole("textbox", { name: "Application link", description: help })).toBe(field)
   })
 
   it("a request in flight cannot be dismissed: Escape and the disabled Close do nothing", async () => {

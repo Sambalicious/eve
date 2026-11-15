@@ -2,7 +2,13 @@ import { useCallback, useId, useState } from "react"
 
 import { hiringCopy as h } from "@/entities/stack-post"
 import { Button } from "@/shared/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog"
 import { Section } from "@/shared/ui/section"
 import { PasteJobLinkForm } from "./paste-job-link-form"
 
@@ -14,12 +20,19 @@ export const CHECK_THIS_JOB_SECTION_ID = "check-this-job"
  * opens in a dialog from one button instead of sitting inline. `hintShown` is true
  * only while the Hiring search links note C-HP-HINT is on screen (Phase 1); until
  * then, and in every other state, the help is C-HP-CHECK-HELP-SOLO.
+ *
+ * The help line is also the dialog's `DialogDescription`, in its pinned header, so
+ * a sighted Candidate reads it while the form is open: the section copy sits
+ * behind the scrim. The link field's `aria-describedby` points at that in-dialog
+ * description and at nothing outside the popup, so the accessible description is
+ * the text on screen.
  */
 export function CheckThisJobSection({
   hintShown = false,
 }: {
   hintShown?: boolean
 }) {
+  const help = hintShown ? h.checkHelp : h.checkHelpSolo
   const helpId = useId()
   const [open, setOpen] = useState(false)
   const [isPending, setIsPending] = useState(false)
@@ -31,9 +44,7 @@ export function CheckThisJobSection({
     <Section
       id={CHECK_THIS_JOB_SECTION_ID}
       title={h.checkTitle}
-      description={
-        <p id={helpId}>{hintShown ? h.checkHelp : h.checkHelpSolo}</p>
-      }
+      description={<p>{help}</p>}
       headingProps={{ tabIndex: -1 }}
     >
       <Button onClick={() => setOpen(true)}>{h.checkOpen}</Button>
@@ -41,6 +52,9 @@ export function CheckThisJobSection({
         <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md">
           <DialogHeader className="flex-none">
             <DialogTitle>{h.checkTitle}</DialogTitle>
+            <DialogDescription id={helpId} className="text-pretty">
+              {help}
+            </DialogDescription>
           </DialogHeader>
           <div
             data-slot="check-this-job-body"

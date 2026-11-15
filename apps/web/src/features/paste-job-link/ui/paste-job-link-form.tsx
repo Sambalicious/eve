@@ -54,8 +54,8 @@ const EMPTY: PasteFields = { link: "", description: "", title: "", company: "" }
  * - `check`: Check this job (Hiring view, EPIC-0007 design-spec r1 H4, H5). It
  *   adds the linkedin.com warning (D7), the created result line, a read-only
  *   field while sending, and clears its result lines when the field is edited.
- *   Its help is the section description, linked by `describedBy`. Inside the
- *   Check dialog (`dialog`) a failed request shows C-ERR-2 in place of a toast.
+ *   Its help is the Check dialog's description, linked by `describedBy`. Inside
+ *   the Check dialog (`dialog`) a failed request shows C-ERR-2 in place of a toast.
  *
  * EPIC-0010 design r1 B1: every placement also offers "Add the job description"
  * (closed on load). Open, the panel adds the description, Job title and Company,
