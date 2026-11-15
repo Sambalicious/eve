@@ -117,73 +117,11 @@ pnpm check:changed --list               # show the diff it would use, then stop
 
 ## Software factory
 
-The AI team's controller lives in [`factory/`](factory/PROTOCOL.md). To use this
-checkout as a shared factory from another project, start with
-[`factory/EXTERNAL.md`](factory/EXTERNAL.md): it defines `FACTORY_ROOT`,
-`PROJECT_ROOT`, and `RUN_ROOT`, version pinning, and path boundaries. To point an
-agent at it, add this to the file your client loads and replace the checkout path:
-
-```text
-When I ask to use the AI team from https://github.com/Sambalicious/ai-workflow,
-read /absolute/path/to/ai-team/factory/EXTERNAL.md first.
-Use /absolute/path/to/ai-team as FACTORY_ROOT and this project's root as PROJECT_ROOT.
-Confirm a separate private RUN_ROOT for the task using that entry.
-Follow the target's rules and the scope of my actual request.
-If the checkout is unavailable, stop and ask before creating one.
-```
-
-## The team's skills
-
-Each skill's body loads on demand. The description is what the agent sees until it does.
-
-- [`.agents/skills/animate/SKILL.md`](.agents/skills/animate/SKILL.md)
-- [`.agents/skills/animation-performance/SKILL.md`](.agents/skills/animation-performance/SKILL.md)
-- [`.agents/skills/animation-vocabulary/SKILL.md`](.agents/skills/animation-vocabulary/SKILL.md)
-- [`.agents/skills/apple-design/SKILL.md`](.agents/skills/apple-design/SKILL.md)
-- [`.agents/skills/ask-sonner/SKILL.md`](.agents/skills/ask-sonner/SKILL.md)
-- [`.agents/skills/blast-radius/SKILL.md`](.agents/skills/blast-radius/SKILL.md)
-- [`.agents/skills/break-ui/SKILL.md`](.agents/skills/break-ui/SKILL.md)
-- [`.agents/skills/clean-code/SKILL.md`](.agents/skills/clean-code/SKILL.md)
-- [`.agents/skills/clean-code-principles/SKILL.md`](.agents/skills/clean-code-principles/SKILL.md)
-- [`.agents/skills/code-review/SKILL.md`](.agents/skills/code-review/SKILL.md)
-- [`.agents/skills/codebase-design/SKILL.md`](.agents/skills/codebase-design/SKILL.md)
-- [`.agents/skills/company-brain/SKILL.md`](.agents/skills/company-brain/SKILL.md)
-- [`.agents/skills/diagnosing-bugs/SKILL.md`](.agents/skills/diagnosing-bugs/SKILL.md)
-- [`.agents/skills/dispatch-worker/SKILL.md`](.agents/skills/dispatch-worker/SKILL.md)
-- [`.agents/skills/domain-modeling/SKILL.md`](.agents/skills/domain-modeling/SKILL.md)
-- [`.agents/skills/emil-design-eng/SKILL.md`](.agents/skills/emil-design-eng/SKILL.md)
-- [`.agents/skills/factory-loop/SKILL.md`](.agents/skills/factory-loop/SKILL.md)
-- [`.agents/skills/find-animation-opportunities/SKILL.md`](.agents/skills/find-animation-opportunities/SKILL.md)
-- [`.agents/skills/grill-with-docs/SKILL.md`](.agents/skills/grill-with-docs/SKILL.md)
-- [`.agents/skills/grilling/SKILL.md`](.agents/skills/grilling/SKILL.md)
-- [`.agents/skills/hand-off/SKILL.md`](.agents/skills/hand-off/SKILL.md)
-- [`.agents/skills/impeccable/SKILL.md`](.agents/skills/impeccable/SKILL.md)
-- [`.agents/skills/improve-animations/SKILL.md`](.agents/skills/improve-animations/SKILL.md)
-- [`.agents/skills/mobile-native/SKILL.md`](.agents/skills/mobile-native/SKILL.md)
-- [`.agents/skills/nestjs-best-practices/SKILL.md`](.agents/skills/nestjs-best-practices/SKILL.md)
-- [`.agents/skills/pick-ui-library/SKILL.md`](.agents/skills/pick-ui-library/SKILL.md)
-- [`.agents/skills/principle-build-the-lever/SKILL.md`](.agents/skills/principle-build-the-lever/SKILL.md)
-- [`.agents/skills/principle-guard-the-context-window/SKILL.md`](.agents/skills/principle-guard-the-context-window/SKILL.md)
-- [`.agents/skills/principle-prove-it-works/SKILL.md`](.agents/skills/principle-prove-it-works/SKILL.md)
-- [`.agents/skills/principle-separate-before-serializing-shared-state/SKILL.md`](.agents/skills/principle-separate-before-serializing-shared-state/SKILL.md)
-- [`.agents/skills/principle-sequence-verifiable-units/SKILL.md`](.agents/skills/principle-sequence-verifiable-units/SKILL.md)
-- [`.agents/skills/principle-type-system-discipline/SKILL.md`](.agents/skills/principle-type-system-discipline/SKILL.md)
-- [`.agents/skills/prototype/SKILL.md`](.agents/skills/prototype/SKILL.md)
-- [`.agents/skills/resolving-merge-conflicts/SKILL.md`](.agents/skills/resolving-merge-conflicts/SKILL.md)
-- [`.agents/skills/review-animations/SKILL.md`](.agents/skills/review-animations/SKILL.md)
-- [`.agents/skills/show-me-your-work/SKILL.md`](.agents/skills/show-me-your-work/SKILL.md)
-- [`.agents/skills/simplify-code/SKILL.md`](.agents/skills/simplify-code/SKILL.md)
-- [`.agents/skills/tdd/SKILL.md`](.agents/skills/tdd/SKILL.md)
-- [`.agents/skills/technical-writing/SKILL.md`](.agents/skills/technical-writing/SKILL.md)
-- [`.agents/skills/triage/SKILL.md`](.agents/skills/triage/SKILL.md)
-- [`.agents/skills/typescript-best-practices/SKILL.md`](.agents/skills/typescript-best-practices/SKILL.md)
-- [`.agents/skills/unslop/SKILL.md`](.agents/skills/unslop/SKILL.md)
-- [`.agents/skills/wizard/SKILL.md`](.agents/skills/wizard/SKILL.md)
-- [`.agents/skills/writing-for-agents/SKILL.md`](.agents/skills/writing-for-agents/SKILL.md)
-
-The orchestrator's rules, including the [role activation policy](AGENTS.md#role-activation-policy),
-live in [AGENTS.md](AGENTS.md), with the procedure in
-[`.agents/reference/orchestrator.md`](.agents/reference/orchestrator.md).
+Eve's tickets are handled by the AI team that runs from the shared ai-team checkout, not from
+this repository. `.agents/tickets.json` holds the labels that drive it: `factory:approved`
+approves a triaged bug fix and `factory:prd-approved` approves a feature ticket as its PRD.
+Both end in a pull request that a person merges. The project rules for those runs are in
+[AGENTS.md](AGENTS.md).
 
 ## License
 
