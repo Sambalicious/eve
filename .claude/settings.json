@@ -11,6 +11,15 @@
             "command": "node \"$CLAUDE_PROJECT_DIR/scripts/agents/worker-guard.mjs\""
           }
         ]
+      },
+      {
+        "matcher": "mcp__t3-code__delegate_task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/agents/delegate-model-guard.mjs\""
+          }
+        ]
       }
     ]
   }

@@ -359,3 +359,24 @@ Use `agent-browser` for browser automation. Before the first use, run
 `agent-browser skills get core` and follow it. Use it to confirm UI changes in
 `apps/web` work in a real browser (open the dev server, `snapshot -i`, act on refs,
 check `console` and `errors`) before reporting a frontend change done.
+
+## Model routing (binding for every harness)
+
+This is the policy. Do not substitute your own judgment about which model is "better" for a task.
+
+| Work | Provider / model | Notes |
+|---|---|---|
+| Implementation, tests, fixes, refactors, migrations, auth, RLS and secrets code | `opencode` / `opencode-go/deepseek-v4.1-flash`, variant `high` | The worker tier. Risk or size of the task is not a reason to use a bigger model. |
+| Read-only exploration, repo maps, check runs (the "swarm" tier) | Same Flash model | Never Haiku, including the native `Explore` agent type. |
+| Contract and design settlement, security design review, adversarial review, advisor | `claude-opus-5-5` | Only for roles `design`, `review`, `research`. Never implementation. |
+| Rare top tier: the hardest design or review question Opus could not settle | `claude-fable-5-2` | Rarely. Same roles as Opus. |
+| Orchestration, scoping, review of diffs, the one escalation fix after a failed Flash rewrite | `claude-sonnet-5-5` (the lead) | The lead does not author features. |
+
+The only models in use are Flash, Sonnet, Opus and, rarely, Fable.
+
+Rules:
+- Dispatch with `delegate_task` (call `orchestrator_capabilities` once per thread first). Do not use a background `Agent` for implementation.
+- Never use `opencode-go/deepseek-v4-pro`, for any task, even with a reason. Any other model needs the user's explicit approval in this conversation before the call. Asking is the default; deviating silently is a defect.
+- Escalate only after one failed Flash rewrite: send exactly one specific rewrite to Flash, then fix it on the lead tier, and consult Opus only if that also fails. Record each escalation in `metrics.md`.
+- Workers commit small and often. Never leave work uncommitted in a worktree.
+- Enforcement: `.claude/settings.json` runs `scripts/agents/delegate-model-guard.mjs` before every `delegate_task` call and blocks any other target. `EVE_ALLOW_LEAD=1` is a deliberate override that only the user may request.
