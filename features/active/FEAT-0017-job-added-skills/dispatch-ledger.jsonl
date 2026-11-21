@@ -1,0 +1,5 @@
+{"round":"0","role":"product-manager","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/prd.md","state":"done","at":"2026-11-21T05:24:54.184Z"}
+{"round":"1","role":"product-manager","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/prd.r1.md","state":"done","at":"2026-11-21T05:29:59.586Z"}
+{"round":"0","role":"spec-writer","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/gherkin","state":"done","at":"2026-11-21T05:34:38.387Z"}
+{"round":"0","role":"architect","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/architecture.md","state":"done","at":"2026-11-21T05:34:38.414Z"}
+{"round":"0","role":"designer-spec","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/design-spec.md","state":"done","at":"2026-11-21T05:41:16.756Z"}
