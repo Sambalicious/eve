@@ -3,5 +3,5 @@
 {"round":"0","role":"spec-writer","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/gherkin","state":"done","at":"2026-11-21T05:34:38.387Z"}
 {"round":"0","role":"architect","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/architecture.md","state":"done","at":"2026-11-21T05:34:38.414Z"}
 {"round":"0","role":"designer-spec","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/design-spec.md","state":"done","at":"2026-11-21T05:41:16.756Z"}
-{"round":"0","role":"api-contract","tier":"advisor","model":"claude-opus-5-5","artifact":"features/active/FEAT-0017-job-added-skills/api-contract.md","state":"running","at":"2026-11-21T05:47:07.939Z"}
+{"round":"0","role":"api-contract","tier":"advisor","model":"claude-opus-5-5","artifact":"features/active/FEAT-0017-job-added-skills/api-contract.md","state":"done","at":"2026-11-21T05:47:07.939Z"}
 {"round":"0","role":"copywriter","tier":"lead","model":"claude-sonnet-5-5","artifact":"features/active/FEAT-0017-job-added-skills/copy-deck.md","state":"done","at":"2026-11-21T05:47:07.964Z"}

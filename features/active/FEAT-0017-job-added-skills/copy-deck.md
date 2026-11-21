@@ -106,7 +106,7 @@ Tone by context:
 | `C-AF-56` | Field error | Over 300 characters | That is {n} characters. The limit is 300. | 41 chars, 8 words / 12 words | AC 2.5 | Count in the message; the text is kept for correction. |
 | `C-AF-57` | Inline alert | Changed elsewhere | This job's facts changed elsewhere. The list is refreshed. Check it, then save again. | 85 chars, 14 words / 20 words | AC 4.5 | Typed text is kept. |
 | `C-AF-58` | Inline alert, with a Try again button | Network or server failure (ticks, add, edit, remove, confirm) | Eve couldn't save that. Nothing you entered was lost. Try again. | 64 chars, 11 words / 16 words | none | Button label "Try again" (2 words). Eve is the actor. |
-| `C-AF-59.contact` | Field error | Contact detail in the text | Leave out emails, phone numbers and links. | 42 chars, 7 words / 14 words | AC 3.2, 9.4 | Exact list of what counts as a contact detail is the Architect's; widen this wording if it covers more. |
+| `C-AF-59.contact` | Field error | Contact detail in the text | Leave out emails, phone numbers, links and your address. | 56 chars, 9 words / 14 words | AC 3.2, 9.4 | Exact list of what counts as a contact detail is the Architect's; widen this wording if it covers more. |
 | `C-AF-59.duplicate` | Field error | Same text as another fact | That is already added for this job. | 35 chars, 7 words / 14 words | AC 2.5 | One-liner duplicate. |
 | `C-AF-59.duplicate.term` | List or row error | Ticked term already added | {term} is already added. | 24 chars, 4 words / 14 words | AC 1.9 | Gherkin placeholder kept verbatim. |
 | `C-AF-59.role` | Field error | No role chosen | Choose a role. | 14 chars, 3 words / 14 words | AC 2.1 | Same as C-AF-46 without the verb change. |
@@ -204,3 +204,17 @@ All quoted placeholder messages in `gherkin/` and their outcome. Text not listed
 ## TL;DR for downstream agents
 
 The deck is `features/active/FEAT-0017-job-added-skills/copy-deck.md`. Keys are authoritative: Frontend references `C-AF-n` (and `.variant`), never prose. It fills all 89 slots, with 113 string rows because plurals, modes and the seven `error.*` messages each have a row; `C-AF-8` is reserved and renders nothing. Every PRD, OD and Gherkin fixed string is reused exactly, including the Affirmation text, "skill only" (lowercase), "Added skills used" (OD-16), the stale notice and the two Match labels. Nothing in the deck suggests aspiration: the only appearance of "learn" is the Affirmation's own negation. QA: the table "Placeholder text now final" lists the one Gherkin assertion that changes (C-AF-51 gained a second sentence) and the one that is dropped (the "Strong only with added facts" marker). Still pending: two `BLOCKER[designer]` items (the 6-word Add button, the API-only "Tick at least one term." message), one `BLOCKER[spec-writer]` cleanup, and the contact-detail wording check with the Architect. None blocks implementation of the other slots.
+
+## Addendum r1: strings the API contract needs (lead, 2026-11-21)
+
+Written by the orchestrator to close the contract's BLOCKER[copywriter]; same voice as the FEAT-0009 deck
+(`reason.*` keys there). C-AF-59.contact widened to match `containsContactDetail` (emails, phone-like
+digit runs, and the Candidate's own identifying contact lines: address, profile links, hosts).
+
+| Key | Location | Trigger | Final string | Notes |
+|---|---|---|---|---|
+| `C-AF-90` `reason.skillOnlyInBullet` | Blocked alert reason (FEAT-0009 card) | Block cause `skill_only_in_bullet` | Part of the {document} used a skill you added with only a tick as if it were work at a job, so the Application didn't go ahead. | Says the rule, not a missing fact. A one-liner tied to a role is the fix; no add-a-fact action (hidden for this cause). |
+| `C-AF-91` `reason.addedFactHedge` | Blocked alert reason | Block cause `added_fact_hedge` | Part of the {document} described an added skill as something you're learning or familiar with, which your fact doesn't say, so the Application didn't go ahead. | OD-2. No add-a-fact action for this cause. |
+| `C-AF-59.characters` | Field error | `invalid_characters` | Remove hidden or control characters from this text. | |
+| `C-AF-92` `profile.draftUnavailable` | Row note | Save-to-profile outcome `draft_unavailable` | Saved to this job only: your Career Profile can't take a draft right now. | Mirrors C-AF-29. |
+| `C-AF-93` `profile.failed` | Row note | Save-to-profile outcome `failed` | Saved to this job only: adding it to your Career Profile failed. You can add it there yourself. | |

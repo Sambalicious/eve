@@ -21,7 +21,7 @@ Match is recomputed with them and can lift an Override Application to strong, wh
 | Architecture | `architecture.md` | Migration 0042, `ADDED_FACTS_ENABLED`, `Public routes changed: no` |
 | Design spec | `design-spec.r1.md` | 89 copy slots `C-AF-1..89`; `design-spec.md` superseded (OD-16 marker) |
 | Copy deck | `copy-deck.md` | 89 slots, 113 rows |
-| API contract | `api-contract.md` | pending (advisor tier) |
+| API contract | `api-contract.md` | v1.32.0, deviations accepted below |
 | Threat model | `threat-model.md` | pending |
 | Dispatch ledger | `dispatch-ledger.jsonl` | cap 14 Claude dispatches (OD-15) |
 
@@ -55,3 +55,13 @@ implementation starts only after the [5e] test files exist.
 - "Tick at least one term.": API-only message, no web slot needed.
 - Gherkin: "Strong only with added facts" sample assertions rewritten to OD-16; C-AF-51 final string applied.
 - Contact-detail error wording ("emails, phone numbers and links") goes to the API contract / backend to match `containsContactDetail`; open until the contract confirms.
+
+## API contract deviations from architecture.md, lead acceptance (2026-11-21)
+
+`api-contract.md` (v1.32.0) is authoritative where it differs from `architecture.md`. Accepted as written:
+A-1 flag off → `404 not_found`; A-4 `submit_claimed`/`submitting` are busy, not frozen; A-5 separate
+`added_facts_busy`; A-6 confirmation columns kept on fact change (counted only when version matches, enables
+"voided"); A-7 `role_snapshot jsonb`; A-8 `added_fact_hedge` own block cause; A-9 `term_not_a_gap` absorbs
+`unknown_term`, `invalid_characters` added; A-10 `postingGaps {available, terms}`. Copy for the new causes and
+codes: copy-deck.md "Addendum r1" (C-AF-90..93, C-AF-59.characters). Scenario count: 322 (README's 323 is
+one high); QA to recount and check the map's owner column.
