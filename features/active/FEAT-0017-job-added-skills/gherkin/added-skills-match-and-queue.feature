@@ -403,44 +403,38 @@ Feature: Added facts count toward an Application's Match, and a posting lifted b
     Then the Override is still recorded
 
   # ══════════════════════════════════════════════════════════════
-  Rule: An Application whose strong Match depends on added facts may be an Activation Gate sample, marked on the review screen (AC 7.9, OD-8)
+  Rule: Activation Gate sample rules are unchanged; a sample whose documents cite added facts is marked "Added skills used" (AC 7.9, OD-16)
   # ══════════════════════════════════════════════════════════════
 
   @happy @ac-7.9
-  Scenario: The review screen marks it and lists the facts
+  Scenario: A sample whose documents cite added facts is marked and lists them
     Given the Activation Gate has not passed
-    And the Application is confirmed with added facts and is chosen as an Activation Gate sample
+    And a ranked Application with a strong Posting Match is chosen as an Activation Gate sample
+    And its current documents cite 2 of its added facts
     When the Candidate opens the review screen
-    Then the sample is marked "Strong only with added facts"
-    And the screen lists its added facts
+    Then the sample is marked "Added skills used"
+    And the screen lists the 2 cited added facts
     And the screen shows its documents as usual
 
   @happy @ac-7.9
-  Scenario: A sample strong on the Career Profile alone is not marked
+  Scenario: A sample with added facts its documents do not cite is not marked
     Given the Activation Gate has not passed
-    And a sample's Posting Match is 8/10 and it has added facts
+    And a chosen sample has added facts but its current documents cite none of them
     When the Candidate opens the review screen
-    Then that sample is not marked "Strong only with added facts"
+    Then that sample is not marked "Added skills used"
 
   @permission @ac-7.9
-  Scenario: An Override is still never an Activation Gate sample
+  Scenario: An Override is still never an Activation Gate sample, even when added facts lift it
     Given the Activation Gate has not passed
     And the Application has an Override and added facts that lift its Application Match to 8/10
     When the Activation Gate chooses its samples
     Then that Application is not chosen as a sample
 
-  @sad @ac-7.9
-  Scenario: A sample that depends on added facts is not chosen before the Candidate confirms it
-    Given the Activation Gate has not passed
-    And the Application's strong Match depends on added facts and is not confirmed
-    When the Activation Gate chooses its samples
-    Then that Application is not chosen as a sample
-
-  @sad @ac-7.9 @ac-7.7
-  Scenario: A change to the facts of a chosen sample voids its confirmation and the sample must be reviewed again
-    Given the Application is a chosen sample whose strong Match depends on added facts
+  @sad @ac-7.9 @ac-4.5
+  Scenario: Changing the added facts of a chosen sample makes its documents stale and not approvable
+    Given a chosen sample whose current documents cite added facts
     When the Candidate removes an added fact
-    Then the sample is no longer ready for review
+    Then the sample's documents are stale
     And the review screen shows no stale documents as approvable
 
   @happy @ac-7.9

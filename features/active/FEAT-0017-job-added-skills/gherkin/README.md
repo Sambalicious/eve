@@ -43,12 +43,12 @@ Every PRD acceptance criterion has at least one scenario, and each one has at le
 - **BLOCKER[architect]** (AC 3.3): the phrase list is the Architect's. Whether "learning platform" matches "learning" is open (`one-liners`, "A real-experience sentence that merely contains a similar word").
 - **BLOCKER[architect]** (AC 5.4): a mixed citation (skill-only fact plus a profile fact in one cover-letter line) has an open outcome (`documents-truth-guard`).
 - **BLOCKER[architect]** (AC 7.2): whether a one-word skill-only term backs a multi-word requirement that contains it (`match-and-queue`, "library" scenario). Written as backed.
-- AC 7.9: the PRD does not say whether an unconfirmed lifted Application may be chosen as an Activation Gate sample. I wrote "not chosen before the Candidate confirms it", and "a change to a chosen sample voids it". Product Manager to confirm.
+- AC 7.9: superseded by OD-16 (run-brief.md): sample rules unchanged, Overrides never samples, "Added skills used" marks samples whose documents cite added facts. Scenarios rewritten 2026-11-21.
 - AC 4.3: I read "any state where the submit step ran" as including submission state `blocked` after the submit step ran, and as not allowing "un-mark manual completion" to unfreeze. Neither is stated.
 - AC 1.2: a tick of a term that is not in the Application's gap list is refused (my reading of "the gap term it answers"). A multi-tick save with one refused term stores none (all-or-nothing). Both are assumptions.
 - AC 6.3: in a multi-tick save with room for one more draft fact, I wrote that the Application keeps both and the page says which one stayed on this job only. The PRD gives the single-fact case only.
 - AC 2.5: a one-liner whose text equals a skill-only fact's text is refused as a duplicate (the PRD names "another added fact's text").
 - AC 7.6: the tap on a stale Application does not queue it (follows 5.7). The PRD does not say whether the action is hidden or refused.
 - AC 9.1: the "12 months minus 1 day" expiry boundary is my reading of "12-month expiry".
-- Message copy: only the strings the PRD quotes are exact ("Say what you did with {term}.", "Write only what you have done.", the draft-full message, the stale notice, the Match labels, the outreach note, "Submit with your added skills", "Strong only with added facts"). All others are Copywriter placeholders.
+- Message copy: only the strings the PRD quotes are exact ("Say what you did with {term}.", "Write only what you have done.", the draft-full message, the stale notice, the Match labels, the outreach note, "Submit with your added skills", "Added skills used"). All others are Copywriter placeholders.
 - Format: the folder follows the FEAT-0014 Gherkin style, not the `specs/S<nn>` Markdown of `.agents/spec-writer.md`, so `spec-check.mjs` was not run.

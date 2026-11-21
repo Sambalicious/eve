@@ -104,7 +104,7 @@ Feature: The Candidate ticks the posting gap terms they have really used
   @validation @ac-1.2
   Scenario: A term that is not a gap term of this Application cannot be ticked
     When a request ticks the term "Kubernetes" as a skill-only fact for that Application
-    Then the request is refused with the message "That term is not in this job's list."
+    Then the request is refused with the message "That term is not in this job's list. The list is refreshed."
     And no added fact is stored
 
   @validation @ac-1.2
@@ -232,7 +232,7 @@ Feature: The Candidate ticks the posting gap terms they have really used
   Scenario: A tick request on an Application with no ATS result is refused
     Given the Candidate has the Application "Platform Engineer" at "Contoso Ltd" in state "prepared" with no documents
     When a request ticks the term "Figma" as a skill-only fact for that Application
-    Then the request is refused with the message "That term is not in this job's list."
+    Then the request is refused with the message "That term is not in this job's list. The list is refreshed."
     And no added fact is stored
 
   # ══════════════════════════════════════════════════════════════

@@ -1,0 +1,50 @@
+# FEAT-0017 Job added skills: CURRENT
+
+Last refreshed 2026-11-21 by the orchestrator, after design spec. Branch `feat-0017/job-added-skills`
+(off main `2873d07b`). Older files are superseded; open one only when a task names it.
+
+## What this feature is
+
+The Candidate can add real experience to one Application from its detail page: tick gap terms from the
+ATS card's "Not in your profile" list (skill-only facts), or write a one-liner tied to a Career Profile
+role. Documents may cite them; the truth guard still requires every line to cite a fact. Application
+Match is recomputed with them and can lift an Override Application to strong, which then queues on one
+"Submit with your added skills" tap.
+
+## Latest artifacts (authoritative)
+
+| Artifact | File | Notes |
+|---|---|---|
+| Run brief + owner decisions | `run-brief.md` | OD-1 to OD-19 bind and override the PRD, gherkin and design where they differ |
+| PRD | `prd.r1.md` | `prd.md` superseded |
+| Gherkin | `gherkin/` (README.md first) | 323 scenarios, 7 files |
+| Architecture | `architecture.md` | Migration 0042, `ADDED_FACTS_ENABLED`, `Public routes changed: no` |
+| Design spec | `design-spec.r1.md` | 89 copy slots `C-AF-1..89`; `design-spec.md` superseded (OD-16 marker) |
+| Copy deck | `copy-deck.md` | pending |
+| API contract | `api-contract.md` | pending (advisor tier) |
+| Threat model | `threat-model.md` | pending |
+| Dispatch ledger | `dispatch-ledger.jsonl` | cap 14 Claude dispatches (OD-15) |
+
+## Key decisions (see run-brief.md for full text)
+
+- Skill-only fact: tick of a posting gap term; only resume Skills lines and skill-only letter paragraphs
+  may cite it (hard fail `skill_only_in_bullet`). One-liner: ≤300 chars, names its term when tied to a gap,
+  prints under its chosen role (OD-5, OD-9, OD-13).
+- Limits: 10 one-liners, 40 total (OD-11). Per-fact "also save to my profile", off by default (OD-6).
+- Match: skill-only backs a requirement only when the requirement names it; one-liners by stem-overlap
+  (OD-12, OD-19). Lifted Override Application queues on one tap; any fact change voids it (OD-7, OD-17).
+- Activation Gate: sample rules unchanged; "Added skills used" label when documents cite added facts (OD-16).
+- Emails: added-fact text only in the Confirmed Submission email (OD-18). Outreach keeps Career Profile only.
+- Designer open questions resolved: no confirm dialog (OD-7/OD-17 make the tap the confirmation); the
+  blocked-alert "Add a fact about {term}" button amends FEAT-0009's "no actions" rule (OD-10); the extra tap
+  to write a sentence from the Added list is accepted.
+
+## Roles
+
+Enabled: PM, Spec, Architect, Designer, Copywriter, Backend, Frontend, QA, DevOps, Security, code review.
+SEO skipped (no public routes). Growth, Data, Pentester, Release Manager disabled; run ends at `VERIFIED`.
+
+## Next step
+
+API contract (advisor) and Copywriter in parallel; then threat model, DevOps, QA authoring [5e] on Flash;
+implementation starts only after the [5e] test files exist.

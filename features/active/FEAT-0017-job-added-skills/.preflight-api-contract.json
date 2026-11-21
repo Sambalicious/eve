@@ -1,0 +1,6 @@
+{
+  "role": "api-contract",
+  "tier": "advisor",
+  "model": "anthropic/claude-opus-5-5",
+  "at": "2026-11-21T05:47:06.377Z"
+}
