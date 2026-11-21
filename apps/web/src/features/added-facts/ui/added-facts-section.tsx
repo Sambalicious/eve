@@ -99,12 +99,15 @@ export function AddedFactsSection({
   }
 
   async function submitAdd(values: AddedFactFormValues) {
+    // Opened from the blocked alert: after saving, focus returns to that button (blueprint 4).
+    const fromAlert = open === null && alertForm !== null
     const result = await onAdd(values)
     if (result.ok) {
       saveNotes(result.value)
       announce(addedFactsCopy.announce.saved)
       closeForm()
-      focusRow(result.value.profileSave[0]?.factId ?? null)
+      if (fromAlert) window.requestAnimationFrame(() => document.getElementById("document-blocked-add-fact")?.focus())
+      else focusRow(result.value.profileSave[0]?.factId ?? null)
     }
     return result
   }

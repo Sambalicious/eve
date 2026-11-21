@@ -99,7 +99,7 @@ export function DocumentBlockedAlert({ document, claim, cause, terms, moreTerms,
           </p>
         )}
         {showsAddFact && (
-          <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => onAddFact?.(addFactTerm)}>
+          <Button id="document-blocked-add-fact" type="button" variant="ghost" size="sm" className="w-fit" onClick={() => onAddFact?.(addFactTerm)}>
             {addFactTerm === null ? applicationCopy.blocked.addFact : applicationCopy.blocked.addFactAbout(addFactTerm)}
           </Button>
         )}
