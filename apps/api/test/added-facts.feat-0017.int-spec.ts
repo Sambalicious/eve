@@ -2609,9 +2609,11 @@ describe("QA FEAT-0017: Match and queue rules the rewrite adds (@ac-7.1, @ac-7.2
     await addFacts(id, [{ kind: "skill_only", term: "CI/CD pipelines", affirmed: true }], 0).expect(200)
     await addFacts(id, [{ kind: "one_liner", text: "Owned the CI/CD pipelines at Acme", roleSectionId: "sec-exp-2", affirmed: true }], 1).expect(200)
     const view = await getView(id)
-    expect(view.match?.covers).toEqual(expect.arrayContaining([
-      { group: "core", requirement: "Own the CI/CD pipelines", factId: expect.any(String), kind: "one_liner" },
-    ]))
+    // Both facts cover the requirement by the one rule; which of them is reported depends on row order (the clock is fixed,
+    // so created_at ties), so the kind is not asserted.
+    expect(view.match?.covers.filter((cover) => cover.requirement === "Own the CI/CD pipelines")).toEqual([
+      { group: "core", requirement: "Own the CI/CD pipelines", factId: expect.any(String), kind: expect.stringMatching(/^(one_liner|skill_only)$/) },
+    ])
     // One requirement, two facts: the requirement is counted once.
     expect(view.match?.withAdded.covered).toBe(4)
   })
