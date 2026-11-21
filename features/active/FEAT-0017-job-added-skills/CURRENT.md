@@ -74,3 +74,11 @@ one high); QA to recount and check the map's owner column.
 - to the backend build brief: `deleteDetailsLocked` must remove added-fact rows and null the four columns regardless of
   the flag; confirm `submission_state = 'queued'` is the only queue marker rollback (c) clears.
 - to the QA gate: rollback SQL + five zero-counts and an up/down/up migration test, testcontainers, two Candidates.
+
+## Threat model (2026-11-21)
+
+`threat-model.md`: 29 threats, SEC-001..009, 24 controls for the candidate review, overall Medium.
+SEC-001 (A-11 turned off the stale check when the flag is off) accepted by the lead: with the flag off, documents
+whose counter differs and whose `cited` is non-empty stay unsendable; only the lift basis and confirmation are
+flag-gated. Written into `api-contract.r1.md` and `devops-config.r1.md` (worker edit, pending at time of writing).
+QA authoring [5e] started from api-contract.md: its tests for flag-off gating must follow r1.
