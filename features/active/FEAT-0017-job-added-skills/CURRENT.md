@@ -130,3 +130,12 @@ Merged `feat/feat-0017-added-facts-backend` (`cc95c8bc`, merge `b6d36db8`) after
 QA gate [6a] (Sonnet): repair the authored specs (lead-tier rung 3), run them and the affected suites, migration
 up/down/up and rollback test. Then design review [6b], Security [7], code review [8]. DevOps runbook in
 `docs/ops/deploy.md` (worker).
+
+## QA gate [6a] (2026-11-21): FAIL, repair wave 1 dispatched
+
+Merged `feat/feat-0017-qa-gate` (`1cf4eaa6`, merge `92f62ef7`). Authored specs repaired at lead tier; all suites green
+except: e2e 30/40 (tick checkbox accessible name "Figma , I have used this", stray space; BLOCKER[frontend]) and the
+0042 `down()` unbound update under forced RLS (dev only; BLOCKER[backend]). Details: `reviews/test-plan.md` "Gate result".
+Lead decision: `POST …/added-facts/confirm` gets `@ConvertedFeature("submission")` like `/queue` (it is the queue tap,
+OD-17); the contract was silent. Repair wave 1 on Flash covers all three. Open for Security [7]: plain FK on
+`application_id` (api returns 404; pinned `it.fails`). Open for design review: Outreach record keeps the blocked text.
