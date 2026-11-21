@@ -23,6 +23,7 @@ Match is recomputed with them and can lift an Override Application to strong, wh
 | Copy deck | `copy-deck.md` | 89 slots, 113 rows |
 | API contract | `api-contract.md` | v1.32.0, deviations accepted below |
 | Threat model | `threat-model.md` | pending |
+| DevOps | `devops-config.md` | flag api+worker, migration 0042, rollback runbook |
 | Dispatch ledger | `dispatch-ledger.jsonl` | cap 14 Claude dispatches (OD-15) |
 
 ## Key decisions (see run-brief.md for full text)
@@ -65,3 +66,11 @@ A-1 flag off → `404 not_found`; A-4 `submit_claimed`/`submitting` are busy, no
 `unknown_term`, `invalid_characters` added; A-10 `postingGaps {available, terms}`. Copy for the new causes and
 codes: copy-deck.md "Addendum r1" (C-AF-90..93, C-AF-59.characters). Scenario count: 322 (README's 323 is
 one high); QA to recount and check the map's owner column.
+
+## DevOps (2026-11-21)
+
+`devops-config.md`: migration 0042 additive, flag `ADDED_FACTS_ENABLED` ("1" = on) api + worker only, web keys off
+`addedFacts` presence; e2e global-setup sets it to "1". Carried blockers, routed:
+- to the backend build brief: `deleteDetailsLocked` must remove added-fact rows and null the four columns regardless of
+  the flag; confirm `submission_state = 'queued'` is the only queue marker rollback (c) clears.
+- to the QA gate: rollback SQL + five zero-counts and an up/down/up migration test, testcontainers, two Candidates.
