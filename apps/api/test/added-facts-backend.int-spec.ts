@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { INestApplication } from "@nestjs/common"
+import { Logger, type LoggerService } from "@nestjs/common"
 import {
   applicationAddedFactPath,
   applicationAddedFactsConfirmPath,
@@ -47,6 +48,16 @@ let invitee: SignedInCandidate
 let inviteeId: string
 let storage: string
 const clock = new TestClock("2026-11-21T09:00:00.000Z")
+
+/** Every Nest log line, for the SEC-R05 marker check: added text must never reach a log. */
+const logs: string[] = []
+const capture: LoggerService = {
+  log: (message: unknown, ...rest: unknown[]) => void logs.push([message, ...rest].map(String).join(" ")),
+  warn: (message: unknown, ...rest: unknown[]) => void logs.push([message, ...rest].map(String).join(" ")),
+  error: (message: unknown, ...rest: unknown[]) => void logs.push([message, ...rest].map(String).join(" ")),
+  debug: (message: unknown, ...rest: unknown[]) => void logs.push([message, ...rest].map(String).join(" ")),
+  verbose: (message: unknown, ...rest: unknown[]) => void logs.push([message, ...rest].map(String).join(" ")),
+}
 
 const POSTING = {
   applicationUrl: "https://boards.greenhouse.io/northwind/jobs/1701",
@@ -114,7 +125,21 @@ const LIFTING = [
   { kind: "one_liner" as const, text: "Wrote frontend testing notes at Acme" },
 ]
 
+/** A valid generated document set for the fixtures above, and a support verdict for every claim it makes. */
+const GOOD = {
+  resume: { summary: [], experience: [{ heading: { text: "Senior Frontend Engineer, Brightwave Ltd, 2021 to 2024", factIds: ["F2"] }, bullets: [{ text: "Built a React and TypeScript merchant dashboard from scratch to production.", factIds: ["F1"] }] }], skills: [{ text: "React, TypeScript, Figma", factIds: ["F1", "F5"] }], education: [] },
+  coverLetter: { paragraphs: [{ text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] }] },
+}
+const SUPPORTS_ALL = { results: Array.from({ length: 200 }, (_, id) => ({ id, supported: true })) }
+
+/** A valid document set that cites no added fact, for the tests about what reaches the prompt. */
+const PROFILE_ONLY = {
+  resume: { summary: [], experience: [{ heading: { text: "Senior Frontend Engineer, Brightwave Ltd, 2021 to 2024", factIds: ["F2"] }, bullets: [{ text: "Built a React and TypeScript merchant dashboard from scratch to production.", factIds: ["F1"] }] }], skills: [{ text: "React, TypeScript", factIds: ["F1"] }], education: [] },
+  coverLetter: { paragraphs: [{ text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] }] },
+}
+
 beforeAll(async () => {
+  Logger.overrideLogger(capture)
   storage = await mkdtemp(join(tmpdir(), "ja-af-smoke-"))
   markStorageMigratedSync(join(storage, "candidates"))
   database = await startMigratedDatabase()
@@ -124,6 +149,9 @@ beforeAll(async () => {
   const base = { candidateStorageDir: join(storage, "candidates"), anthropic: anthropicConfig(TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL, "claude-sonnet-5-5") }
   app = await createTestApp({ databaseUrl: database.url, clock, config: { ...base, addedFactsEnabled: true } })
   flagOffApp = await createTestApp({ databaseUrl: database.url, clock, config: { ...base, addedFactsEnabled: false } })
+  // `@nestjs/testing`'s compile() replaces the static logger with its own TestingLogger, so the capture
+  // is installed after both modules exist and before any route runs.
+  Logger.overrideLogger(capture)
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
   offCandidate = new SignedInCandidate(new Browser(flagOffApp, google), candidate.cookie, candidate.csrfToken, candidate.email)
@@ -133,6 +161,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  logs.length = 0
   await app.get(DocumentsService).settled()
   anthropic.install()
   anthropic.reset()
@@ -155,6 +184,7 @@ afterAll(async () => {
   google?.close()
   await database?.stop()
   await rm(storage, { recursive: true, force: true })
+  Logger.overrideLogger(false)
 })
 
 async function posting(overrides: Partial<{ status: "ranked" | "skipped" | "excluded" | "checking"; skipReason: string | null; technologies: string[] }> = {}): Promise<string> {
@@ -452,12 +482,6 @@ describe("FEAT-0017 backend: Application Match, confirmation and the queue", () 
 })
 
 describe("FEAT-0017 backend: generation", () => {
-  const GOOD = {
-    resume: { summary: [], experience: [{ heading: { text: "Senior Frontend Engineer, Brightwave Ltd, 2021 to 2024", factIds: ["F2"] }, bullets: [{ text: "Built a React and TypeScript merchant dashboard from scratch to production.", factIds: ["F1"] }] }], skills: [{ text: "React, TypeScript, Figma", factIds: ["F1", "F5"] }], education: [] },
-    coverLetter: { paragraphs: [{ text: "I built a React and TypeScript merchant dashboard from scratch to production at Brightwave Ltd.", factIds: ["F1"] }] },
-  }
-  const SUPPORTS_ALL = { results: Array.from({ length: 200 }, (_, id) => ({ id, supported: true })) }
-
   it("the prompt lists the added facts by alias, the documents record the counter and the cited set, and generation records it", async () => {
     const { id } = await application({ state: "prepared", documents: false })
     const figma = await insertFact(id, { kind: "skill_only", text: "Figma", term: "Figma" })
@@ -612,5 +636,70 @@ describe("FEAT-0017 backend: SEC-R06 one duplicate key function", () => {
     const refused = await add(id, [{ kind: "one_liner", text: "Worked İstanbul market at Acme", roleSectionId: "sec-exp-2", affirmed: true }], 2)
     expect(refused.status).toBe(422)
     expect(apiErrorResponseSchema.parse(refused.body).error.fieldErrors).toEqual([{ source: "added_facts", field: "text", position: 1, problem: "duplicate" }])
+  })
+})
+
+describe("FEAT-0017 backend: SEC-R05 named tests", () => {
+  it("with the flag off requeueAtsHeld keeps a held Application whose documents cite an added fact", async () => {
+    const held = async (id: string) => {
+      await database.db.updateTable("application").set({ submission_state: "blocked", submission_kind: "automatic", blocked_reason: "ats_below_minimum", blocked_detail: "ATS match 62% is below your minimum of 70%.", blocked_at: clock.now() }).where("id", "=", id).execute()
+    }
+    const stale = await application()
+    const figma = await insertFact(stale.id, { kind: "skill_only", text: "Figma", term: "Figma" })
+    await setDocumentsVersion(stale.id, 0, [], [figma])
+    await held(stale.id)
+
+    const fine = await application()
+    await insertFact(fine.id, { kind: "skill_only", text: "Figma", term: "Figma" })
+    await setDocumentsVersion(fine.id, 0, [], [])
+    await held(fine.id)
+
+    // Lowering the minimum to 0 is the requeue trigger; the same transaction sees both Applications.
+    await offCandidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: 0 }).expect(200)
+    expect(await appRow(stale.id)).toMatchObject({ submission_state: "blocked" })
+    expect(await appRow(fine.id)).toMatchObject({ submission_state: "queued" })
+    await candidate.put("/v1/candidate-settings/ats").send({ minAtsPercent: 40 }).expect(200)
+  })
+
+  it("added-fact text never reaches a log line on add, generate or confirm", async () => {
+    const marker = "MARKERzq7m4rk3rXyZW"
+    const { id } = await application({ postingStatus: "skipped", postingSkip: "weak_core_match" })
+    await setResumeGaps(id, [marker])
+    await add(id, [{ kind: "skill_only", term: marker, affirmed: true }], 0).expect(200)
+    for (const fact of LIFTING) await insertFact(id, fact)
+    anthropic.replyWithObject(PROFILE_ONLY)
+    anthropic.replyWithObject(SUPPORTS_ALL)
+    await candidate.post(`/v1/applications/${id}/documents/generate`).expect(202)
+    await app.get(DocumentsService).settled()
+    await candidate.post(confirmPath(id)).send({ expectedVersion: 5 }).expect(200)
+
+    expect(logs.length).toBeGreaterThan(0)
+    expect(logs.join("\n")).not.toContain(marker)
+    // The text did reach the prompt, so the absence above is about the logs, not about the fact being ignored.
+    expect(JSON.stringify(anthropic.requests)).toContain(marker)
+  })
+
+  it("a one-liner that becomes a contact detail when the header changes is not citable at generation", async () => {
+    const marker = "Mentored juniors on 12 Marina Road"
+    const address = "12 Marina Road"
+    const { id } = await application({ postingStatus: "skipped", postingSkip: "weak_core_match" })
+    for (const fact of LIFTING) await insertFact(id, fact)
+    await add(id, [{ kind: "one_liner", text: marker, roleSectionId: "sec-exp-2", affirmed: true }], LIFTING.length).expect(200)
+    await candidate.put("/v1/candidate-settings/contact").send({ fullName: "Sam Example", lines: [address] }).expect(200)
+
+    anthropic.replyWithObject(PROFILE_ONLY)
+    anthropic.replyWithObject(SUPPORTS_ALL)
+    await candidate.post(`/v1/applications/${id}/documents/generate`).expect(202)
+    await app.get(DocumentsService).settled()
+
+    const prompt = JSON.stringify(anthropic.requests)
+    // The other added facts were citable, so the prompt really did carry added-fact text.
+    expect(prompt).toContain(LIFTING[0]!.text)
+    expect(prompt).not.toContain(marker)
+    const snapshots = await database.db.selectFrom("tailored_document").select("added_facts").where("application_id", "=", id).execute()
+    expect(snapshots).toHaveLength(2)
+    for (const snapshot of snapshots) expect(JSON.stringify(snapshot.added_facts)).not.toContain(marker)
+    // It is still the Candidate's fact; the header only keeps it out of the documents.
+    expect((await view(id)).facts.map((fact) => fact.text)).toContain(marker)
   })
 })
