@@ -150,7 +150,6 @@ export function AddedFactsSection({
             type="button"
             variant="outline"
             size="sm"
-            aria-disabled={limitReached || undefined}
             onClick={() => {
               setSectionError(null)
               setOpen({ kind: "add", helperTerm: null })
