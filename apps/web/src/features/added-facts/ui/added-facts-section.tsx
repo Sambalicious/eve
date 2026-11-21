@@ -1,5 +1,5 @@
 import { CircleAlert, LoaderCircle, Lock, Tag, TextQuote } from "lucide-react"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import type { AddedFact, AddedFactsView, AddAddedFactsResponse, ProfileSaveOutcome } from "@eve/contracts"
 
@@ -47,6 +47,8 @@ export function AddedFactsSection({
   onRemove,
 }: AddedFactsSectionProps) {
   const [open, setOpen] = useState<OpenForm | null>(null)
+  // The control that opened the inline form, so Cancel and Escape can put focus back on it.
+  const openerRef = useRef<HTMLElement | null>(null)
   const [dismissedRequest, setDismissedRequest] = useState<number | null>(null)
   const [profileNotes, setProfileNotes] = useState<Readonly<Record<string, string>>>({})
   const [sectionError, setSectionError] = useState<Readonly<{ text: string; retry: AddedFact | null }> | null>(null)
@@ -78,6 +80,25 @@ export function AddedFactsSection({
   function closeForm() {
     if (formRequest !== null) setDismissedRequest(formRequest.nonce)
     setOpen(null)
+  }
+
+  /**
+   * Cancel and Escape close the form and put focus back on the control that opened it (design spec
+   * "Focus" and "Interaction patterns"). Save paths keep their own focus target: `focusRow`, or the
+   * blocked alert's button. The alert opens the form from outside this component, so its opener is
+   * looked up by id.
+   */
+  function cancelForm() {
+    const fromAlert = open === null && alertForm !== null
+    const opener = fromAlert ? document.getElementById("document-blocked-add-fact") : openerRef.current
+    closeForm()
+    window.requestAnimationFrame(() => (opener ?? document.getElementById("added-facts-add"))?.focus())
+  }
+
+  function openForm(next: OpenForm, opener: HTMLElement) {
+    openerRef.current = opener
+    setSectionError(null)
+    setOpen(next)
   }
 
   function focusRow(factId: string | null) {
@@ -153,9 +174,8 @@ export function AddedFactsSection({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => {
-              setSectionError(null)
-              setOpen({ kind: "add", helperTerm: null })
+            onClick={(event) => {
+              openForm({ kind: "add", helperTerm: null }, event.currentTarget)
             }}
           >
             {addedFactsCopy.addFact}
@@ -197,7 +217,7 @@ export function AddedFactsSection({
             isSaving={isAdding}
             autoFocus
             onSubmit={submitAdd}
-            onCancel={closeForm}
+            onCancel={cancelForm}
           />
         )}
         {facts.length === 0 ? (
@@ -222,17 +242,15 @@ export function AddedFactsSection({
                       roles={view.roles}
                       isSaving={isEditing}
                       onSubmit={(values) => submitEdit(fact, values)}
-                      onCancel={closeForm}
+                      onCancel={cancelForm}
                     />
                   ) : null
                 }
-                onEdit={() => {
-                  setSectionError(null)
-                  setOpen({ kind: "edit", fact })
+                onEdit={(opener) => {
+                  openForm({ kind: "edit", fact }, opener)
                 }}
-                onAddSentence={() => {
-                  setSectionError(null)
-                  setOpen({ kind: "addSentence", fact })
+                onAddSentence={(opener) => {
+                  openForm({ kind: "addSentence", fact }, opener)
                 }}
                 onRemove={() => void remove(fact)}
               />
@@ -265,8 +283,8 @@ function AddedFactRow({
   profileNote: string | null
   removing: boolean
   form: ReactNode
-  onEdit: () => void
-  onAddSentence: () => void
+  onEdit: (opener: HTMLButtonElement) => void
+  onAddSentence: (opener: HTMLButtonElement) => void
   onRemove: () => void
 }>) {
   const skillOnly = fact.kind === "skill_only"
@@ -318,7 +336,7 @@ function AddedFactRow({
                 size="sm"
                 aria-label={hasRole ? `${addedFactsCopy.addSentence} about ${fact.term ?? ""}` : `${addedFactsCopy.addSentence}, ${addedFactsCopy.a11y.noRoleReason}`}
                 aria-disabled={!hasRole || removing || undefined}
-                onClick={hasRole ? onAddSentence : undefined}
+                onClick={hasRole ? (event) => onAddSentence(event.currentTarget) : undefined}
               >
                 {addedFactsCopy.addSentence}
               </Button>
@@ -330,7 +348,7 @@ function AddedFactRow({
                 aria-label={`${addedFactsCopy.edit}, ${fact.text}`}
                 disabled={removing}
                 focusableWhenDisabled
-                onClick={onEdit}
+                onClick={(event) => onEdit(event.currentTarget)}
               >
                 {addedFactsCopy.edit}
               </Button>

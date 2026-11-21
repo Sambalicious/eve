@@ -430,6 +430,93 @@ describe("FEAT-0017 the blocked alert's action", () => {
   })
 })
 
+describe("FEAT-0017 Cancel and Escape return focus to the form's opener", () => {
+  it("from the header's Add a fact, Escape and Cancel focus that button", async () => {
+    openWith(addedFactsView())
+    const section = await openSection()
+    const user = userEvent.setup()
+    const add = within(section).getByRole("button", { name: "Add a fact" })
+
+    await user.click(add)
+    await user.click(within(section).getByLabelText("What you did"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(add).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Add a fact" })).not.toBeInTheDocument()
+
+    await user.click(add)
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(add).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Add a fact" })).not.toBeInTheDocument()
+  })
+
+  it("from a row's Edit, Escape and Cancel focus that Edit button", async () => {
+    openWith(addedFactsView({ version: 1, facts: [oneLinerFact()], counts: { oneLiner: 1, skillOnly: 0 } }))
+    const section = await openSection()
+    const user = userEvent.setup()
+    const edit = within(section).getByRole("button", { name: "Edit, Set up GitHub Actions CI/CD pipelines at Acme" })
+
+    await user.click(edit)
+    await user.click(within(section).getByLabelText("What you did"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(edit).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Edit sentence" })).not.toBeInTheDocument()
+
+    await user.click(edit)
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(edit).toHaveFocus())
+  })
+
+  it("from a row's Add a sentence, Escape and Cancel focus that button", async () => {
+    openWith(addedFactsView({ version: 1, facts: [skillOnlyFact()], counts: { oneLiner: 0, skillOnly: 1 } }))
+    const section = await openSection()
+    const user = userEvent.setup()
+    const addSentence = within(section).getByRole("button", { name: "Add a sentence about Figma" })
+
+    await user.click(addSentence)
+    await user.click(within(section).getByLabelText("What you did"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(addSentence).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Add a sentence" })).not.toBeInTheDocument()
+
+    await user.click(addSentence)
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(addSentence).toHaveFocus())
+  })
+
+  it("from the blocked alert's Add a fact about {term}, Escape and Cancel focus that button", async () => {
+    const view = addedFactsView()
+    const app = appWith(view, {
+      state: "documents_blocked",
+      blockedDocument: "cover_letter",
+      blockedClaim: "I built the Storybook library at Acme.",
+      blockedClaimCause: "unsupported_terms",
+      blockedClaimTerms: ["Storybook"],
+      blockedClaimMoreTerms: 0,
+      documents: [],
+    })
+    const added = createAddedFactsApi({ views: { [ADDED_APPLICATION_ID]: view } })
+    server.use(...added.handlers)
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const alert = await screen.findByRole("alert")
+    const opener = within(alert).getByRole("button", { name: "Add a fact about Storybook" })
+    const section = await openSection()
+    const user = userEvent.setup()
+
+    await user.click(opener)
+    await within(section).findByRole("heading", { name: "Add a fact" })
+    await user.click(within(section).getByLabelText("What you did"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(opener).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Add a fact" })).not.toBeInTheDocument()
+
+    await user.click(opener)
+    await within(section).findByRole("heading", { name: "Add a fact" })
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+})
+
 describe("FEAT-0017 stale notice, the lift and the Match panel", () => {
   it("@ac-5.6 and @ac-5.7 a changed set shows C-AF-60 and C-AF-61 above Generate again", async () => {
     openWith(editableWithFacts())
