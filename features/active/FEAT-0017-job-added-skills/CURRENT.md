@@ -144,3 +144,6 @@ OD-17); the contract was silent. Repair wave 1 on Flash covers all three. Open f
   the route in the guard cases with an owned id (lead decision: keep the path gate's 404-before-409 for foreign ids).
 - Design review [6b] dispatch hit the Sonnet rate limit (429, reset ~1h23m after 2026-11-21 dispatch); no artifact
   written; ledger row `failed`. Deferred, not waived: re-dispatch after the reset.
+- Wave 1 merged (`03dc2c71`). Guard registry: confirm listed with `owned: true` (guard spec seeds Kofi's own
+  Application, flag on); cross-candidate parity 21 = 21; three specs 85/85 twice. Lead accepted the 0042 `down`
+  change (rls boundary file, dev-only, 0033 pattern). QA gate blockers closed; e2e 40/40 twice.
