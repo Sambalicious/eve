@@ -307,7 +307,7 @@ export async function forged(
       const response = await fetch(path, {
         method,
         credentials: "include",
-        headers: { "content-type": "application/json", "x-csrf-token": session.csrfToken },
+        headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), "x-csrf-token": session.csrfToken },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       const text = await response.text()

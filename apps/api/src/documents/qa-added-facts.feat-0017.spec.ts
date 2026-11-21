@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { describeBlock } from "./blocked-claim.js"
+import { containsAddedFactContactDetail } from "../added-facts/added-fact-contact-detail.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { validateDocument, postingGuard } from "./document-claims.js"
 import type { DocumentContent, DocumentLine, CoverLetterContent, ResumeContent } from "./document-model.js"
@@ -124,7 +125,11 @@ describe("QA FEAT-0017: a skill-only fact is cited only by a Skills line or a sk
   })
 
   it("documents-truth-guard:209 @ac-5.3: an upgraded skill-only fact is no longer subject to the skill-only block", () => {
-    expect(validateJudged(bullet("Handed off Figma designs to 3 engineers at Acme", [A2]))).toEqual({ ok: true })
+    // The upgraded fact is a one-liner that now states the sentence itself (A2's text is the CI/CD sentence, and a line
+    // may say only what its cited facts say: api-contract.md, claim check).
+    const A3 = "added:o:00000000-0000-4000-8000-0000000000a3"
+    const upgraded = new Map([...FACTS, ...ADDED, [A3, "Handed off Figma designs to 3 engineers at Acme"]])
+    expect(validateJudged(bullet("Handed off Figma designs to 3 engineers at Acme", [A3]), upgraded)).toEqual({ ok: true })
   })
 })
 
@@ -211,9 +216,15 @@ describe("QA FEAT-0017: every claim check except the source quote applies to add
   it.each([
     ["a number, a period and an extra employer", "Set up GitHub Actions CI/CD pipelines at Acme for 14 teams, 2018 to 2021"],
     ["another tool", "Set up GitHub Actions and Jenkins CI/CD pipelines at Acme"],
-    ["another role verb", "Led a team that set up GitHub Actions CI/CD pipelines at Acme"],
   ])("documents-truth-guard:328 @ac-5.8: a line citing an added and a profile fact may add nothing for %s", (_case, line) => {
     expect(validateJudged(bullet(line, [A2, "F4"]))).toMatchObject({ ok: false })
+  })
+
+  it("documents-truth-guard:328 @ac-5.8: a role verb the cited facts do not state is left to the meaning check, never passed unjudged", () => {
+    // The deterministic claim check is word based; "Led a team" is the judge's call (architecture, generation section 4).
+    // With every line marked judged-supported it passes by design, so the rule is asserted on the unjudged path.
+    const line = bullet("Led a team that set up GitHub Actions CI/CD pipelines at Acme", [A2, "F4"])
+    expect(validateDocument(line, new Map([...FACTS, ...ADDED]), null, null, new Set(), GUARD)).toMatchObject({ ok: false })
   })
 
   it("documents-truth-guard:340 @ac-5.8 @ac-10.7: the meaning check applies to lines citing an added fact", () => {
@@ -289,7 +300,7 @@ describe("QA FEAT-0017: the two new blocked causes map to their own records (@ac
 })
 
 describe("QA FEAT-0017: keywordNamed, the one matcher behind OD-12, OD-19 and AC 2.3 (@ac-2.3, @ac-7.2)", () => {
-  it.each([
+  it.each<[string, string, boolean?]>([
     ["Set up GitHub Actions CI/CD pipelines at Acme", "CI/CD pipelines"],
     ["Set up the release workflow at Acme", "CI/CD pipelines", false],
     ["Wrote frontend tests with Jest and Testing Library at Acme", "frontend testing"],
@@ -303,8 +314,8 @@ describe("QA FEAT-0017: keywordNamed, the one matcher behind OD-12, OD-19 and AC
     ["Write frontend tests", "frontend testing"],
     ["Own CI/CD pipelines for the web app", "CI/CD pipelines"],
     ["shipped FIGMA handoffs", "Figma"],
-  ] as const)("one-liners:101 @ac-2.3 / match-and-queue:85 @ac-7.2: keywordNamed(%j, %j) is %s", (text, term, expected = true) => {
-    expect(keywordNamed(text, term)).toBe(expected)
+  ])("one-liners:101 @ac-2.3 / match-and-queue:85 @ac-7.2: keywordNamed(%j, %j) is %s", (text: string, term: string, expected: boolean | undefined) => {
+    expect(keywordNamed(text, term)).toBe(expected ?? true)
   })
 
   it("match-and-queue:129 @ac-7.2 (OD-19): a one-word skill-only term backs a multi-word requirement that contains it", () => {
@@ -319,19 +330,24 @@ describe("QA FEAT-0017: keywordNamed, the one matcher behind OD-12, OD-19 and AC
 
 describe("QA FEAT-0017: rewrite coverage at the validator seam (@ac-5.2, @ac-2.5)", () => {
   it("documents-truth-guard:133 @ac-5.2 @ac-10.5: a line citing another Application's added fact is blocked even when the text would be true", () => {
-    // A7 belongs to another Application but holds the same sentence as this Application's A2.
-    const other = new Map([...FACTS, ...ADDED, [A7, "Set up GitHub Actions CI/CD pipelines at Acme"]])
-    expect(validateDocument(bullet("Set up GitHub Actions CI/CD pipelines at Acme", [A7]), other, null, null, new Set(), GUARD)).toMatchObject({ ok: false, reason: "unknown_fact" })
+    // A7 belongs to another Application. Generation builds the validator map from this Application's added facts only
+    // (architecture, generation section 4), so A7 is absent from the map even though its sentence equals A2's.
+    const own = new Map([...FACTS, ...ADDED])
+    expect(validateDocument(bullet("Set up GitHub Actions CI/CD pipelines at Acme", [A7]), own, null, null, new Set(), GUARD)).toMatchObject({ ok: false, reason: "unknown_fact" })
   })
 
   it("added-skills-one-liners:163 @ac-2.5: the contact-detail check is the same detector the Career Profile uses", () => {
-    const refused = [
+    // Lead ruling: the shared `containsContactDetail` is unchanged (flag-off decisions stay as they were). The link rule
+    // applies to added-fact text only, through `containsAddedFactContactDetail`.
+    const shared = [
       "Set up CI/CD at Acme, write to ada@example.com",
       "Set up CI/CD at Acme, call +234 801 234 5678",
-      "Set up CI/CD at Acme, see https://github.com/acme/pipelines",
     ]
-    for (const text of refused) expect(containsContactDetail(text, null)).toBe(true)
-    expect(containsContactDetail("Built a Node.js build pipeline at Acme", null)).toBe(false)
-    for (const text of refused) expect(validateDocument(letter(text, [A2]), new Map([...FACTS, ...ADDED]), TARGET, null, new Set(), GUARD)).toMatchObject({ reason: "contact_detail" })
+    const link = "Set up CI/CD at Acme, see https://github.com/acme/pipelines"
+    for (const text of shared) expect(containsContactDetail(text, null)).toBe(true)
+    expect(containsContactDetail(link, null)).toBe(false)
+    for (const text of [...shared, link, "Set up CI/CD at Acme, see www.example.com/pipelines"]) expect(containsAddedFactContactDetail(text, null)).toBe(true)
+    expect(containsAddedFactContactDetail("Built a Node.js build pipeline at Acme", null)).toBe(false)
+    for (const text of shared) expect(validateDocument(letter(text, [A2]), new Map([...FACTS, ...ADDED]), TARGET, null, new Set(), GUARD)).toMatchObject({ reason: "contact_detail" })
   })
 })
