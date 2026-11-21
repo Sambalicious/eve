@@ -70,9 +70,9 @@ const settings = async () => (await sql<{ id: string; advanced_enabled: boolean;
 describe("migration 0033-simplify-eve", () => {
   let before: Record<string, string>
 
-  it("is registered ninth to last (0034 to 0041 follow it) with its schema marker", () => {
+  it("is registered tenth to last (0034 to 0042 follow it) with its schema marker", () => {
     expect(Object.keys(ALL).at(-9)).toBe(SIMPLIFY_EVE_MARKER)
-    expect(SCHEMA_MARKERS.at(-9)).toBe(SIMPLIFY_EVE_MARKER)
+    expect(SCHEMA_MARKERS.at(-10)).toBe(SIMPLIFY_EVE_MARKER)
   })
 
   it("UPG:18, :24, :36 seeds the Operator on with no note and every other active Candidate off with the note due; UPG:11 changes no other table", async () => {
