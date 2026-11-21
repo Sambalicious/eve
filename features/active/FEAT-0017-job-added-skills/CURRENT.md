@@ -94,7 +94,7 @@ v1.32.0 appends, as every earlier version did. `@eve/contracts`: 25 files, 1193 
 ## Build step 3: frontend [5b] (2026-11-21)
 
 Merged `feat/added-facts-web-ui` (`ed4053b8`); worker-guard clear. Web: 183 files, 3402 pass, 12 skipped; typecheck,
-lint clean (worker-run). Preview screenshots: `reviews/preview/` (20, 375 + 1280). Lead reviewed the diff: `zod ^4.6.7`
+lint clean (worker-run). Preview screenshots (375 + 1280) are shown in the PR description, not committed. Lead reviewed the diff: `zod ^4.6.7`
 devDependency (matches contracts/api), `contract-handlers.ts` maps the 8 codes, `documents-api.ts` list rows omit
 `addedFacts`. Routed to the QA gate (BLOCKER[qa], authored tests):
 - e2e :288 expects C-AF-21 in the ATS region with no documents (no ATS card then; design puts it in the Added section).

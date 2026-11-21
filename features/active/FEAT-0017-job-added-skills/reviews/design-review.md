@@ -11,7 +11,7 @@ checkout; `7943c6a9` is the branch tip, with the QA gate and repair wave 1 docs)
 
 ## Screens reviewed
 
-Screenshots are in `reviews/design/`. `-dark` is the app default; light was checked on E1 only.
+Screenshots were captured during review and are shown in the PR description, not committed. `-dark` is the app default; light was checked on E1 only.
 
 | Screen | States | Widths | Screenshots |
 |---|---|---|---|
