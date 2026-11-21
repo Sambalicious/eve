@@ -20,7 +20,7 @@ Match is recomputed with them and can lift an Override Application to strong, wh
 | Gherkin | `gherkin/` (README.md first) | 323 scenarios, 7 files |
 | Architecture | `architecture.md` | Migration 0042, `ADDED_FACTS_ENABLED`, `Public routes changed: no` |
 | Design spec | `design-spec.r1.md` | 89 copy slots `C-AF-1..89`; `design-spec.md` superseded (OD-16 marker) |
-| Copy deck | `copy-deck.md` | pending |
+| Copy deck | `copy-deck.md` | 89 slots, 113 rows |
 | API contract | `api-contract.md` | pending (advisor tier) |
 | Threat model | `threat-model.md` | pending |
 | Dispatch ledger | `dispatch-ledger.jsonl` | cap 14 Claude dispatches (OD-15) |
@@ -48,3 +48,10 @@ SEO skipped (no public routes). Growth, Data, Pentester, Release Manager disable
 
 API contract (advisor) and Copywriter in parallel; then threat model, DevOps, QA authoring [5e] on Flash;
 implementation starts only after the [5e] test files exist.
+
+## Copywriter blockers, lead resolution (2026-11-21)
+
+- C-AF-4 "Add {n} skills to this job": 6-word budget accepted for this one button.
+- "Tick at least one term.": API-only message, no web slot needed.
+- Gherkin: "Strong only with added facts" sample assertions rewritten to OD-16; C-AF-51 final string applied.
+- Contact-detail error wording ("emails, phone numbers and links") goes to the API contract / backend to match `containsContactDetail`; open until the contract confirms.

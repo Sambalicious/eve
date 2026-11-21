@@ -430,7 +430,7 @@ Feature: Added facts count toward an Application's Match, and a posting lifted b
     When the Activation Gate chooses its samples
     Then that Application is not chosen as a sample
 
-  @sad @ac-7.9 @ac-4.5
+  @sad @ac-7.9 @ac-5.6
   Scenario: Changing the added facts of a chosen sample makes its documents stale and not approvable
     Given a chosen sample whose current documents cite added facts
     When the Candidate removes an added fact
