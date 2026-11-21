@@ -4,7 +4,11 @@ import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 
 import type { AddedFactsView, ApplicationDetail } from "@eve/contracts"
-import { applicationAddedFactsPath } from "@eve/contracts"
+import {
+  addedFactsViewSchema,
+  applicationAddedFactsConfirmPath,
+  applicationAddedFactsPath,
+} from "@eve/contracts"
 import {
   ADDED_APPLICATION_ID,
   CICD_FACT_ID,
@@ -21,7 +25,7 @@ import {
   skillOnlyFact,
 } from "@/shared/testing/added-facts-fixtures"
 import { createAddedFactsApi } from "@/shared/testing/added-facts-api"
-import { rankedPosting, server, strongMatch, submission, tailoredDocument } from "@/shared/testing"
+import { apiErrorResponse, rankedPosting, server, strongMatch, submission, tailoredDocument } from "@/shared/testing"
 import { openDocuments } from "./documents-helpers"
 
 const ATS = { score: 62, total: 9, matched: ["React", "TypeScript"], missing: [], gaps: ["Figma", "design systems"] }
@@ -170,6 +174,12 @@ describe("FEAT-0017 ATS card: tick gap terms", () => {
     expect(within(card).getByText(/^Added for this job: /)).toBeVisible()
     expect(within(card).getByRole("link", { name: "Manage added facts" }).getAttribute("href")).toContain("#added-facts")
     expect(within(card).getByText("This score is from before your added facts.")).toBeVisible()
+    // Design review [6b] note: C-AF-15 sits directly under the score, above the keyword lines.
+    const stale = within(card).getByText("This score is from before your added facts.")
+    const score = within(card).getByRole("heading", { name: /^ATS match 62%/ })
+    const keywords = within(card).getByText(/^In this resume:/)
+    expect(score.compareDocumentPosition(stale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(stale.compareDocumentPosition(keywords) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 
@@ -349,11 +359,48 @@ describe("FEAT-0017 Added for this job: the form and rows", () => {
     openWith(addedFactsView({ roles: [], postingGaps: { available: true, terms: ["Figma"] } }))
     const section = await openSection()
     const user = userEvent.setup()
+    const emptyNote = within(section).getByText("Nothing added yet. Tick terms on the score card, or add a fact.")
+    expect(emptyNote).toBeVisible()
     await user.click(within(section).getByRole("button", { name: "Add a fact" }))
     expect(within(section).getByText("Add a role to your Career Profile first. Sentences print under a role. Ticking terms still works.")).toBeVisible()
-    expect(within(section).getByRole("link", { name: "Go to Career Profile" })).toHaveAttribute("href", "/profile")
+    const link = within(section).getByRole("link", { name: "Go to Career Profile" })
+    expect(link).toHaveAttribute("href", "/profile")
+    // Design review [6b] notes: the empty note steps aside while the form is open, and the no-role
+    // form's first control (the link) takes the focus its missing text field cannot.
+    expect(emptyNote).not.toBeInTheDocument()
+    await waitFor(() => expect(link).toHaveFocus())
     expect(within(section).queryByLabelText("What you did")).not.toBeInTheDocument()
     expect(within(await atsCard()).getByRole("checkbox", { name: "Figma, I have used this" })).toBeVisible()
+
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    expect(await within(section).findByText("Nothing added yet. Tick terms on the score card, or add a fact.")).toBeVisible()
+  })
+
+  it("design review [6b] the FEAT-0017 actions grow to 44px on coarse pointers", async () => {
+    openWith(addedFactsView({ version: 1, facts: [oneLinerFact(), skillOnlyFact()], counts: { oneLiner: 1, skillOnly: 1 } }))
+    const section = await openSection()
+    const actions = [
+      within(section).getByRole("button", { name: "Add a fact" }),
+      ...within(section).getAllByRole("button", { name: /^Edit, / }),
+      ...within(section).getAllByRole("button", { name: /^Remove, / }),
+      ...within(section).getAllByRole("button", { name: /^Add a sentence about / }),
+    ]
+    for (const action of actions) expect(action.className).toContain("pointer-coarse:min-h-11")
+  })
+
+  it("design review [6b] at 10 of 10 the C-AF-55 line is a status region re-announced as the form opens", async () => {
+    openWith(addedFactsView({ counts: { oneLiner: 10, skillOnly: 0 } }))
+    const section = await openSection()
+    const line = within(section).getByText("You can add up to 10 sentences for one job.")
+    expect(line).toHaveAttribute("role", "status")
+    const user = userEvent.setup()
+    await user.click(within(section).getByRole("button", { name: "Add a fact" }))
+    expect(within(section).getByRole("heading", { name: "Add a fact" })).toBeVisible()
+    // A fresh status node is what makes a screen reader speak the line again as the form appears.
+    const reopened = within(section).getByText("You can add up to 10 sentences for one job.")
+    expect(reopened).toHaveAttribute("role", "status")
+    expect(reopened).not.toBe(line)
+    expect(line.isConnected).toBe(false)
   })
 
   it("@ac-6.6 the profile note shows under Remove only when the box was ticked", async () => {
@@ -386,7 +433,11 @@ describe("FEAT-0017 the blocked alert's action", () => {
     openDocuments(`/applications/${app.id}`, { applications: [app] })
 
     const alert = await screen.findByRole("alert")
-    within(alert).getByRole("button", { name: "Add a fact about Storybook" }).click()
+    const action = within(alert).getByRole("button", { name: "Add a fact about Storybook" })
+    // Design review [6b] note: it must read as a button, not as red label text, and grow on touch.
+    expect(action.className).toContain("underline")
+    expect(action.className).toContain("pointer-coarse:min-h-11")
+    action.click()
     const section = await openSection()
     expect(await within(section).findByText("The documents mentioned Storybook. If you have done this, say what you did.")).toBeVisible()
     expect(within(section).getByLabelText("What you did")).toHaveValue("")
@@ -531,10 +582,37 @@ describe("FEAT-0017 stale notice, the lift and the Match panel", () => {
     expect(within(panel).getByText("With the facts you added: 7/9")).toBeVisible()
     expect(within(panel).getByText("What lifted it")).toBeVisible()
     expect(within(panel).getByText("It joins the automatic queue. No new documents are written.")).toBeVisible()
+    // Design review [6b] note: coarse pointers get at least 44px.
+    expect(within(panel).getByRole("button", { name: "Submit with your added skills" }).className).toContain("pointer-coarse:min-h-11")
     within(panel).getByRole("button", { name: "Submit with your added skills" }).click()
     await waitFor(() => expect(added.state.requests.some((request) => request.path.endsWith("/added-facts/confirm"))).toBe(true))
     expect(added.state.requests.find((request) => request.path.endsWith("/added-facts/confirm"))?.body).toEqual({ expectedVersion: 2 })
     expect(await within(panel).findByText("Confirmed. It joins the automatic queue.")).toBeVisible()
+  })
+
+  it("CR-2 a 409 application_state_conflict from confirm reloads and shows C-AF-57, not a Try again loop", async () => {
+    const view = citedOnly(freshLifted({ confirmation: { state: "required", voided: false, confirmedAt: null } }))
+    const { added } = openWith(view)
+    let reads = 0
+    server.use(
+      http.post(applicationAddedFactsConfirmPath(ADDED_APPLICATION_ID), () => apiErrorResponse("application_state_conflict")),
+      http.get(applicationAddedFactsPath(ADDED_APPLICATION_ID), () => {
+        reads += 1
+        return HttpResponse.json(addedFactsViewSchema.parse(added.state.views[ADDED_APPLICATION_ID]))
+      })
+    )
+    const panel = await screen.findByRole("region", { name: "Strong match with your added facts" })
+    const user = userEvent.setup()
+    const before = reads
+
+    await user.click(within(panel).getByRole("button", { name: "Submit with your added skills" }))
+
+    expect(
+      await within(panel).findByText("This job's facts changed elsewhere. The list is refreshed. Check it, then save again.")
+    ).toBeVisible()
+    expect(within(panel).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument()
+    expect(within(panel).queryByText("Eve couldn't save that. Nothing you entered was lost. Try again.")).not.toBeInTheDocument()
+    await waitFor(() => expect(reads).toBeGreaterThan(before))
   })
 
   it("@ac-7.6 with stale documents the button is disabled and C-AF-67 explains why", async () => {

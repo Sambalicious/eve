@@ -25,7 +25,9 @@ type Props = Readonly<{
  */
 export function AddedFactsLiftPanel({ match, facts, confirmation, isConfirming, showOverrideNote, onConfirm }: Props) {
   const reasonId = useId()
-  const [error, setError] = useState<Readonly<{ text: string }> | null>(null)
+  // `retry` is false for a refusal another state explains (C-AF-57 and the stale, frozen and busy
+  // lines): repeating the same tap repeats the same answer, so only C-AF-58 offers "Try again".
+  const [error, setError] = useState<Readonly<{ text: string; retry: boolean }> | null>(null)
 
   const confirmed = confirmation.state === "confirmed"
   const waiting = confirmation.state === "stale" || confirmation.state === "needs_documents"
@@ -35,7 +37,7 @@ export function AddedFactsLiftPanel({ match, facts, confirmation, isConfirming, 
     if (isConfirming || waiting || confirmed) return
     setError(null)
     const result = await onConfirm()
-    if (!result.ok) setError({ text: failureText(result.failure) })
+    if (!result.ok) setError({ text: failureText(result.failure), retry: retryable(result.failure) })
   }
 
   return (
@@ -84,6 +86,7 @@ export function AddedFactsLiftPanel({ match, facts, confirmation, isConfirming, 
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
+                className="pointer-coarse:min-h-11"
                 disabled={waiting || isConfirming}
                 focusableWhenDisabled
                 aria-describedby={waiting ? reasonId : undefined}
@@ -104,9 +107,11 @@ export function AddedFactsLiftPanel({ match, facts, confirmation, isConfirming, 
                 <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 <span className="flex min-w-0 flex-col items-start gap-1">
                   <span className="[overflow-wrap:anywhere]">{error.text}</span>
-                  <Button type="button" variant="outline" size="sm" onClick={() => void confirm()} disabled={isConfirming} focusableWhenDisabled>
-                    {addedFactsCopy.errors.tryAgain}
-                  </Button>
+                  {error.retry && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => void confirm()} disabled={isConfirming} focusableWhenDisabled>
+                      {addedFactsCopy.errors.tryAgain}
+                    </Button>
+                  )}
                 </span>
               </p>
             )}
@@ -130,4 +135,9 @@ function failureText(failure: AddedFactsFailure): string {
     default:
       return addedFactsCopy.errors.network
   }
+}
+
+/** C-AF-58 is the only slot with a "Try again" button; every other refusal has its own recovery. */
+function retryable(failure: AddedFactsFailure): boolean {
+  return failure.kind === "network"
 }

@@ -174,6 +174,7 @@ export function AddedFactsSection({
             type="button"
             variant="outline"
             size="sm"
+            className="pointer-coarse:min-h-11"
             onClick={(event) => {
               openForm({ kind: "add", helperTerm: null }, event.currentTarget)
             }}
@@ -185,7 +186,13 @@ export function AddedFactsSection({
     >
       <div className="flex flex-col gap-3">
         <p className="text-[13px] text-muted-foreground tabular-nums">{addedFactsCopy.count(view.counts.oneLiner)}</p>
-        {limitReached && <p className="text-[13px] text-muted-foreground">{addedFactsCopy.errors.oneLinerLimit}</p>}
+        {limitReached && (
+          // Design review [6b] note (C-AF-55): a status region, re-mounted when a form opens, so the
+          // line is announced once as the form appears. The key flips only between closed and open.
+          <p key={activeForm === null ? "limit" : "limit-form-open"} role="status" className="text-[13px] text-muted-foreground">
+            {addedFactsCopy.errors.oneLinerLimit}
+          </p>
+        )}
         {!editable && (
           <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground">
             {view.busyReason !== null ? (
@@ -220,11 +227,12 @@ export function AddedFactsSection({
             onCancel={cancelForm}
           />
         )}
-        {facts.length === 0 ? (
+        {facts.length === 0 && activeForm === null && (
           <SectionNote className="text-[13px] text-muted-foreground">
             {view.postingGaps.available ? addedFactsCopy.emptyWithGaps : addedFactsCopy.emptyNoList}
           </SectionNote>
-        ) : (
+        )}
+        {facts.length > 0 && (
           <ul aria-label={addedFactsCopy.a11y.listLabel} className="flex flex-col">
             {facts.map((fact) => (
               <AddedFactRow
@@ -335,6 +343,7 @@ function AddedFactRow({
                 variant="ghost"
                 size="sm"
                 aria-label={hasRole ? `${addedFactsCopy.addSentence} about ${fact.term ?? ""}` : `${addedFactsCopy.addSentence}, ${addedFactsCopy.a11y.noRoleReason}`}
+                className="pointer-coarse:min-h-11"
                 aria-disabled={!hasRole || removing || undefined}
                 onClick={hasRole ? (event) => onAddSentence(event.currentTarget) : undefined}
               >
@@ -346,6 +355,7 @@ function AddedFactRow({
                 variant="ghost"
                 size="sm"
                 aria-label={`${addedFactsCopy.edit}, ${fact.text}`}
+                className="pointer-coarse:min-h-11"
                 disabled={removing}
                 focusableWhenDisabled
                 onClick={(event) => onEdit(event.currentTarget)}
@@ -358,6 +368,7 @@ function AddedFactRow({
               variant="ghost"
               size="sm"
               aria-label={`${addedFactsCopy.remove}, ${fact.text}`}
+              className="pointer-coarse:min-h-11"
               disabled={removing}
               focusableWhenDisabled
               onClick={onRemove}
