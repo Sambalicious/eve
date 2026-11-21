@@ -179,3 +179,101 @@ the typed config, not the environment; the E2E spec needs it in the api's enviro
 None blocking. `BLOCKER[copywriter]` items (cards for the two new causes, the `invalid_characters` slot,
 the `draft_unavailable` and `failed` notes) are copy work; the tests assert the codes and the fallback
 path, not the pending strings.
+
+## Gate result [6a] (QA gate, lead tier, 2026-11-21)
+
+**Verdict: FAIL** on candidate `feat/feat-0017-qa-gate` (backend and frontend merged, product code untouched). Two product
+defects stay open as blockers below; everything else is green. Evidence is under `logs/qa-gate-*.log` (gitignored) and
+`logs/qa-gate-api-{unit,int}.json`; each full suite ran once on the final candidate.
+
+### Per-suite counts
+
+| Suite | Result |
+|---|---|
+| contracts (test, typecheck, lint) | 25 files, 1193 pass; typecheck and lint clean |
+| api unit | 167 files, 8832 tests: 8748 pass, 0 fail, 84 skipped (pre-existing; none in FEAT-0017 files). `qa-added-facts.feat-0017.spec.ts` 75/75 |
+| api integration | 192 files, 5534 pass, 0 fail, 0 skipped (before the new spec below). `added-facts.feat-0017.int-spec.ts` 262/262, `added-facts-backend.int-spec.ts` 21/21 |
+| api typecheck, lint | clean |
+| web | 184 files, 3415 pass, 12 skipped (pre-existing); typecheck and lint clean. New `added-facts-fixtures.test.ts` 13/13 |
+| e2e typecheck, lint, support unit | clean |
+| e2e `added-skills.feat-0017.spec.ts` (Playwright, port 5377) | 40 tests: 30 pass, 10 fail, all ten on BLOCKER[frontend]-1. With a temporary whitespace-tolerant name matcher (reverted, not committed) the same run was 36/40, and the other four were test defects, now fixed |
+| new `qa-added-facts-migration.feat-0017.int-spec.ts` | 13 tests: 12 pass, 1 fails (BLOCKER[backend]-1, development-only) |
+
+### Repairs to the authored specs (test changed, never product code)
+
+- `apps/api/test/added-facts.feat-0017.int-spec.ts`: parse error, type and lint errors, `termsCheckedOn` "2026-10-16" (:158),
+  `sourceQuote: null` in draft sections, and ~30 seed defects fixed against the DB check constraints and
+  `application-match.ts`, `added-facts-gate.ts`, `submission-state.service.ts`. Flag-off tests now use the flag-off app.
+  :64 no longer depends on tie order. :202 and :70 accept the architecture's "strip repair" outcome (architecture.md "Strip
+  repair" items 6, 7). :540 uses the hedge case that really blocks. 262/262, two clean runs.
+- `qa-added-facts.feat-0017.spec.ts`: :209 uses a new one-liner fact A3 with its own id (api-contract.r1.md claim check; a
+  line says only what its cited facts say). :328 moves the "Led a team" case to the unjudged path (architecture "generation"
+  step 4; the judged-supported path passes it by design). :324 drops A7 from the validator map, giving `unknown_fact`
+  (architecture "generation" step 4: the map holds this Application's added facts only). :333 targets
+  `added-facts/added-fact-contact-detail.ts` (`containsAddedFactContactDetail`, which catches the link) per the lead ruling;
+  the shared `containsContactDetail` is unchanged and still asserted for email and phone.
+- `apps/web/src/shared/testing/added-facts-fixtures.ts`: `editableWithFacts()` and `freshLifted()` use schema-valid
+  `AddedFactUsed` entries (`used()` helper), guarded by the new parse test.
+- `apps/e2e/tests/added-skills.feat-0017.spec.ts`: :167 "0 of 10 sentences" (C-AF-19 counts sentences only; copy deck);
+  :194/:200 the forged tick keeps the API 422 body and empty-store assertions and drops the C-AF-51 UI assertion (no UI save
+  happens); :288 C-AF-21 is asserted in the Added section (design-spec.r1.md:308). Also: `forged()` no longer sends a JSON
+  content-type with no body (the api answered 400 for the empty JSON body); the queue bypass and the two Activation Gate
+  marker tests run as the Operator, because `/queue` and the sample routes are `ConvertedFeature("submission")`
+  and `CONVERTED.submission` is false for any other Candidate (`feature_not_yet_available`).
+- Scenario recount: the seven feature files hold 32+67+22+52+60+41+48 = **322** scenarios. CURRENT.md is right; the README's
+  323 is one high (outlines counted once).
+
+### DevOps and cross-cutting checks (new `qa-added-facts-migration.feat-0017.int-spec.ts`, testcontainers, two Candidates)
+
+- Migration 0042 up on a database built to 0041: rows keep their values, new columns read their defaults, no backfill.
+  `down` then `up` again: marker, table and columns removed and recreated, Applications untouched, old causes still enforced.
+- RLS on `application_added_fact`: forced, one `_candidate` policy naming `bound_candidate`; Candidate B reads none of A's
+  facts, cannot insert, update or delete a row carrying A's `candidate_id`, and re-pointing the setting shows nothing.
+- Constraints refuse a skill-only fact with a sentence, a one-liner without a role, a text/text_key mismatch and an
+  unpaired confirmation.
+- Rollback runbook Level 2 statements a to d run once per Candidate, each in its own bound transaction, take all five
+  counts from non-zero to 0 and leave live Applications and the schema in place; a run bound to one Candidate leaves the
+  other's residue (why the runbook loops); queued Applications without added facts stay queued.
+- SEC-001 flag-off tests were already in the int spec (`SEC-001 TM-0017-17 (a)..(d)`, lines ~1660 to 1770) and pass:
+  stale documents with a non-empty `cited` stay unsendable with the flag off on queue, sample, sample/approve and the
+  submit-time check; an empty `cited` queues.
+- Truth guard, staleness, queue gate and cross-Candidate API 404 (view, add, patch, delete, confirm on another Candidate's
+  Application) are covered by the passing int and unit specs above.
+
+### Inherited reds (docs/ops/known-failures.md)
+
+None observed: api unit and api integration had 0 failures, so the registry A2 routes, the RLS catalog and
+migration 0033 UPG entries did not fail on this candidate.
+
+### Blockers
+
+- `BLOCKER[frontend]-1`: the accessible name of each tick checkbox is "Figma , I have used this" (a stray space before the
+  comma); copy-deck C-AF-74 is `{term}, I have used this`. `apps/web/src/components/application-record/ui/ats-score-card.tsx:135-136`
+  renders `<bdi>{term}</bdi><span className="sr-only">{tickName}</span>`; in Chromium the absolutely positioned sr-only span is
+  blockified and the name computation joins it with a space (jsdom has no layout, so the web unit test passes). Fix: give the
+  checkbox an `aria-label` built from the term and C-AF-74, or put the sr-only text in the same inline flow. Ten e2e tests fail
+  on it: tick:50, :80, :87, :243, :330, :367, entry-points:95, truth-guard:447, career-profile-save:29, tick:140. The spec
+  stays strict; do not loosen the matcher.
+- `BLOCKER[backend]-1` (development only, no production impact): `0042-added-facts.ts` `down()` clears the two new causes
+  with an `update application` that runs as the owner with no Candidate bound; `application` has forced row security, so the
+  update touches no row and the restored 7-value check then fails (`application_blocked_claim_cause_check`, 23514) whenever
+  any Application holds `skill_only_in_bullet` or `added_fact_hedge`. Test: `qa-added-facts-migration.feat-0017.int-spec.ts`
+  "a row that holds a new cause does not stop the round trip". Fix: add the restored check `not valid`, or clear the rows with
+  row security off for the transaction. A `down` with no such row passes.
+
+### Notes (PASS WITH NOTES items, not blockers)
+
+- NOTE[security]: `application_added_fact.application_id` has a plain foreign key, so at the database level a Candidate bound
+  as B can insert a row with B's own `candidate_id` that points at A's Application (asserted in the migration spec). A's reads
+  are unaffected (the policy filters on `candidate_id`) and the api refuses it with 404 (int spec), so ownership rests on the
+  repository checks. A composite foreign key `(candidate_id, application_id)` would close it.
+- NOTE[design]: lifecycle:330 asserts the Outreach record after a blocked added fact as `{ body: null, sentences: null,
+  last_failure: "blocked" }`. The gherkin says "removed everywhere"; architecture.md:49 and :285 keep the existing source guard,
+  and `first_failed_sentence` keeps the text under the existing blocked-sentence record.
+- NOTE[spec]: `closesGap` closes a term when a one-liner names it by the ATS matcher, so a later tick of that term is
+  `term_not_a_gap` (consistent with OD-13); the lift in `application-match.ts` takes the first covering fact, so tie order
+  matters when the clock is fixed (the int spec no longer depends on it).
+- Remaining deferrals: the 55 listed above stand (267 of 322 scenarios automated). The cheap additions above close the
+  RLS, migration, rollback and flag-off items from the DevOps and Security carry-overs.
+- Release gate: Design review [6b], Security [7] and code review [8] follow; this result does not change their inputs except
+  BLOCKER[frontend]-1, which the design review should see (the profile checkbox name is C-AF-7 only, per the earlier route).
