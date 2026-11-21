@@ -7,7 +7,9 @@ import type { ApplicationAddedFactTable, ApplicationTable, StoredSection } from 
 import { sql } from "../db/sql.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { containsKeyword, normaliseForAts } from "../ats/ats-score.js"
+import type { ContactHeader } from "../documents/document-model.js"
 import type { RecordedDocument } from "./document-records.js"
+import { gapTermAllowed } from "./gap-terms.js"
 
 export type AddedFactRow = Selectable<ApplicationAddedFactTable>
 
@@ -23,12 +25,16 @@ export type NewAddedFact = Readonly<{
   affirmedAt: Date
 }>
 
-/** The live gap list: the current resume's stored `ats.gaps` minus the terms an added fact closes. */
-export function gapTermsOf(resume: { ats?: { gaps?: unknown; total?: unknown } } | null | undefined, facts: readonly Pick<AddedFactRow, "kind" | "text">[]): { available: boolean; terms: string[] } {
+/** The live gap list: the current resume's stored `ats.gaps` minus the terms an added fact closes, filtered to terms a tick could store. */
+export function gapTermsOf(
+  resume: { ats?: { gaps?: unknown; total?: unknown } } | null | undefined,
+  facts: readonly Pick<AddedFactRow, "kind" | "text">[],
+  contact: ContactHeader | null
+): { available: boolean; terms: string[] } {
   const gaps = resume?.ats?.gaps
   const total = resume?.ats?.total
   if (!Array.isArray(gaps) || typeof total !== "number" || total === 0) return { available: false, terms: [] }
-  const terms = gaps.filter((gap): gap is string => typeof gap === "string" && gap.trim() !== "")
+  const terms = gaps.filter((gap): gap is string => typeof gap === "string" && gapTermAllowed(gap, contact))
   return { available: true, terms: terms.filter((term) => !facts.some((fact) => closesGap(fact, term))) }
 }
 
@@ -109,10 +115,40 @@ export class AddedFactsRepository {
       .executeTakeFirstOrThrow()
   }
 
-  async update(trx: CandidateTx, candidateId: string, factId: string, values: { kind: "one_liner"; text: string; roleSectionId: string; roleSnapshot: { title: string; employer: string | null; period: string | null }; at: Date; textKey: string }): Promise<void> {
+  /**
+   * SEC-R06: the duplicate key of each text, as the database computes it
+   * (`lower(btrim(text))`), with the ids of the facts that already hold it. No
+   * JavaScript lower-case is involved: it disagrees with the database's for
+   * `ΟΣ` (final sigma) and `İ`, and that disagreement was a 23505/23514 500.
+   */
+  async textKeys(
+    trx: CandidateTx,
+    candidateId: string,
+    applicationId: string,
+    texts: readonly string[]
+  ): Promise<Map<string, { key: string; factIds: string[] }>> {
+    if (texts.length === 0) return new Map()
+    const rows = await sql<{ text: string; key: string; id: string | null }>`
+      select t.text, lower(btrim(t.text)) as key, f.id
+        from unnest(${[...texts]}::text[]) as t(text)
+        left join application_added_fact f
+          on f.candidate_id = ${candidateId}
+         and f.application_id = ${applicationId}
+         and f.text_key = lower(btrim(t.text))`.execute(trx)
+    const keys = new Map<string, { key: string; factIds: string[] }>()
+    for (const row of rows.rows) {
+      const entry = keys.get(row.text) ?? { key: row.key, factIds: [] }
+      if (row.id !== null) entry.factIds.push(row.id)
+      keys.set(row.text, entry)
+    }
+    return keys
+  }
+
+  async update(trx: CandidateTx, candidateId: string, factId: string, values: { kind: "one_liner"; text: string; roleSectionId: string; roleSnapshot: { title: string; employer: string | null; period: string | null }; at: Date }): Promise<void> {
     await trx
       .updateTable("application_added_fact")
-      .set({ kind: values.kind, text: values.text, text_key: values.textKey, role_section_id: values.roleSectionId, role_snapshot: JSON.stringify(values.roleSnapshot), updated_at: values.at })
+      // SEC-R06: same key function as `insert` and the CHECK: SQL computes it, never JavaScript.
+      .set({ kind: values.kind, text: values.text, text_key: sql<string>`lower(btrim(${values.text}))`, role_section_id: values.roleSectionId, role_snapshot: JSON.stringify(values.roleSnapshot), updated_at: values.at })
       .where("candidate_id", "=", candidateId)
       .where("id", "=", factId)
       .execute()

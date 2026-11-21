@@ -25,12 +25,13 @@ import { ApiException } from "../http/api-exception.js"
 import { parseRequest } from "../http/parse-body.js"
 import { overridesFor } from "../documents/override-reader.js"
 import { keywordNamed } from "../documents/keyword-match.js"
+import type { ContactHeader } from "../documents/document-model.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { addedFactsView } from "./view.js"
 import { documentsStale } from "./added-facts-gate.js"
 import { type ApplicationMatchResult, readApplicationMatch } from "./match-read.js"
 import { type AddedFactRow, AddedFactsRepository, type NewAddedFact, experienceRoles, gapTermsOf } from "./added-facts.repository.js"
-import { addedFactsState, duplicateKey, issue, limitProblem, liveGapTerm, textProblem, withoutDuplicateFields } from "./added-facts-rules.js"
+import { addedFactsState, issue, limitProblem, liveGapTerm, textProblem, withoutDuplicateFields } from "./added-facts-rules.js"
 
 /** A request item after the rules accepted it. */
 type AcceptedItem = Readonly<{
@@ -49,7 +50,7 @@ type WriteContext = Readonly<{
   gaps: { available: boolean; terms: string[] }
   roles: AddedFactRoleOption[]
   profileVersion: number | null
-  contact: { name: string; lines: string[] }
+  contact: ContactHeader
 }>
 
 /**
@@ -92,13 +93,18 @@ export class AddedFactsService {
     const request = parseRequest(addAddedFactsRequestSchema, body)
     const written = await this.repository.transaction(async (trx, candidateId) => {
       const context = await this.lock(trx, candidateId, id, request.expectedVersion)
-      const accepted = this.acceptItems(request.items, context)
+      const accepted = await this.acceptItems(trx, candidateId, id, request.items, context)
       const problem = limitProblem(countOf(context.facts), countOfAccepted(accepted))
       if (problem !== null) throw limited([issue("items", null, problem)])
       const at = this.clock.now()
       const rows: Array<{ position: number; fact: AddedFactRow }> = []
       for (const item of accepted) {
-        rows.push({ position: rows.length + 1, fact: await this.repository.insert(trx, candidateId, id, toRow(item, context.profileVersion, at)) })
+        const position = rows.length + 1
+        try {
+          rows.push({ position, fact: await this.repository.insert(trx, candidateId, id, toRow(item, context.profileVersion, at)) })
+        } catch (error) {
+          throw this.duplicateOr(error, item.kind === "skill_only" ? "term" : "text", position)
+        }
       }
       const updated = await this.bump(trx, candidateId, id, at)
       this.logger.log(JSON.stringify({ event: "added_facts.changed", applicationId: id, added: rows.length, kind: "add" }))
@@ -124,7 +130,10 @@ export class AddedFactsService {
       else if (request.roleSectionId === null) issues.push(issue("roleSectionId", null, "role_required"))
       else if (role === undefined) issues.push(issue("roleSectionId", null, "role_unknown"))
       if (fact.term !== null && problem === null && !keywordNamed(text, fact.term)) issues.push(issue("text", null, "term_not_named"))
-      if (problem === null && context.facts.some((other) => other.id !== factId && other.text_key === duplicateKey(text))) issues.push(issue("text", null, "duplicate"))
+      if (problem === null) {
+        const keys = await this.repository.textKeys(trx, candidateId, id, [text])
+        if ((keys.get(text)?.factIds ?? []).some((otherId) => otherId !== factId)) issues.push(issue("text", null, "duplicate"))
+      }
       if (issues.length > 0) throw invalid(withoutDuplicateFields(issues))
       // The no-op: the same text and role write nothing, so the set these documents were written from is unchanged.
       if (fact.kind === "one_liner" && fact.text === text && fact.role_section_id === request.roleSectionId && role !== undefined) {
@@ -136,14 +145,17 @@ export class AddedFactsService {
       }
       if (role === undefined) throw new ApiException("internal_error")
       const at = this.clock.now()
-      await this.repository.update(trx, candidateId, factId, {
-        kind: "one_liner",
-        text,
-        roleSectionId: role.sectionId,
-        roleSnapshot: { title: role.title, employer: role.employer, period: role.period },
-        at,
-        textKey: duplicateKey(text),
-      })
+      try {
+        await this.repository.update(trx, candidateId, factId, {
+          kind: "one_liner",
+          text,
+          roleSectionId: role.sectionId,
+          roleSnapshot: { title: role.title, employer: role.employer, period: role.period },
+          at,
+        })
+      } catch (error) {
+        throw this.duplicateOr(error, "text", null)
+      }
       const updated = await this.bump(trx, candidateId, id, at)
       this.logger.log(JSON.stringify({ event: "added_facts.changed", applicationId: id, kind: "edit" }))
       return addedFactsView(trx, candidateId, updated, at, true)
@@ -246,33 +258,45 @@ export class AddedFactsService {
     const facts = await this.repository.list(trx, candidateId, id)
     const resume = await this.repository.resumeContent(trx, candidateId, id)
     const contact = await this.repository.contact(trx, candidateId)
+    const header: ContactHeader = { name: contact.full_name, lines: contact.lines }
     return {
       application,
       facts,
-      gaps: gapTermsOf(resume, facts),
+      gaps: gapTermsOf(resume, facts, header),
       roles: experienceRoles((profile?.sections ?? []) as StoredSection[]),
       profileVersion: profile?.version ?? null,
-      contact: { name: contact.full_name, lines: contact.lines },
+      contact: header,
     }
   }
 
   /** Every field rule for every item, in the contract's order, every problem at once. Throws 422 when any holds. */
-  private acceptItems(items: readonly unknown[], context: WriteContext): AcceptedItem[] {
+  private async acceptItems(trx: CandidateTx, candidateId: string, id: string, items: readonly unknown[], context: WriteContext): Promise<AcceptedItem[]> {
     const issues: AddedFactFieldError[] = []
     const accepted: AcceptedItem[] = []
-    const known = new Set(context.facts.map((fact) => fact.text_key))
+    // SEC-R06: one key function. The database computes each text's duplicate key, so the add-time
+    // comparison uses the same `lower(btrim(text))` the stored `text_key` and its CHECK use.
+    const texts: string[] = []
+    for (const raw of items as ReadonlyArray<Record<string, unknown>>) {
+      if (raw.kind === "skill_only") {
+        const term = typeof raw.term === "string" ? raw.term : ""
+        texts.push(context.gaps.available ? liveGapTerm(term, context.gaps.terms) ?? term.trim() : term.trim())
+      } else texts.push(typeof raw.text === "string" ? raw.text.trim() : "")
+    }
+    const keys = await this.repository.textKeys(trx, candidateId, id, texts)
+    const known = new Set<string>()
     for (const [index, raw] of (items as ReadonlyArray<Record<string, unknown>>).entries()) {
       const position = index + 1
       const affirmed = raw.affirmed === true
+      const key = keys.get(texts[index]!)
       if (raw.kind === "skill_only") {
         const term = typeof raw.term === "string" ? raw.term : ""
         const live = context.gaps.available ? liveGapTerm(term, context.gaps.terms) : null
         const stored = live ?? term.trim()
         if (!affirmed) issues.push(issue("affirmed", position, "affirmation_required"))
         // Duplicate before `term_not_a_gap`: a term already added has left the gap list, and the Candidate's answer is "already added".
-        if (known.has(duplicateKey(stored))) issues.push(issue("term", position, "duplicate"))
+        if (key !== undefined && (key.factIds.length > 0 || known.has(key.key))) issues.push(issue("term", position, "duplicate"))
         else if (live === null) issues.push(issue("term", position, "term_not_a_gap"))
-        known.add(duplicateKey(stored))
+        if (key !== undefined) known.add(key.key)
         accepted.push({ kind: "skill_only", text: stored, term: stored, roleSectionId: null, roleSnapshot: null, saveToProfile: raw.saveToProfile === true })
         continue
       }
@@ -284,8 +308,8 @@ export class AddedFactsService {
         if (!context.gaps.available || liveGapTerm(term, context.gaps.terms) === null) issues.push(issue("term", position, "term_not_a_gap"))
         else if (problem === null && !keywordNamed(text, term)) issues.push(issue("text", position, "term_not_named"))
       }
-      if (text !== "" && known.has(duplicateKey(text))) issues.push(issue("text", position, "duplicate"))
-      known.add(duplicateKey(text))
+      if (text !== "" && key !== undefined && (key.factIds.length > 0 || known.has(key.key))) issues.push(issue("text", position, "duplicate"))
+      if (key !== undefined) known.add(key.key)
       const roleSectionId = typeof raw.roleSectionId === "string" ? raw.roleSectionId : null
       const role = roleSectionId === null ? undefined : context.roles.find((candidate) => candidate.sectionId === roleSectionId)
       if (context.roles.length === 0) issues.push(issue("roleSectionId", position, "no_experience_role"))
@@ -303,6 +327,13 @@ export class AddedFactsService {
     }
     if (issues.length > 0) throw invalid(withoutDuplicateFields(issues))
     return accepted
+  }
+
+  /** SEC-R06 backstop: a unique violation on the duplicate key is the same 422 `duplicate` the rule would have given. */
+  private duplicateOr(error: unknown, field: "text" | "term", position: number | null): unknown {
+    const violation = error as { code?: string; constraint?: string }
+    if (violation.code === "23505" && violation.constraint === "application_added_fact_candidate_application_text_key") return invalid([issue(field, position, "duplicate")])
+    return error
   }
 
   /** The mutation's shared tail: the counter, the Match audit, and the queue drop with `documents_stale`. */

@@ -5,8 +5,10 @@ import type { Selectable } from "kysely"
 import type { ApplicationAddedFactTable, ApplicationTable, StoredAddedFactUsed, StoredSection } from "../db/schema.js"
 import type { CandidateTx } from "../db/tenant-database.js"
 import { containsKeyword, normaliseForAts } from "../ats/ats-score.js"
+import type { ContactHeader } from "../documents/document-model.js"
 import { addedFactsState } from "./added-facts-rules.js"
 import { citedAddedFacts, recordedDocuments, type RecordedDocument } from "./document-records.js"
+import { gapTermAllowed } from "./gap-terms.js"
 import { readApplicationMatch } from "./match-read.js"
 import { documentsStale } from "./added-facts-gate.js"
 
@@ -18,14 +20,14 @@ import { documentsStale } from "./added-facts-gate.js"
  * never disagree.
  */
 
-/** A resume's stored gaps, when it has an ATS result with keywords. */
-function resumeGaps(documents: readonly RecordedDocument[], contents: ReadonlyMap<"resume" | "cover_letter", unknown>): { available: boolean; gaps: string[] } {
+/** A resume's stored gaps, when it has an ATS result with keywords: only terms a tick could store (SEC-R01). */
+function resumeGaps(documents: readonly RecordedDocument[], contents: ReadonlyMap<"resume" | "cover_letter", unknown>, contact: ContactHeader | null): { available: boolean; gaps: string[] } {
   if (!documents.some((document) => document.kind === "resume")) return { available: false, gaps: [] }
   const resume = contents.get("resume") as { ats?: { gaps?: unknown; total?: unknown } } | undefined
   const gaps = resume?.ats?.gaps
   const total = resume?.ats?.total
   if (!Array.isArray(gaps) || typeof total !== "number" || total === 0) return { available: false, gaps: [] }
-  return { available: true, gaps: gaps.filter((gap): gap is string => typeof gap === "string" && gap.trim() !== "") }
+  return { available: true, gaps: gaps.filter((gap): gap is string => typeof gap === "string" && gapTermAllowed(gap, contact)) }
 }
 
 /** A skill-only or one-liner text closes a gap term: equality for a tick, the ATS matcher for a sentence. */
@@ -52,7 +54,7 @@ export async function addedFactsView(
   now: Date,
   flagOn: boolean
 ): Promise<AddedFactsView> {
-  const [factRows, documents, , profile] = await Promise.all([
+  const [factRows, documents, contactRow, profile] = await Promise.all([
     trx
       .selectFrom("application_added_fact")
       .selectAll()
@@ -62,9 +64,10 @@ export async function addedFactsView(
       .orderBy("id", "desc")
       .execute(),
     recordedDocuments(trx, candidateId, application.id),
-    trx.selectFrom("candidate_contact").select("full_name").where("candidate_id", "=", candidateId).executeTakeFirst(),
+    trx.selectFrom("candidate_contact").select(["full_name", "lines"]).where("candidate_id", "=", candidateId).executeTakeFirst(),
     trx.selectFrom("career_profile_version").select(["version", "sections"]).where("candidate_id", "=", candidateId).where("status", "=", "approved").executeTakeFirst(),
   ])
+  const contact: ContactHeader = { name: contactRow?.full_name ?? "", lines: contactRow?.lines ?? [] }
   const profileVersion = documents[0]?.careerProfileVersion ?? profile?.version ?? null
   const profileRow =
     profileVersion === null
@@ -86,7 +89,7 @@ export async function addedFactsView(
     .execute()) {
     contents.set(document.kind, document.content)
   }
-  const gaps = resumeGaps(documents, contents)
+  const gaps = resumeGaps(documents, contents, contact)
   const state = addedFactsState(application)
   const current = new Map<string, StoredAddedFactUsed>(
     factRows.map((fact) => [
