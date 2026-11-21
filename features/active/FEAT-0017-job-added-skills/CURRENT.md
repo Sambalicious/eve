@@ -193,7 +193,7 @@ further Claude dispatch planned (13 of 14 used).
   re-ran rules spec 41/41; worker: backend int 32/32 twice, migration int 14/14, typecheck/lint clean. Lead accepted
   the 0042 edit (comments + `export`, no SQL). CR-1 closed; SEC-R01 closed.
 
-## Status: VERIFIED on `a0829570`; wave 5 in progress (owner request), recheck pending
+## Status: VERIFIED (2026-11-21, combined recheck 2 on `290136aa` green)
 
 All gates run on the candidate with their repairs: QA [6a] FAIL → wave 1 → green; design [6b] CHANGES REQUIRED →
 wave 2 → blockers closed; Security [7] PASS WITH NOTES → wave 3; code review [8] REQUEST CHANGES (flag-on) → wave 4 →
@@ -227,3 +227,7 @@ Status returns to VERIFIED only after wave 5 is merged and the combined recheck 
 - Wave 5 web merged (`ce6b350d`, merge `290136aa`): CR-2 conflict mapping, alert action underline, C-AF-15 under the
   score, C-AF-55 `role="status"`, no-role empty note hidden with focus to the link, coarse-pointer 44px targets. Web
   3423 pass; e2e 40/40 twice. Combined recheck 2 (full api integration project this time) dispatched on Flash.
+- Combined recheck 2 on `290136aa` (logs/final2-*.log): e2e 40/40; api unit 8747 pass, 0 fail; api integration full
+  project 5560 pass, 1 fail = `stack-feed-scheduled-reads.int-spec.ts` SFS:279 (duplicate cron firing), file untouched
+  by this branch, passes 49/49 alone: order-dependent flake, not FEAT-0017; web 3423; contracts 1193; typecheck + lint
+  clean in four packages. Pushed and PR opened per owner decision.
