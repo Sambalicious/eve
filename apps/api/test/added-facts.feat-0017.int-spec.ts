@@ -5,7 +5,6 @@ import { join } from "node:path"
 
 import type { INestApplication } from "@nestjs/common"
 import {
-  ADDED_FACT_LIMITS,
   CAREER_PROFILE_LIMITS,
   addedFactsViewSchema,
   applicationAddedFactPath,
@@ -31,7 +30,7 @@ import { FakeGoogle } from "./support/fake-google.js"
 import { asOperator } from "./support/operator-scope.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
 import { insertSecondCandidate } from "./support/second-candidate.js"
-import { type SignedInCandidate, signInCandidate } from "./support/signed-in.js"
+import { SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
 
@@ -155,7 +154,7 @@ beforeEach(async () => {
   await database.db.updateTable("activation_state").set({ gate_passed_at: null, automatic_enabled: false, existing_applications_completed_at: null }).execute()
   await database.db.updateTable("control_state").set({ global_paused: false, cost_paused: false }).execute()
   await database.db.updateTable("job_criteria").set({ min_core_match_percent: 70, frameworks: [], technologies: [] }).execute()
-  await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-11-16" }).expect(200)
+  await candidate.post("/v1/ai-provider/approval").send({ termsCheckedOn: "2026-10-16" }).expect(200)
   await database.db.insertInto("career_profile_version").values({
     candidate_id: database.operatorId,
     version: 1,
@@ -236,6 +235,11 @@ type SeedOptions = Readonly<{
   documents?: boolean
   storedVersion?: number
   posted?: boolean
+  blockedDocument?: "resume" | "cover_letter"
+  blockedCause?: string
+  blockedClaim?: string
+  blockedTerms?: readonly string[]
+  facts?: readonly FactSeed[]
 }>
 
 /** An Application row (and optionally its two documents) on a fresh posting. The contract's happy shape. */
@@ -248,7 +252,7 @@ async function seedApplication(options: SeedOptions = {}): Promise<{ id: string;
 async function insertApplication(postingId: string, options: SeedOptions = {}): Promise<string> {
   const id = randomUUID()
   const state = options.state ?? "documents_ready"
-  const documents = options.documents ?? state === "documents_ready" || state === "documents_blocked"
+  const documents = options.documents ?? (state === "documents_ready" || state === "documents_blocked")
   await database.db.insertInto("application").values({
     candidate_id: database.operatorId,
     id,
@@ -266,7 +270,12 @@ async function insertApplication(postingId: string, options: SeedOptions = {}): 
     ...(options.manualCompletedAt === undefined ? {} : { manual_completed_at: options.manualCompletedAt }),
     ...(options.detailsDeletedAt === undefined ? {} : { details_deleted_at: options.detailsDeletedAt }),
     ...(options.submitClickedAt === undefined ? {} : { submit_clicked_at: options.submitClickedAt }),
+    ...(options.blockedDocument === undefined ? {} : { blocked_document: options.blockedDocument }),
+    ...(options.blockedClaim === undefined ? {} : { blocked_claim: options.blockedClaim }),
+    ...(options.blockedCause === undefined ? {} : { blocked_claim_cause: options.blockedCause }),
+    ...(options.blockedTerms === undefined ? {} : { blocked_claim_terms: options.blockedTerms }),
   } as never).execute()
+  for (const fact of options.facts ?? []) await insertFact(id, fact)
   if (documents) {
     const gaps = options.gaps ?? GAPS
     for (const [kind, content] of [["resume", RESUME(gaps)], ["cover_letter", LETTER]] as const) {
@@ -364,11 +373,11 @@ async function getView(id: string) {
   return addedFactsViewSchema.parse(response.body)
 }
 
-async function addFacts(id: string, items: unknown[], expectedVersion: number) {
+function addFacts(id: string, items: unknown[], expectedVersion: number) {
   return candidate.post(viewPath(id)).send({ expectedVersion, items })
 }
 
-async function errorBody(response: { body: unknown }) {
+function errorBody(response: { body: unknown }) {
   return apiErrorResponseSchema.parse(response.body)
 }
 
@@ -2723,7 +2732,7 @@ describe("QA FEAT-0017: Match and queue rules the rewrite adds (@ac-7.1, @ac-7.2
 
   it("added-skills-match-and-queue:501 @ac-7.12: the Application Match of a deleted Application is not read by discovery", async () => {
     const { id, postingId } = await seedApplication()
-    const figma = await insertFact(id, { kind: "skill_only", text: "Figma", term: "Figma" })
+    await insertFact(id, { kind: "skill_only", text: "Figma", term: "Figma" })
     await sql`update application set added_facts_match = '{"sentinel":true}'::jsonb where id = ${id}`.execute(database.db)
     await candidate.post("/v1/applications/delete-details").send({ applicationIds: [id] }).expect(200)
     expect((await getView(id)).match).toBeNull()
