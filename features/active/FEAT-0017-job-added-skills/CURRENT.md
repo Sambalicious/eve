@@ -170,3 +170,5 @@ gaps, 1 partial (15), 1 missing (5). Lead decisions:
 - Counter kept on details deletion: accepted (devops-config.r1.md edited).
 - SEC-R02 composite FK, SEC-R03 bare `example.com/path`, SEC-R04 confirm duplicates queue() checks: left as notes for
   the code review / later hardening.
+- Wave 2 merged (`fb2b24ec`): focus returns to the opener on Cancel/Escape (4 openers tested); profile checkbox name =
+  C-AF-6, term via aria-describedby. Web 3420 pass; e2e 40/40 twice. Design blockers closed.
