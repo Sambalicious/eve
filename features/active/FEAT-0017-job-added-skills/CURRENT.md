@@ -180,3 +180,12 @@ gaps, 1 partial (15), 1 missing (5). Lead decisions:
 ## Next step
 
 Independent code review [8] (Opus) on this tip. Then final summary; run ends at VERIFIED if clean.
+
+## Code review [8] (2026-11-21): REQUEST CHANGES (flag-on only), repair wave 4
+
+Merged `review/feat-0017-code` (`4319beb9`) on candidate `1c7c2ece`. 1 important, 3 nits. CR-1 reopens SEC-R01: the
+API `FORBIDDEN` class misses U+FFF9–FFFB that the 0042 CHECK refuses (500 instead of 422, one-liner and gap terms).
+Wave 4 (Flash): add the range + a drift test pinning the API class to the migration's; CR-3 comment fixes. Left as
+notes: CR-2 (lift panel can offer a confirm that only 409s; generic "Try again"), CR-4 (`requeueAtsHeld` requeues a
+voided lifted Application; the claim drops it, nothing unconfirmed sends). Lead re-verifies wave 4 by tests; no
+further Claude dispatch planned (13 of 14 used).
