@@ -90,3 +90,17 @@ Merged `feat/feat-0017-added-facts-contracts` (worker). Lead reviewed the contra
 authored test). Lead widened five older spec tails (override, me, role-relevance, preferences, simplify-eve) for the
 v1.32.0 appends, as every earlier version did. `@eve/contracts`: 25 files, 1193 tests pass
 (logs/contracts-full.log).
+
+## Build step 3: frontend [5b] (2026-11-21)
+
+Merged `feat/added-facts-web-ui` (`ed4053b8`); worker-guard clear. Web: 183 files, 3402 pass, 12 skipped; typecheck,
+lint clean (worker-run). Preview screenshots: `reviews/preview/` (20, 375 + 1280). Lead reviewed the diff: `zod ^4.6.7`
+devDependency (matches contracts/api), `contract-handlers.ts` maps the 8 codes, `documents-api.ts` list rows omit
+`addedFacts`. Routed to the QA gate (BLOCKER[qa], authored tests):
+- e2e :288 expects C-AF-21 in the ATS region with no documents (no ATS card then; design puts it in the Added section).
+- e2e :167 expects "1 of 10 sentences" after a skill-only tick (C-AF-19 counts one-liners only).
+- e2e :194 expects C-AF-51 after a forged POST outside the page (no UI save happens).
+- `added-facts-fixtures.ts` `editableWithFacts()`/`freshLifted()` put whole facts in `addedFactsCited`/`addedFactsUsed`;
+  strict `addedFactUsedSchema` rejects them.
+Routed to the design review: "Add a fact" stays enabled at 10 sentences (design says aria-disabled; e2e opens the
+form at the limit); profile checkbox accessible name is C-AF-7 only, visible C-AF-6 not in it.
