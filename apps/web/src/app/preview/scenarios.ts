@@ -369,6 +369,7 @@ export const afIds = {
   flagOff: "af000000-0000-4000-8000-00000000000c",
   limit: "af000000-0000-4000-8000-00000000000d",
   sample: "af000000-0000-4000-8000-00000000000e",
+  blocked: "af000000-0000-4000-8000-00000000000f",
 } as const
 
 const AF_POSTING = "af100000-0000-4000-8000-000000000001"
@@ -800,6 +801,17 @@ export const scenarios = {
   },
   "added-facts-sample": afScenario(afIds.sample, editableWithFacts(), "OD-16: an Activation Gate sample whose documents cite added facts (badge, read-only list, edit link)", {
     submission: submission(awaitingSample()),
+  }),
+  "added-facts-blocked": afScenario(afIds.blocked, editableWithFacts(), "AC 2.7: a blocked cover letter with unsupported terms; the alert's C-AF-44 opens free entry with C-AF-41", {
+    app: {
+      state: "documents_blocked",
+      blockedDocument: "cover_letter",
+      blockedClaim: "I built the Storybook library at Acme from scratch.",
+      blockedClaimCause: "unsupported_terms",
+      blockedClaimTerms: ["Storybook", "design tokens"],
+      blockedClaimMoreTerms: 0,
+      documents: [],
+    },
   }),
 } satisfies Record<string, PreviewScenario>
 

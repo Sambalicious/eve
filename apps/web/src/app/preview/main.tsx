@@ -19,6 +19,7 @@ import { linkFakes } from "@/shared/testing/apply-anyway-fake"
 import { createHiringSearchInputsApi, OPERATOR_PREFERENCES } from "@/shared/testing/hiring-search-inputs-api"
 import { createStackPostsApi } from "@/shared/testing/stack-posts-api"
 import { freshNotificationHandlers, notificationFailure, notificationStatusHandler } from "@/shared/testing/notifications-api"
+import { freshOutreachHandlers } from "@/shared/testing/outreach-api"
 import { createSubmissionApi } from "@/shared/testing/submission-api"
 import { createMeApi, operatorMe } from "@/shared/testing/me-api"
 import { createPreferencesApi } from "@/shared/testing/preferences-api"
@@ -109,9 +110,12 @@ async function start() {
     ...createStackPostsApi("stack" in scenario ? scenario.stack : {}).handlers,
     ...createHiringSearchInputsApi({ preferences: OPERATOR_PREFERENCES }).handlers,
     ...freshNotificationHandlers,
+    ...freshOutreachHandlers,
     ...createPreferencesApi({ now: () => new Date(), ...("preferences" in scenario ? scenario.preferences : {}) }).handlers
   )
-  await worker.start({ quiet: true })
+  // `bypass` keeps a page navigation out of the warning stream: the worker sees the document request
+  // and hands it to the dev server, which serves preview.html.
+  await worker.start({ quiet: true, onUnhandledFrame: "bypass" })
   // Drop the scenario parameter so the app sees its own URL; the choice stays in sessionStorage for reloads.
   const url = new URL(window.location.href)
   url.searchParams.delete("scenario")

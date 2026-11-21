@@ -307,45 +307,47 @@ function AddedFactRow({
       </p>
       {profileNote !== null && <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{profileNote}</p>}
       {editable && (
-        <div className="flex flex-wrap items-center gap-2">
-          {skillOnly ? (
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {skillOnly ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={hasRole ? `${addedFactsCopy.addSentence} about ${fact.term ?? ""}` : `${addedFactsCopy.addSentence}, ${addedFactsCopy.a11y.noRoleReason}`}
+                aria-disabled={!hasRole || removing || undefined}
+                onClick={hasRole ? onAddSentence : undefined}
+              >
+                {addedFactsCopy.addSentence}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`${addedFactsCopy.edit}, ${fact.text}`}
+                disabled={removing}
+                focusableWhenDisabled
+                onClick={onEdit}
+              >
+                {addedFactsCopy.edit}
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              aria-label={hasRole ? `${addedFactsCopy.addSentence} about ${fact.term ?? ""}` : `${addedFactsCopy.addSentence}, ${addedFactsCopy.a11y.noRoleReason}`}
-              aria-disabled={!hasRole || removing || undefined}
-              onClick={hasRole ? onAddSentence : undefined}
-            >
-              {addedFactsCopy.addSentence}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={`${addedFactsCopy.edit}, ${fact.text}`}
+              aria-label={`${addedFactsCopy.remove}, ${fact.text}`}
               disabled={removing}
               focusableWhenDisabled
-              onClick={onEdit}
+              onClick={onRemove}
             >
-              {addedFactsCopy.edit}
+              {addedFactsCopy.remove}
             </Button>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-label={`${addedFactsCopy.remove}, ${fact.text}`}
-            disabled={removing}
-            focusableWhenDisabled
-            onClick={onRemove}
-          >
-            {addedFactsCopy.remove}
-          </Button>
+          </div>
+          {fact.saveToProfile && <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{addedFactsCopy.removeProfileNote}</p>}
         </div>
       )}
-      {fact.saveToProfile && <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{addedFactsCopy.removeProfileNote}</p>}
       {form}
     </li>
   )
