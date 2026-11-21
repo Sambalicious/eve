@@ -90,7 +90,7 @@ describe("FEAT-0017 ATS card: tick gap terms", () => {
     within(card).getByRole("checkbox", { name: "Figma, I have used this" }).click()
 
     const save = await within(card).findByRole("button", { name: "Add 1 skill to this job" })
-    expect(within(card).getByRole("checkbox", { name: "Also add Figma to my Career Profile" })).not.toBeChecked()
+    expect(within(card).getByRole("checkbox", { name: "Also add to my Career Profile (needs your approval)", description: "Figma" })).not.toBeChecked()
     save.click()
 
     await waitFor(() => expect(added.state.requests.some((request) => request.method === "POST")).toBe(true))
@@ -113,7 +113,7 @@ describe("FEAT-0017 ATS card: tick gap terms", () => {
     const card = await atsCard()
     within(card).getByRole("checkbox", { name: "Figma, I have used this" }).click()
     within(card).getByRole("checkbox", { name: "design systems, I have used this" }).click()
-    within(card).getByRole("checkbox", { name: "Also add design systems to my Career Profile" }).click()
+    within(card).getByRole("checkbox", { name: "Also add to my Career Profile (needs your approval)", description: "design systems" }).click()
     within(card).getByRole("button", { name: "Add 2 skills to this job" }).click()
 
     await waitFor(() => expect(added.state.requests.some((request) => request.method === "POST")).toBe(true))

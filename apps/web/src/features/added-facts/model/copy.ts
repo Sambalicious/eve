@@ -19,8 +19,8 @@ export const atsAddedCopy = {
   clear: "Clear ticks",
   /** C-AF-6. */
   saveToProfile: "Also add to my Career Profile (needs your approval)",
-  /** C-AF-7: the per-row box's accessible name; its visible label stays C-AF-6. */
-  profileChoice: (term: string) => `Also add ${term} to my Career Profile`,
+  /** C-AF-7 r2: description, the term. The accessible name is the visible label, C-AF-6. */
+  profileDescription: (term: string) => term,
   /** C-AF-9. */
   allAdded: "Every missing term is added for this job.",
   /** C-AF-10 / C-AF-11, one line, first five. */

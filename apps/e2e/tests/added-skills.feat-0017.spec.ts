@@ -36,7 +36,7 @@ const COPY = {
   addSkills: (n: number) => `Add ${n} ${n === 1 ? "skill" : "skills"} to this job`, // C-AF-4
   clearTicks: "Clear ticks", // C-AF-5
   addToProfile: "Also add to my Career Profile (needs your approval)", // C-AF-6
-  profileChoiceName: (term: string) => `Also add ${term} to my Career Profile`, // C-AF-7
+  profileChoiceDescription: (term: string) => term, // C-AF-7 r2: the description is the term alone
   allAdded: "Every missing term is added for this job.", // C-AF-9
   addedSummary: (terms: string) => `Added for this job: ${terms}`, // C-AF-10
   tickReadOnly: "Terms can't be ticked: this Application is locked.", // C-AF-13
@@ -176,7 +176,9 @@ test.describe("added skills: tick gap terms (AC 1.1 to 1.9)", () => {
 
     const card = ats(page)
     await card.getByRole("checkbox", { name: COPY.tickName("Figma"), exact: true }).check()
-    await expect(card.getByRole("checkbox", { name: COPY.profileChoiceName("Figma"), exact: true })).not.toBeChecked()
+    await expect(
+      card.getByRole("checkbox", { name: COPY.addToProfile, exact: true, description: COPY.profileChoiceDescription("Figma") })
+    ).not.toBeChecked()
     await card.getByRole("checkbox", { name: COPY.tickName("design systems"), exact: true }).check()
 
     const posted = page.waitForResponse((r) => r.url().endsWith("/added-facts") && r.request().method() === "POST")
@@ -302,7 +304,9 @@ test.describe("added skills: tick gap terms (AC 1.1 to 1.9)", () => {
     expect(box).not.toBeNull()
     expect(box!.x + box!.width).toBeLessThanOrEqual(375)
     await checkbox.check()
-    await expect(ats(page).getByRole("checkbox", { name: COPY.profileChoiceName("Figma"), exact: true })).toBeVisible()
+    await expect(
+      ats(page).getByRole("checkbox", { name: COPY.addToProfile, exact: true, description: COPY.profileChoiceDescription("Figma") })
+    ).toBeVisible()
   })
 })
 
@@ -536,7 +540,9 @@ test.describe("added skills: entry points, lifecycle and states (AC 2.2, 2.7, 4.
     const seeded = await seedAddedSkillsApplication(BOLA.email, { company: "Checkbox Co" })
     await openApplication(page, seeded.applicationId)
     await ats(page).getByRole("checkbox", { name: COPY.tickName("Figma"), exact: true }).check()
-    await expect(ats(page).getByRole("checkbox", { name: COPY.profileChoiceName("Figma"), exact: true })).not.toBeChecked()
+    await expect(
+      ats(page).getByRole("checkbox", { name: COPY.addToProfile, exact: true, description: COPY.profileChoiceDescription("Figma") })
+    ).not.toBeChecked()
     await openAddForm(page)
     await expect(added(page).getByRole("checkbox", { name: COPY.addToProfile, exact: true })).not.toBeChecked()
   })

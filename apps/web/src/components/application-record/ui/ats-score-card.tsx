@@ -64,6 +64,7 @@ function GapsLine({ ats }: { ats: Ats }) {
 function AddedGaps({ view, onSaveTicks, announce }: AtsAddedFactsProps) {
   const hintId = useId()
   const affirmationId = useId()
+  const profileTermId = useId()
   const [ticked, setTicked] = useState<readonly string[]>([])
   const [profileChoices, setProfileChoices] = useState<readonly string[]>([])
   const [saving, setSaving] = useState(false)
@@ -125,8 +126,9 @@ function AddedGaps({ view, onSaveTicks, announce }: AtsAddedFactsProps) {
               <fieldset aria-describedby={`${hintId} ${affirmationId}`} className="m-0 min-w-0 border-0 p-0">
                 <legend className="sr-only">{atsAddedCopy.groupLabel}</legend>
                 <div className="flex flex-col sm:block sm:columns-2 sm:gap-x-6">
-                  {terms.map((term) => {
+                  {terms.map((term, index) => {
                     const checked = chosen.includes(term)
+                    const profileTermDescriptionId = `${profileTermId}-${index}`
                     return (
                       <div key={term} className="break-inside-avoid border-b border-border/60 last:border-b-0">
                         <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 pointer-coarse:items-center">
@@ -137,15 +139,22 @@ function AddedGaps({ view, onSaveTicks, announce }: AtsAddedFactsProps) {
                           </span>
                         </label>
                         {checked && (
-                          <label className="mb-2 flex cursor-pointer items-start gap-2.5 pl-6 text-[13px] text-muted-foreground">
-                            <Checkbox
-                              className="mt-0.5"
-                              checked={profileChoices.includes(term)}
-                              aria-label={atsAddedCopy.profileChoice(term)}
-                              onCheckedChange={(value) => toggleProfile(term, value)}
-                            />
-                            <span className="min-w-0 [overflow-wrap:anywhere]">{atsAddedCopy.saveToProfile}</span>
-                          </label>
+                          <>
+                            {/* C-AF-7 r2: name is the visible label C-AF-6 exactly; the term is the description. The
+                                describedby node must sit outside the label, or its text would join the name. */}
+                            <label className="mb-2 flex cursor-pointer items-start gap-2.5 pl-6 text-[13px] text-muted-foreground">
+                              <Checkbox
+                                className="mt-0.5"
+                                checked={profileChoices.includes(term)}
+                                aria-describedby={profileTermDescriptionId}
+                                onCheckedChange={(value) => toggleProfile(term, value)}
+                              />
+                              <span className="min-w-0 [overflow-wrap:anywhere]">{atsAddedCopy.saveToProfile}</span>
+                            </label>
+                            <span id={profileTermDescriptionId} className="sr-only">
+                              {atsAddedCopy.profileDescription(term)}
+                            </span>
+                          </>
                         )}
                       </div>
                     )
