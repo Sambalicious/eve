@@ -16,7 +16,7 @@ end exist. No pass is reported or claimed.
    Application counter **and** whose resume or cover-letter `cited` union is non-empty; the same mismatch
    with both `cited` empty is not refused; `confirm` is 404 and no lift basis applies; generation with the
    flag off records counter 0 and an empty snapshot, and the result queues.
-2. **Coverage raised from 170 / 322 to 266 / 322** by API-tier tests for Backend- and Both-owned
+2. **Coverage raised from 170 / 322 to 267 / 322** by API-tier tests for Backend- and Both-owned
    scenarios, as asked. Every new test title carries its Gherkin line and AC tag. The full per-line
    coverage and every remaining deferral are below.
 3. The test plan's earlier measurement (167) undercounted `it.each` titles on `] as const)(` lines; the
@@ -29,7 +29,7 @@ end exist. No pass is reported or claimed.
 | `packages/contracts/src/added-facts.spec.ts` | 33 (5 tables) | unchanged |
 | `packages/contracts/src/blocked-claim.spec.ts` (edit) | 1 edited | unchanged |
 | `apps/api/src/documents/qa-added-facts.feat-0017.spec.ts` | 37 (8 tables) | +2 (`:133`, one-liners `:163`) |
-| `apps/api/test/added-facts.feat-0017.int-spec.ts` | 230 (16 tables) | +103 (SEC-001 and the coverage block) |
+| `apps/api/test/added-facts.feat-0017.int-spec.ts` | 231 (16 tables) | +104 (SEC-001 and the coverage block) |
 | `apps/e2e/tests/added-skills.feat-0017.spec.ts` | 40 | unchanged |
 | `apps/e2e/support/added-skills-db.ts` | fixtures | unchanged |
 | `apps/e2e/support/global-setup.ts` (edit) | `ADDED_FACTS_ENABLED: "1"` | unchanged |
@@ -55,37 +55,27 @@ before `schema.ts` gains them.
 **322 is correct.** The README is one high in `added-skills-match-and-queue.feature` (60, not 61). The
 contract map has 322 rows and its owner tally recomputes exactly (Backend 164, Frontend 57, Both 101).
 
-## Coverage: 266 / 322 (83%)
+## Coverage: 267 / 322 (83%)
 
 | Gherkin file | Covered | Total |
 |---|---|---|
 | `tick` | 41 | 48 |
 | `one-liners` | 36 | 41 |
 | `entry-points` | 11 | 22 |
-| `lifecycle` | 42 | 52 |
+| `lifecycle` | 43 | 52 |
 | `documents-truth-guard` | 58 | 67 |
 | `career-profile-save` | 26 | 32 |
 | `match-and-queue` | 52 | 60 |
 
 Covered lines, by file:
 
-- **tick**: 50, 69, 80, 87, 93, 99, 105, 111, 117, 123, 134, 140, 159, 177, 185, 192, 199, 211, 225, 232, 243, 250, 258, 266, 274, 285, 292, 298, 305, 311, 317, 324, 330, 337, 348, 355, 361, 367, 383, 390, 404.
-  232, 243, 250, 258, 266, 274, 285, 292, 298, 305, 311, 317, 324, 330, 337, 348, 355, 361, 367, 383,
-  390, 404.
-- **one-liners**: 24, 30, 38, 44, 50, 56, 69, 75, 90, 95, 101, 112, 124, 130, 135, 144, 158, 163, 168, 175, 187, 193, 219, 230, 236, 248, 254, 259, 266, 276, 291, 302, 307, 314, 321, 332.
-  187, 193, 219, 230, 236, 248, 254, 259, 266, 276, 291, 302, 307, 314, 321, 332.
-- **entry-points**: 23, 47, 60, 73, 86, 95, 118, 125, 136, 170, 190.
-- **lifecycle**: 40, 46, 63, 69, 81, 88, 93, 99, 105, 111, 121, 137, 145, 155, 169, 176, 182, 190, 196, 201, 211, 227, 243, 264, 282, 288, 294, 301, 306, 313, 323, 330, 343, 363, 370, 383, 396, 402, 418, 425, 430, 444.
-  201, 211, 227, 243, 264, 282, 288, 294, 301, 306, 313, 343, 363, 370, 383, 396, 402, 418, 425, 430,
-  444.
-- **documents-truth-guard**: 35, 50, 58, 63, 70, 77, 84, 96, 107, 113, 127, 133, 139, 147, 156, 162, 167, 183, 189, 195, 202, 209, 219, 225, 240, 247, 257, 263, 277, 283, 290, 296, 302, 310, 321, 328, 340, 351, 357, 363, 369, 384, 398, 408, 421, 431, 447, 453, 460, 475, 482, 496, 508, 515, 520, 526, 533, 540.
-  189, 195, 202, 209, 219, 225, 240, 247, 257, 263, 277, 283, 290, 296, 302, 310, 321, 328, 340, 351,
-  357, 363, 369, 398, 408, 421, 431, 447, 453, 460, 475, 482, 496, 508, 515, 520, 526, 533, 540, 384.
-- **career-profile-save**: 29, 40, 50, 56, 62, 74, 80, 92, 99, 107, 120, 138, 146, 153, 165, 176, 203, 214, 225, 237, 247, 253, 259, 269, 276, 284.
-  214, 225, 237, 247, 253, 259, 269, 276, 284.
-- **match-and-queue**: 41, 47, 53, 58, 64, 69, 79, 85, 92, 98, 117, 123, 129, 136, 146, 159, 164, 169, 179, 187, 203, 218, 224, 233, 240, 246, 253, 265, 286, 292, 298, 304, 310, 320, 326, 342, 349, 361, 367, 379, 386, 393, 400, 410, 420, 427, 434, 473, 479, 485, 495, 501.
-  179, 187, 203, 218, 224, 233, 240, 246, 253, 265, 286, 292, 298, 304, 310, 320, 326, 342, 349, 361,
-  367, 379, 386, 393, 400, 410, 420, 427, 434, 473, 479, 485, 495, 501.
+- **tick** (41): 50, 69, 80, 87, 93, 99, 105, 111, 117, 123, 134, 140, 159, 177, 185, 192, 199, 211, 225, 232, 243, 250, 258, 266, 274, 285, 292, 298, 305, 311, 317, 324, 330, 337, 348, 355, 361, 367, 383, 390, 404.
+- **one-liners** (36): 24, 30, 38, 44, 50, 56, 69, 75, 90, 95, 101, 112, 124, 130, 135, 144, 158, 163, 168, 175, 187, 193, 219, 230, 236, 248, 254, 259, 266, 276, 291, 302, 307, 314, 321, 332.
+- **entry-points** (11): 23, 47, 60, 73, 86, 95, 118, 125, 136, 170, 190.
+- **lifecycle** (43): 40, 46, 63, 69, 81, 88, 93, 99, 105, 111, 121, 137, 145, 155, 169, 176, 182, 190, 196, 201, 211, 227, 243, 264, 282, 288, 294, 301, 306, 313, 323, 330, 343, 363, 370, 383, 396, 402, 408, 418, 425, 430, 444.
+- **documents-truth-guard** (58): 35, 50, 58, 63, 70, 77, 84, 96, 107, 113, 127, 133, 139, 147, 156, 162, 167, 183, 189, 195, 202, 209, 219, 225, 240, 247, 257, 263, 277, 283, 290, 296, 302, 310, 321, 328, 340, 351, 357, 363, 369, 384, 398, 408, 421, 431, 447, 453, 460, 475, 482, 496, 508, 515, 520, 526, 533, 540.
+- **career-profile-save** (26): 29, 40, 50, 56, 62, 74, 80, 92, 99, 107, 120, 138, 146, 153, 165, 176, 203, 214, 225, 237, 247, 253, 259, 269, 276, 284.
+- **match-and-queue** (52): 41, 47, 53, 58, 64, 69, 79, 85, 92, 98, 117, 123, 129, 136, 146, 159, 164, 169, 179, 187, 203, 218, 224, 233, 240, 246, 253, 265, 286, 292, 298, 304, 310, 320, 326, 342, 349, 361, 367, 379, 386, 393, 400, 410, 420, 427, 434, 473, 479, 485, 495, 501.
 
 ## SEC-001 / TM-0017-17 coverage (new)
 
@@ -102,13 +92,12 @@ are met:
 | (c) confirm + lift basis | `SEC-001 TM-0017-17 (c)` — confirm 404; a weak-skipped Application queues with no confirmation and is dropped as `not_ranked` at submit |
 | (d) generation | `SEC-001 TM-0017-17 (d)` — counter 0, `{available: [], cited: []}`, no `<added_facts>`, and the regenerated set queues |
 
-## Remaining deferrals: 56, with the reason
+## Remaining deferrals: 55, with the reason
 
 Reason keys: **WEB** = a web-only affordance or display (the built page does not exist yet; the gate's
 gap pass owns it), **MAIL** = the Confirmed Submission email, **RACE** = needs a second connection to
 hold a specific lock, **EXPIRY** = the 12-month retention worker, **SUITE** = existing behaviour owned by
-another suite the contract says is unchanged, **DECIDED** = the map says no test, **UNINJECTABLE** = no
-failure seam without DB privilege surgery.
+another suite the contract says is unchanged, **DECIDED** = the map says no test.
 
 - **WEB (35 Frontend + 2 Both):** `tick` 57, 62, 147, 153, 166, 218; `one-liners` 81, 118, 203, 209, 225;
   `entry-points` 29, 34, 79, 103, 111, 142, 149, 156, 162, 183, 198; `lifecycle` 29, 53, 337, 348;
@@ -125,11 +114,8 @@ failure seam without DB privilege surgery.
   and Uncertain counting — `submission.int-spec.ts`; the contract leaves the cap unchanged).
 - **DECIDED (1):** `career-profile-save` 68 — the map marks it **Decided (OD-19)**, "no test, scenario
   removed by QA".
-- **UNINJECTABLE (1):** `lifecycle` 408 (a failed deletion leaves no half-deleted state). The deletion
-  path is one transaction; forcing a failure mid-way needs revoking privileges on a shared test database,
-  which would make the suite flaky. The rollback is structural and covered by the records suite.
 
-No scenario is missing from the contract map. The deferral list is complete for the 56.
+No scenario is missing from the contract map. The deferral list is complete for the 55.
 
 ## Decisions these tests pin, and what the backend must match
 

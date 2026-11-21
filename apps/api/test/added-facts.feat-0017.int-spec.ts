@@ -2766,3 +2766,23 @@ describe("QA FEAT-0017: a failed draft write leaves nothing half-written (@ac-6.
     expect((await draftRow())!.sections).toEqual({ not: "an array" })
   })
 })
+
+describe("QA FEAT-0017: deletion is one transaction (@ac-9.1, @ac-9.2)", () => {
+  it("added-skills-lifecycle:408 @ac-9.1 @ac-9.2: a failed deletion leaves the facts and the documents' record either both present or both gone", async () => {
+    const { id } = await seedApplication()
+    const figma = await insertFact(id, { kind: "skill_only", text: "Figma", term: "Figma" })
+    await setDocumentsVersion(id, 1, [{ id: figma, kind: "skill_only", text: "Figma", role: null }], [figma])
+    // A trigger that fails the fact delete makes the whole delete-details transaction roll back.
+    await sql`create or replace function qa_af_fail_delete() returns trigger language plpgsql as $$ begin raise exception 'qa-injected-failure'; end $$`.execute(database.db)
+    await sql`create trigger qa_af_fail_delete before delete on application_added_fact for each row execute function qa_af_fail_delete()`.execute(database.db)
+    try {
+      const response = await candidate.post("/v1/applications/delete-details").send({ applicationIds: [id] })
+      expect(response.status).toBe(500)
+    } finally {
+      await sql`drop trigger if exists qa_af_fail_delete on application_added_fact`.execute(database.db)
+      await sql`drop function if exists qa_af_fail_delete()`.execute(database.db)
+    }
+    expect(await factRows(id)).toHaveLength(1)
+    expect(await database.db.selectFrom("tailored_document").select("id").where("application_id", "=", id).execute()).toHaveLength(2)
+  })
+})
