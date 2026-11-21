@@ -193,7 +193,7 @@ further Claude dispatch planned (13 of 14 used).
   re-ran rules spec 41/41; worker: backend int 32/32 twice, migration int 14/14, typecheck/lint clean. Lead accepted
   the 0042 edit (comments + `export`, no SQL). CR-1 closed; SEC-R01 closed.
 
-## Status: pending combined recheck on `a0829570` (VERIFIED only if green)
+## Status: VERIFIED (2026-11-21, combined recheck on `a0829570` green)
 
 All gates run on the candidate with their repairs: QA [6a] FAIL → wave 1 → green; design [6b] CHANGES REQUIRED →
 wave 2 → blockers closed; Security [7] PASS WITH NOTES → wave 3; code review [8] REQUEST CHANGES (flag-on) → wave 4 →
@@ -204,3 +204,7 @@ Open notes (not blockers): design notes (28px sm buttons on coarse pointers, ale
 limit not announced on open, no-role empty state); SEC-R02 composite FK, SEC-R03 bare-domain links, SEC-R04 confirm
 duplicates queue() checks; CR-2 lift panel 409 copy, CR-4 requeue of voided lift. Follow-ups: FEAT-0014 stored
 Outreach text; `scripts/agents/artifacts.mjs` looks for reviews in the feature root, not `reviews/`.
+
+Combined recheck on `a0829570` (Flash, logs/final-*.log): e2e 40/40; api unit 8746 pass, 9 expected-fail, 84 skipped,
+0 fail; int specs backend 32, QA 262, cross-candidate 21, guard 42, migration 14, all pass; web 3420 pass, 12 skipped;
+typecheck + lint clean for api, web, e2e, contracts. Evidence is local only: not pushed, CI not inspected.

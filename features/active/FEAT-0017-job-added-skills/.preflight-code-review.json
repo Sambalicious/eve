@@ -1,0 +1,6 @@
+{
+  "role": "code-review",
+  "tier": "advisor",
+  "model": "anthropic/claude-opus-5-5",
+  "at": "2026-11-21T10:33:36.641Z"
+}

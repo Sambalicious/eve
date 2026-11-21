@@ -133,3 +133,9 @@ REQUEST CHANGES (flag-on scope) on `feat-0017/job-added-skills` @ `1c7c2ece` vs 
 stale rule, truth guard and flag parity hold. One blocker: U+FFF9–FFFB slip past the API character rule and hit the 0042
 CHECK as a 500, including through a gap-term tick, so SEC-R01 is not fully closed (one-line fix). Three nits. No merge
 or deploy approval implied.
+
+## Resolution (2026-11-21, lead)
+
+CR-1 closed at `3c89b2d0` (U+FFF9–FFFB added; drift test pins the API class to 0042's), CR-3 closed at `38d46d8d`.
+Closed by lead re-check and the combined recheck on `a0829570` (`logs/final-*.log`); no second review dispatched.
+CR-2 and CR-4 remain notes.

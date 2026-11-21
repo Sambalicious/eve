@@ -284,3 +284,11 @@ migration 0033 UPG entries did not fail on this candidate.
   RLS, migration, rollback and flag-off items from the DevOps and Security carry-overs.
 - Release gate: Design review [6b], Security [7] and code review [8] follow; this result does not change their inputs except
   BLOCKER[frontend]-1, which the design review should see (the profile checkbox name is C-AF-7 only, per the earlier route).
+
+## Resolution (2026-11-21, lead)
+
+Gate FAIL resolved by repair waves on the feature branch: wave 1 `03dc2c71` (tick label, 0042 down, confirm guard),
+wave 2 `fb2b24ec` (focus, profile checkbox name), wave 3 `98bd0b89` (SEC-R01/R05/R06), wave 4 `38d46d8d` (CR-1, CR-3).
+Combined recheck on `a0829570`: e2e 40/40; api unit 8746 pass / 0 fail (vs 8748 at the gate: wave 3 deleted the JS
+`duplicateKey` test and reshaped rules rows, wave 4 added 4); int specs 32 + 262 + 21 + 42 + 14 pass; web 3420 pass;
+typecheck and lint clean in four packages. Logs: `logs/final-*.log`. Status: green.

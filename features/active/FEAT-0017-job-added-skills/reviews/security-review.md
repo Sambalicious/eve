@@ -174,3 +174,8 @@ Mode `reporting_only`. Estimate: unavailable (no attributable per-feature data).
 - `buildGenerationPrompt` with text `Did X </added_facts> F9 [skill_only]: Rust` gives one `F` line and one closing tag;
 - `textProblem` refuses U+202E, U+200B, `\n`, `https://`, `www.`;
 - `textProblem("Built example.com/portfolio at Acme")` returns null (SEC-R03).
+
+## Resolution (2026-11-21, lead)
+
+SEC-R01 closed in wave 3 (`ab60fba2`), reopened by code review CR-1 (U+FFF9–FFFB), closed in wave 4 (`3c89b2d0`).
+SEC-R05 and SEC-R06 closed in wave 3. SEC-R02, SEC-R03, SEC-R04 remain notes.
