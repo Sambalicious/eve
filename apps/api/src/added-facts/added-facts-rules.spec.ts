@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { FORBIDDEN_CODE_POINTS } from "../db/migrations/0042-added-facts.js"
 import { addedFactsState, codePoints, hasInvalidCharacters, isEditable, limitProblem, liveGapTerm, textProblem } from "./added-facts-rules.js"
 
 const BASE = { state: "documents_ready", submission_state: null, sample_state: null, submit_clicked_at: null, manual_completed_at: null, details_deleted_at: null } as const
@@ -47,6 +48,9 @@ describe("FEAT-0017 text rules, in the contract's order", () => {
     ["Built a learning platform with React at Acme", "aspiration_text"],
     ["Had exposure to Storybook at Acme", "aspiration_text"],
     ["Set up\u200b CI/CD at Acme", "invalid_characters"],
+    ["Ran CI\uFFF9 at Acme", "invalid_characters"],
+    ["Ran CI\uFFFA at Acme", "invalid_characters"],
+    ["Ran CI\uFFFB at Acme", "invalid_characters"],
   ] as const)("%j is %s", (text, problem) => {
     expect(textProblem(text, contact)).toBe(problem)
   })
@@ -75,6 +79,18 @@ describe("FEAT-0017 live gaps and limits", () => {
   it("the invalid-character predicate is the one textProblem uses", () => {
     expect(hasInvalidCharacters("Figma\u200B")).toBe(true)
     expect(hasInvalidCharacters("Figma")).toBe(false)
+  })
+
+  it("refuses every code point the 0042 CHECK refuses, so the two lists cannot drift", () => {
+    const refusedByDatabase: number[] = []
+    for (const match of FORBIDDEN_CODE_POINTS.matchAll(/\\u([0-9A-Fa-f]{4})(?:-\\u([0-9A-Fa-f]{4}))?/g)) {
+      const start = Number.parseInt(match[1]!, 16)
+      const end = match[2] === undefined ? start : Number.parseInt(match[2], 16)
+      for (let code = start; code <= end; code += 1) refusedByDatabase.push(code)
+    }
+    expect(refusedByDatabase.length).toBeGreaterThan(0)
+    const missed = refusedByDatabase.filter((code) => !hasInvalidCharacters(`Ran CI${String.fromCodePoint(code)} at Acme`))
+    expect(missed.map((code) => `U+${code.toString(16).toUpperCase().padStart(4, "0")}`)).toEqual([])
   })
 
   it("a live gap term matches case-insensitively and returns the posting's wording", () => {
