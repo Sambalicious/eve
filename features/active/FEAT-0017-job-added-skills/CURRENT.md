@@ -172,3 +172,11 @@ gaps, 1 partial (15), 1 missing (5). Lead decisions:
   the code review / later hardening.
 - Wave 2 merged (`fb2b24ec`): focus returns to the opener on Cancel/Escape (4 openers tested); profile checkbox name =
   C-AF-6, term via aria-describedby. Web 3420 pass; e2e 40/40 twice. Design blockers closed.
+- Wave 3 merged (`98bd0b89`): SEC-R01 gap terms filtered (`gap-terms.ts`), SEC-R06 one SQL key + 23505 → 422
+  `duplicate`, SEC-R05 tests added. Backend int 30/30 and QA int 262/262 twice; api unit 0 fail. Lead accepted: a
+  > 200-code-point term tick is 400 `bad_request` from the wire cap (contracts `added-facts.ts:206`), not 422;
+  fail-closed, nothing written. SEC-R01 flag-on blocker closed.
+
+## Next step
+
+Independent code review [8] (Opus) on this tip. Then final summary; run ends at VERIFIED if clean.
