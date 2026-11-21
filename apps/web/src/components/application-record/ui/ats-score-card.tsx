@@ -130,10 +130,10 @@ function AddedGaps({ view, onSaveTicks, announce }: AtsAddedFactsProps) {
                     return (
                       <div key={term} className="break-inside-avoid border-b border-border/60 last:border-b-0">
                         <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 pointer-coarse:items-center">
-                          <Checkbox className="mt-0.5 pointer-coarse:mt-0" checked={checked} onCheckedChange={(value) => toggle(term, value)} />
+                          {/* C-AF-74 on the box itself: the label's inline boxes would join with a space ("Figma , I have used this"). */}
+                          <Checkbox className="mt-0.5 pointer-coarse:mt-0" checked={checked} aria-label={`${term}${atsAddedCopy.tickName}`} onCheckedChange={(value) => toggle(term, value)} />
                           <span className="min-w-0 [overflow-wrap:anywhere]">
                             <bdi>{term}</bdi>
-                            <span className="sr-only">{atsAddedCopy.tickName}</span>
                           </span>
                         </label>
                         {checked && (

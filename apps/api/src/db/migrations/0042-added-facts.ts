@@ -49,6 +49,16 @@ const CAUSES = sql.raw(
 )
 const CAUSES_BEFORE = sql.raw(`('unsupported_terms', 'number_order', 'no_fact', 'contact_detail', 'names_target', 'unknown_fact', 'not_confirmed')`)
 
+/** Copied from 0033-simplify-eve: a migration is one transaction, so a forced-RLS table lifts FORCE for one statement and restores it. */
+async function withoutForcedRls<T>(db: Kysely<unknown>, table: string, work: () => Promise<T>): Promise<T> {
+  await sql`alter table ${sql.table(table)} no force row level security`.execute(db)
+  try {
+    return await work()
+  } finally {
+    await sql`alter table ${sql.table(table)} force row level security`.execute(db)
+  }
+}
+
 export async function up(db: Kysely<unknown>): Promise<void> {
   const run = (statement: ReturnType<typeof sql>) => statement.execute(db)
 
@@ -122,7 +132,12 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 export async function down(db: Kysely<unknown>): Promise<void> {
   await sql`delete from migration_marker where name = ${ADDED_FACTS_MARKER}`.execute(db)
   // The old 7-value check rejects the two new causes, so they are cleared first (they are not terms causes).
-  await sql`update application set blocked_claim_cause = null where blocked_claim_cause in ('skill_only_in_bullet', 'added_fact_hedge')`.execute(db)
+  // `application` has forced row security: one unbound `update` touches no row, and one Candidate's binding cannot
+  // reach the others inside the migration's single transaction (bind_candidate binds it to one Candidate), so the
+  // table drops FORCE RLS for this statement and restores it, as 0033 does for its seed and counts.
+  await withoutForcedRls(db, "application", async () => {
+    await sql`update application set blocked_claim_cause = null where blocked_claim_cause in ('skill_only_in_bullet', 'added_fact_hedge')`.execute(db)
+  })
   await sql`alter table application drop constraint application_blocked_claim_cause_check`.execute(db)
   await sql`alter table application add constraint application_blocked_claim_cause_check
     check (blocked_claim_cause is null or blocked_claim_cause in ${CAUSES_BEFORE})`.execute(db)

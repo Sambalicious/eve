@@ -205,7 +205,7 @@ export const CROSS_CANDIDATE_CASES: readonly RegistryCase[] = [
   { method: "POST", path: "/v1/applications/:id/added-facts", kind: "foreign-id", resource: "application", body: () => ({ expectedVersion: 0, items: [{ kind: "skill_only", term: "Figma", affirmed: true }] }), proof: "A's Application ID is 404 for B; no fact is added" },
   { method: "PATCH", path: "/v1/applications/:id/added-facts/:factId", kind: "foreign-id", resource: "application", body: () => ({ expectedVersion: 0, text: "Set up CI/CD at B", roleSectionId: "s" }), proof: "A's Application ID is 404 for B; A's fact is unchanged" },
   { method: "DELETE", path: "/v1/applications/:id/added-facts/:factId", kind: "foreign-id", resource: "application", proof: "A's Application ID is 404 for B; A's fact stays" },
-  { method: "POST", path: "/v1/applications/:id/added-facts/confirm", kind: "foreign-id", resource: "application", body: () => ({ expectedVersion: 0 }), proof: "A's Application ID is 404 for B; nothing is confirmed or queued" },
+  { method: "POST", path: "/v1/applications/:id/added-facts/confirm", kind: "foreign-id", resource: "application", guarded: true, body: () => ({ expectedVersion: 0 }), proof: "A's Application ID is 404 for B; nothing is confirmed or queued" },
   { method: "GET", path: "/v1/existing-applications", kind: "own-scope", proof: "B's existing applications; none of A's" },
   { method: "POST", path: "/v1/existing-applications", kind: "own-scope", proof: "creates B's row only", send: { company: "B Co", roleTitle: "B Role", applicationUrl: "https://example.test/b", appliedOn: "2026-10-01" } },
   { method: "POST", path: "/v1/existing-applications/complete", kind: "own-scope", proof: "completes B's step only; A's activation row is unchanged" },
