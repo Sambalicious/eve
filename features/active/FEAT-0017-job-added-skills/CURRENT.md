@@ -139,3 +139,8 @@ except: e2e 30/40 (tick checkbox accessible name "Figma , I have used this", str
 Lead decision: `POST …/added-facts/confirm` gets `@ConvertedFeature("submission")` like `/queue` (it is the queue tap,
 OD-17); the contract was silent. Repair wave 1 on Flash covers all three. Open for Security [7]: plain FK on
 `application_id` (api returns 404; pinned `it.fails`). Open for design review: Outreach record keeps the blocked text.
+- Wave 1 (Flash, `fix/feat-0017-qa-wave1`): label fix (e2e 40/40 twice), 0042 down via `withoutForcedRls` (0033
+  pattern), confirm guard (409 `feature_not_yet_available`, same as `/queue`). Follow-up in the same worker: register
+  the route in the guard cases with an owned id (lead decision: keep the path gate's 404-before-409 for foreign ids).
+- Design review [6b] dispatch hit the Sonnet rate limit (429, reset ~1h23m after 2026-11-21 dispatch); no artifact
+  written; ledger row `failed`. Deferred, not waived: re-dispatch after the reset.
