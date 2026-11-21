@@ -1,10 +1,12 @@
 import { normaliseForAts } from "../ats/ats-score.js"
-import { GENERIC_SECTION_WORDS, MONTH_AND_DAY_NAMES, OPENING_WORDS, factClaimsMissing, numbersIn, postingTermsIn, stem, supportInflationVerb, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
+import { GENERIC_SECTION_WORDS, MONTH_AND_DAY_NAMES, OPENING_WORDS, factClaimsMissing, numbersIn, postingTermsIn, supportInflationVerb, unsupportedScopeVerbs } from "../career-profile/claim-check.js"
 import { type DirectionAllowance, completionWordIn, directionAllowance, sentencesOf, unsourcedQuotationIn, withoutDirectionQuote } from "./company-direction.js"
 import { containsContactDetail } from "./contact-detail.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentLine, type ResumeContent } from "./document-model.js"
 import { type LetterKeywordCap } from "./letter-keyword-cap.js"
 import { dedupeLines, meaningKey, mechanicalKey } from "./line-text.js"
+import { gapWords, keywordInWords, matchedWords, singular } from "./keyword-match.js"
+import { addedFactFailure } from "./added-fact-claims.js"
 
 export type ClaimFailureReason = "unsupported_claim" | "unknown_fact" | "no_fact" | "contact_detail" | "names_target"
 
@@ -23,6 +25,9 @@ export type HardFailCode =
   | "claim_word"
   | "names_target"
   | "unsourced_quote"
+  // FEAT-0017: a skill-only fact cited outside a Skills line, and a hedged added fact.
+  | "skill_only_in_bullet"
+  | "added_fact_hedge"
 
 export type DocumentValidation =
   | Readonly<{ ok: true }>
@@ -557,6 +562,10 @@ function checkLine(
 ): DocumentValidation | null {
   if (containsContactDetail(line.text, contact)) return { ok: false, reason: "contact_detail", claim: line.text, unsupported: [] }
   if (line.factIds.some((id) => !facts.has(id))) return { ok: false, reason: "unknown_fact", claim: line.text, unsupported: [] }
+  // FEAT-0017: a skill-only fact may be cited only by a Skills line or a skill-only letter paragraph, and no line may
+  // hedge an added fact. Both are hard fails, so no judge answer releases them. Null for every line with no added id.
+  const addedFact = addedFactFailure(line, kind, facts)
+  if (addedFact !== null) return addedFact
   if (target !== null && namesTarget(line.text, target)) return { ok: false, reason: "names_target", claim: line.text, unsupported: [], hardFail: "names_target" }
   // EPIC-0012 Revision 3, R19: a quotation must come from somewhere. Checked before the direction span is
   // stripped, on every kind the judge can see: an unsourced span is a hard fail, so no judge answer releases
@@ -687,60 +696,12 @@ function gapKeywordIn(text: string, support: string, gaps: readonly string[]): s
   })
 }
 
-/** Words the gap matcher ignores, so "accounting for carbon" and "carbon accounting" are the same skill. */
-const GAP_STOPWORDS: ReadonlySet<string> = new Set(["a", "an", "and", "the", "of", "for", "in", "on", "to", "with"])
-
-/**
- * EPIC-0012 Revision 2, R10: words for the gap matcher, compared as stems on both sides, so "accounted
- * for carbon" matches the gap "carbon accounting". Singular first, then the shared stem.
- */
-function gapWords(text: string): string[] {
-  return matchedWords(text)
-    .filter((word) => !GAP_STOPWORDS.has(word))
-    .map((word) => stem(singular(word)))
-}
-
-/**
- * EPIC-0012 rule 2 (Revision 2, R10): a gap keyword is present when all its words occur within a window of
- * its word count plus 3 line words, in any order, compared as stems, or as one joined word
- * ("carbonaccounting"). Reordered and reworded gap words count: a reordered skill is the same skill.
- */
-function keywordInWords(words: readonly string[], wanted: readonly string[]): boolean {
-  if (wanted.length === 0) return false
-  if (words.includes(wanted.join(""))) return true
-  const span = wanted.length + 3
-  for (let start = 0; start < words.length; start++) {
-    const remaining = [...wanted]
-    for (const word of words.slice(start, start + span)) {
-      const at = remaining.indexOf(word)
-      if (at !== -1) remaining.splice(at, 1)
-      if (remaining.length === 0) return true
-    }
-  }
-  return false
-}
-
 /** EPIC-0012 Revision 2, R10: a posting name in the line that no cited fact states in any case. */
 function borrowedNameIn(text: string, support: string, names: readonly string[]): string | undefined {
   if (names.length === 0) return undefined
   const wanted = new Set(names)
   const cited = new Set(matchedWords(support))
   return matchedWords(text).find((word) => wanted.has(word) && !cited.has(word))
-}
-
-/**
- * EPIC-0012 rule 2 (Revision 1, R2): words compared case-insensitively, after dotted acronyms are joined
- * ("e.s.g" to "esg") and hyphens and slashes are split into spaces ("carbon-accounting" to "carbon accounting").
- */
-function matchedWords(text: string): string[] {
-  return text
-    .replace(/\b(?:\p{L}\.){2,}\p{L}\b/gu, (dotted) => dotted.replaceAll(".", ""))
-    .toLowerCase()
-    .replace(/[-/]+/g, " ")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .split(" ")
-    .filter((word) => word !== "")
 }
 
 /**
@@ -785,13 +746,6 @@ function roleNounIn(text: string, support: string, nouns: readonly string[]): st
   return normaliseForAts(text)
     .split(" ")
     .find((word) => wanted.has(singular(word)) && !cited.has(singular(word)))
-}
-
-/** "consultants" and "consultant" are one noun; "partnered" is a verb, not the noun "partner". */
-function singular(word: string): string {
-  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`
-  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1)
-  return word
 }
 
 /** Every claim-bearing line of a document with the section it sits in, for the bridge allowance and its hard fails. */
