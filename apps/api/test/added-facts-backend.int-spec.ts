@@ -234,6 +234,14 @@ async function setDocumentsVersion(id: string, version: number, available: unkno
   await sql`update tailored_document set added_facts_version = ${version}, added_facts = ${JSON.stringify({ available, cited })}::jsonb where application_id = ${id}`.execute(database.db)
 }
 
+/** Replaces the resume's stored `ats.gaps`, as a hostile posting's extraction could. */
+async function setResumeGaps(id: string, gaps: readonly string[]): Promise<void> {
+  const row = await database.db.selectFrom("tailored_document").select("content").where("application_id", "=", id).where("kind", "=", "resume").executeTakeFirstOrThrow()
+  const content = row.content as Record<string, unknown>
+  const ats = { ...(content.ats as Record<string, unknown>), gaps: [...gaps] }
+  await database.db.updateTable("tailored_document").set({ content: JSON.stringify({ ...content, ats }) }).where("application_id", "=", id).where("kind", "=", "resume").execute()
+}
+
 async function insertFact(id: string, fact: { kind: "skill_only" | "one_liner"; text: string; term?: string | null; roleSectionId?: string }): Promise<string> {
   const factId = randomUUID()
   const role = fact.kind === "one_liner" ? { title: "Frontend Engineer", employer: "Acme Ltd", period: "2018 to 2021" } : null
@@ -536,5 +544,42 @@ describe("FEAT-0017 backend: Career Profile save and deletion", () => {
     expect(rows.rows[0]).toEqual({ added_facts_confirmed_version: null, added_facts_match: null })
     expect((await sql`select id from application_added_fact where application_id = ${id}`.execute(database.db)).rows).toEqual([])
     expect((await view(id)).frozenReason).toBe("details_deleted")
+  })
+})
+
+describe("FEAT-0017 backend: SEC-R01 hostile gap terms", () => {
+  it("a zero-width, over-long or link term is not offered as a gap and a tick of it is term_not_a_gap with nothing written", async () => {
+    const { id } = await application()
+    const invisible = "Figma\u200B"
+    const overLong = "L".repeat(201)
+    const link = "www.evil.example"
+    await setResumeGaps(id, ["Figma", invisible, overLong, link])
+
+    const seen = await view(id)
+    expect(seen.postingGaps).toEqual({ available: true, terms: ["Figma"] })
+
+    for (const term of [invisible, link]) {
+      const refused = await add(id, [{ kind: "skill_only", term, affirmed: true }], 0)
+      expect(refused.status).toBe(422)
+      expect(apiErrorResponseSchema.parse(refused.body).error.fieldErrors).toEqual([{ source: "added_facts", field: "term", position: 1, problem: "term_not_a_gap" }])
+    }
+    // The view dropped the 201-code-point term too. Ticking it never reaches the gap rule: the wire
+    // schema caps `term` at 200 (contracts `addSkillOnlyItemSchema`), so it is a 400 and nothing is written.
+    const tooLongTick = await add(id, [{ kind: "skill_only", term: overLong, affirmed: true }], 0)
+    expect(tooLongTick.status).toBe(400)
+    expect(apiErrorResponseSchema.parse(tooLongTick.body).error.code).toBe("bad_request")
+    // Nothing was written by any of the three refusals, and no write reached the database CHECK.
+    expect((await view(id)).facts).toEqual([])
+    expect(await appRow(id)).toMatchObject({ added_facts_version: 0 })
+    // The live term next to them is unaffected.
+    expect((await add(id, [{ kind: "skill_only", term: "Figma", affirmed: true }], 0).expect(200)).body.view.facts).toHaveLength(1)
+  })
+
+  it("a 200 code point term is offered, and a 201 is dropped", async () => {
+    const { id } = await application()
+    const atLimit = "K".repeat(200)
+    await setResumeGaps(id, [atLimit, "K".repeat(201)])
+    expect((await view(id)).postingGaps.terms).toEqual([atLimit])
+    expect((await add(id, [{ kind: "skill_only", term: atLimit, affirmed: true }], 0).expect(200)).body.view.facts).toHaveLength(1)
   })
 })

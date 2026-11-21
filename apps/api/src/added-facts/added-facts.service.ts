@@ -25,6 +25,7 @@ import { ApiException } from "../http/api-exception.js"
 import { parseRequest } from "../http/parse-body.js"
 import { overridesFor } from "../documents/override-reader.js"
 import { keywordNamed } from "../documents/keyword-match.js"
+import type { ContactHeader } from "../documents/document-model.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { addedFactsView } from "./view.js"
 import { documentsStale } from "./added-facts-gate.js"
@@ -49,7 +50,7 @@ type WriteContext = Readonly<{
   gaps: { available: boolean; terms: string[] }
   roles: AddedFactRoleOption[]
   profileVersion: number | null
-  contact: { name: string; lines: string[] }
+  contact: ContactHeader
 }>
 
 /**
@@ -246,13 +247,14 @@ export class AddedFactsService {
     const facts = await this.repository.list(trx, candidateId, id)
     const resume = await this.repository.resumeContent(trx, candidateId, id)
     const contact = await this.repository.contact(trx, candidateId)
+    const header: ContactHeader = { name: contact.full_name, lines: contact.lines }
     return {
       application,
       facts,
-      gaps: gapTermsOf(resume, facts),
+      gaps: gapTermsOf(resume, facts, header),
       roles: experienceRoles((profile?.sections ?? []) as StoredSection[]),
       profileVersion: profile?.version ?? null,
-      contact: { name: contact.full_name, lines: contact.lines },
+      contact: header,
     }
   }
 

@@ -7,7 +7,9 @@ import type { ApplicationAddedFactTable, ApplicationTable, StoredSection } from 
 import { sql } from "../db/sql.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { containsKeyword, normaliseForAts } from "../ats/ats-score.js"
+import type { ContactHeader } from "../documents/document-model.js"
 import type { RecordedDocument } from "./document-records.js"
+import { gapTermAllowed } from "./gap-terms.js"
 
 export type AddedFactRow = Selectable<ApplicationAddedFactTable>
 
@@ -23,12 +25,16 @@ export type NewAddedFact = Readonly<{
   affirmedAt: Date
 }>
 
-/** The live gap list: the current resume's stored `ats.gaps` minus the terms an added fact closes. */
-export function gapTermsOf(resume: { ats?: { gaps?: unknown; total?: unknown } } | null | undefined, facts: readonly Pick<AddedFactRow, "kind" | "text">[]): { available: boolean; terms: string[] } {
+/** The live gap list: the current resume's stored `ats.gaps` minus the terms an added fact closes, filtered to terms a tick could store. */
+export function gapTermsOf(
+  resume: { ats?: { gaps?: unknown; total?: unknown } } | null | undefined,
+  facts: readonly Pick<AddedFactRow, "kind" | "text">[],
+  contact: ContactHeader | null
+): { available: boolean; terms: string[] } {
   const gaps = resume?.ats?.gaps
   const total = resume?.ats?.total
   if (!Array.isArray(gaps) || typeof total !== "number" || total === 0) return { available: false, terms: [] }
-  const terms = gaps.filter((gap): gap is string => typeof gap === "string" && gap.trim() !== "")
+  const terms = gaps.filter((gap): gap is string => typeof gap === "string" && gapTermAllowed(gap, contact))
   return { available: true, terms: terms.filter((term) => !facts.some((fact) => closesGap(fact, term))) }
 }
 

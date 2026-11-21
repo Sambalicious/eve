@@ -58,6 +58,11 @@ export function codePoints(text: string): number {
   return [...text].length
 }
 
+/** True when the text holds a refused code point: the `invalid_characters` rule alone, for callers that are not text fields. */
+export function hasInvalidCharacters(text: string): boolean {
+  return FORBIDDEN.test(text)
+}
+
 /**
  * The one text problem, in the contract's order: `empty`, `too_long`,
  * `invalid_characters`, `contact_detail`, `aspiration_text`. Null: accepted.
@@ -66,7 +71,7 @@ export function textProblem(text: string, contact: ContactHeader | null): Extrac
   const trimmed = text.trim()
   if (trimmed === "") return "empty"
   if (codePoints(trimmed) > ADDED_FACTS_LIMITS.textMax) return "too_long"
-  if (FORBIDDEN.test(trimmed)) return "invalid_characters"
+  if (hasInvalidCharacters(trimmed)) return "invalid_characters"
   if (containsAddedFactContactDetail(trimmed, contact)) return "contact_detail"
   if (aspirationPhraseIn(trimmed) !== null) return "aspiration_text"
   return null
