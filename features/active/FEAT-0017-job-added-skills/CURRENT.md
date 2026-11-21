@@ -104,3 +104,17 @@ devDependency (matches contracts/api), `contract-handlers.ts` maps the 8 codes, 
   strict `addedFactUsedSchema` rejects them.
 Routed to the design review: "Add a fact" stays enabled at 10 sentences (design says aria-disabled; e2e opens the
 form at the limit); profile checkbox accessible name is C-AF-7 only, visible C-AF-6 not in it.
+
+## Build step 2: backend [5a] (2026-11-21)
+
+Branch `feat/feat-0017-added-facts-backend` (`5519ac0e`), not merged yet. Worker-run: api unit 8731 pass / 3 fail
+(authored), integration 5271 pass, own backend int spec 21/21 twice; product code typecheck/lint clean.
+- Rewrite sent (one): LINK rule in shared `containsContactDetail` rejected (changes flag-off validator/extraction);
+  scope it to added-fact text only.
+- Accepted contract notes: skill-only-only letter paragraph must be a plain mention (hard fail); confirmation
+  `stale` when documents are stale and the Application was lifted or has a voided confirmation.
+- [5e] escalation (ladder rung 3, after its one rewrite): the authored int spec
+  `apps/api/test/added-facts.feat-0017.int-spec.ts` does not parse (`??`/`||` at :251), 151 type errors, 2 lint,
+  wrong `termsCheckedOn` (:158), draft section missing `sourceQuote` (:1524); three truth-guard assertions in
+  `qa-added-facts.feat-0017.spec.ts` contradict the sources (:209 gap Figma, :328 judged-supported line, :324 A7 in
+  map). Plus the four e2e/fixture items from [5b]. Repaired on the lead tier by the QA gate session before it runs.
