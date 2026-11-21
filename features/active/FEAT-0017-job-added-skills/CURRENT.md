@@ -217,3 +217,10 @@ typecheck + lint clean for api, web, e2e, contracts. Evidence is local only: not
   in 0042, SEC-R03 bare-domain links in added-fact text, SEC-R04 shared queue preconditions). CR-4 stays a follow-up.
 - Owner turns `ADDED_FACTS_ENABLED=1` on after deploy, per `docs/ops/deploy.md` "FEAT-0017".
 Status returns to VERIFIED only after wave 5 is merged and the combined recheck is green again.
+- Wave 5 api merged (`ea3adc2a`): SEC-R02 composite FK `(application_id, candidate_id) → application(id, candidate_id)`
+  in 0042 (unique index `(id, candidate_id)`; pin now passes), SEC-R03 bare `host.tld/path` in added-fact text only
+  (ASP.NET/C#, Node.js/Express allowed), SEC-R04 shared `queuePreconditions()` + parity test. Worker ran 14 int files
+  twice (996 tests each), unit 0 fail. Lead accepted the 0042 edit (FK + index only; policy and grants unchanged).
+- Lead self-fix `a237a788`: `cross-candidate-registry.int-spec.ts` expected 409 for the foreign-id confirm since wave 1
+  (missed by the combined recheck, which did not run that file); entry now `status: 404` and explicit status wins.
+  97/97 twice. api typecheck + lint clean.
