@@ -198,7 +198,8 @@ describe("foreign ID: B's call with A's ID answers as a never-existed ID, and A'
     const foreign = await send(kofi, entry, concretePath(entry, viaPath ? A[resource] : undefined), entry.body?.(A[resource]))
     const never = await send(kofi, entry, concretePath(entry, viaPath ? NEVER[resource] : undefined), entry.body?.(NEVER[resource]))
     expect(await snapshotOfA()).toBe(before)
-    const expected = entry.guarded ? 409 : (entry.status ?? 404)
+    // An explicit status wins: FEAT-0017 confirm is guarded, but its path gate answers 404 for a foreign id first.
+    const expected = entry.status ?? (entry.guarded ? 409 : 404)
     expect(foreign.status).toBe(expected)
     expect(foreign.body).toEqual(never.body)
     expect(stableHeaders(foreign.headers)).toEqual(stableHeaders(never.headers))
