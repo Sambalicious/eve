@@ -226,11 +226,12 @@ export function AddedFactsSection({
             onCancel={cancelForm}
           />
         )}
-        {facts.length === 0 ? (
+        {facts.length === 0 && activeForm === null && (
           <SectionNote className="text-[13px] text-muted-foreground">
             {view.postingGaps.available ? addedFactsCopy.emptyWithGaps : addedFactsCopy.emptyNoList}
           </SectionNote>
-        ) : (
+        )}
+        {facts.length > 0 && (
           <ul aria-label={addedFactsCopy.a11y.listLabel} className="flex flex-col">
             {facts.map((fact) => (
               <AddedFactRow

@@ -56,15 +56,20 @@ export function AddedFactForm({ mode, roles, isSaving, autoFocus = false, onSubm
   const textRef = useRef<HTMLTextAreaElement>(null)
   const roleRef = useRef<HTMLSelectElement>(null)
   const affirmRef = useRef<HTMLButtonElement>(null)
+  const profileLinkRef = useRef<HTMLAnchorElement>(null)
+  const noRole = roles.length === 0
 
+  // The no-role form renders no text field: the link to the Career Profile is its first control, so
+  // that is where the auto-focus (the alert's entry, "Add a fact") lands (design review [6b] note).
   useEffect(() => {
-    if (autoFocus) textRef.current?.focus()
-  }, [autoFocus])
+    if (!autoFocus) return
+    if (noRole) profileLinkRef.current?.focus()
+    else textRef.current?.focus()
+  }, [autoFocus, noRole])
 
   const title = mode.kind === "edit" ? addedFactsCopy.form.titleEdit : mode.kind === "addSentence" ? addedFactsCopy.form.titleAddSentence : addedFactsCopy.form.titleAdd
   const regionLabel = mode.kind === "edit" ? addedFactsCopy.form.regionLabel.edit : mode.kind === "addSentence" ? addedFactsCopy.form.regionLabel.addSentence : addedFactsCopy.form.regionLabel.add
   const count = [...text].length
-  const noRole = roles.length === 0
   const showsAffirmation = mode.kind === "add"
   const showsSaveToProfile = mode.kind === "add"
   const helper = mode.kind === "add" && mode.helperTerm !== null ? addedFactsCopy.form.helperFromAlert(mode.helperTerm) : addedFactsCopy.form.helper
@@ -123,7 +128,7 @@ export function AddedFactForm({ mode, roles, isSaving, autoFocus = false, onSubm
       {noRole ? (
         <div className="flex flex-col items-start gap-2 text-[13px]">
           <p className="text-pretty [overflow-wrap:anywhere]">{addedFactsCopy.form.noRole}</p>
-          <Link to="/profile" className="underline underline-offset-2">
+          <Link ref={profileLinkRef} to="/profile" className="underline underline-offset-2">
             {addedFactsCopy.form.goToProfile}
           </Link>
         </div>

@@ -359,11 +359,21 @@ describe("FEAT-0017 Added for this job: the form and rows", () => {
     openWith(addedFactsView({ roles: [], postingGaps: { available: true, terms: ["Figma"] } }))
     const section = await openSection()
     const user = userEvent.setup()
+    const emptyNote = within(section).getByText("Nothing added yet. Tick terms on the score card, or add a fact.")
+    expect(emptyNote).toBeVisible()
     await user.click(within(section).getByRole("button", { name: "Add a fact" }))
     expect(within(section).getByText("Add a role to your Career Profile first. Sentences print under a role. Ticking terms still works.")).toBeVisible()
-    expect(within(section).getByRole("link", { name: "Go to Career Profile" })).toHaveAttribute("href", "/profile")
+    const link = within(section).getByRole("link", { name: "Go to Career Profile" })
+    expect(link).toHaveAttribute("href", "/profile")
+    // Design review [6b] notes: the empty note steps aside while the form is open, and the no-role
+    // form's first control (the link) takes the focus its missing text field cannot.
+    expect(emptyNote).not.toBeInTheDocument()
+    await waitFor(() => expect(link).toHaveFocus())
     expect(within(section).queryByLabelText("What you did")).not.toBeInTheDocument()
     expect(within(await atsCard()).getByRole("checkbox", { name: "Figma, I have used this" })).toBeVisible()
+
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    expect(await within(section).findByText("Nothing added yet. Tick terms on the score card, or add a fact.")).toBeVisible()
   })
 
   it("design review [6b] at 10 of 10 the C-AF-55 line is a status region re-announced as the form opens", async () => {
