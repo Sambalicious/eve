@@ -193,11 +193,11 @@ defects stay open as blockers below; everything else is green. Evidence is under
 | contracts (test, typecheck, lint) | 25 files, 1193 pass; typecheck and lint clean |
 | api unit | 167 files, 8832 tests: 8748 pass, 0 fail, 84 skipped (pre-existing; none in FEAT-0017 files). `qa-added-facts.feat-0017.spec.ts` 75/75 |
 | api integration | 192 files, 5534 pass, 0 fail, 0 skipped (before the new spec below). `added-facts.feat-0017.int-spec.ts` 262/262, `added-facts-backend.int-spec.ts` 21/21 |
-| api typecheck, lint | clean |
+| api typecheck, lint | clean (re-run after the migration spec's final shape) |
 | web | 184 files, 3415 pass, 12 skipped (pre-existing); typecheck and lint clean. New `added-facts-fixtures.test.ts` 13/13 |
 | e2e typecheck, lint, support unit | clean |
 | e2e `added-skills.feat-0017.spec.ts` (Playwright, port 5377) | 40 tests: 30 pass, 10 fail, all ten on BLOCKER[frontend]-1. With a temporary whitespace-tolerant name matcher (reverted, not committed) the same run was 36/40, and the other four were test defects, now fixed |
-| new `qa-added-facts-migration.feat-0017.int-spec.ts` | 13 tests: 12 pass, 1 fails (BLOCKER[backend]-1, development-only) |
+| new `qa-added-facts-migration.feat-0017.int-spec.ts` | 15 tests: 13 pass, 1 expected fail (`it.fails`, NOTE[security]-1), 1 red (BLOCKER[backend]-1, development-only) |
 
 ### Repairs to the authored specs (test changed, never product code)
 
@@ -255,18 +255,25 @@ migration 0033 UPG entries did not fail on this candidate.
   on it: tick:50, :80, :87, :243, :330, :367, entry-points:95, truth-guard:447, career-profile-save:29, tick:140. The spec
   stays strict; do not loosen the matcher.
 - `BLOCKER[backend]-1` (development only, no production impact): `0042-added-facts.ts` `down()` clears the two new causes
-  with an `update application` that runs as the owner with no Candidate bound; `application` has forced row security, so the
-  update touches no row and the restored 7-value check then fails (`application_blocked_claim_cause_check`, 23514) whenever
+  with an `update application` that runs as the owner with no Candidate bound; `application` has forced row security, so that
+  update touches no row (verified by test: 0 rows affected) and the restored 7-value check then fails (`application_blocked_claim_cause_check`, 23514) whenever
   any Application holds `skill_only_in_bullet` or `added_fact_hedge`. Test: `qa-added-facts-migration.feat-0017.int-spec.ts`
   "a row that holds a new cause does not stop the round trip". Fix: add the restored check `not valid`, or clear the rows with
   row security off for the transaction. A `down` with no such row passes.
 
 ### Notes (PASS WITH NOTES items, not blockers)
 
-- NOTE[security]: `application_added_fact.application_id` has a plain foreign key, so at the database level a Candidate bound
-  as B can insert a row with B's own `candidate_id` that points at A's Application (asserted in the migration spec). A's reads
-  are unaffected (the policy filters on `candidate_id`) and the api refuses it with 404 (int spec), so ownership rests on the
-  repository checks. A composite foreign key `(candidate_id, application_id)` would close it.
+- NOTE[security]-1: `application_added_fact.application_id` has a plain foreign key, so at the database level a Candidate bound
+  as B can insert a row with B's own `candidate_id` that points at A's Application. Pinned as an expected failure
+  (`it.fails("Candidate B cannot attach a fact to A's Application at the database level")`); it turns green-and-fails the run
+  when a composite foreign key `(candidate_id, application_id)` lands. A's reads are unaffected (the policy filters on
+  `candidate_id`) and the api refuses it with 404 (int spec), so ownership rests on the repository checks.
+- NOTE[security]-2 (for [7]): `POST /v1/applications/:id/added-facts/confirm` carries no `ConvertedFeature("submission")`
+  (`added-facts.controller.ts:47`) and the contract is silent, so a non-Operator Candidate can queue an Application through it
+  (e2e match-and-queue:246 and :326 pass as BOLA, `submission_state: "queued"`), while the existing `/queue` answers
+  `feature_not_yet_available` for the same Candidate. Downstream it is fail-closed: the worker's `candidate-job-runner.ts:57`
+  refuses a non-converted Candidate's `submission` work with `feature_not_yet_available`. Not changed here; Security decides
+  whether the confirm route must carry the same guard.
 - NOTE[design]: lifecycle:330 asserts the Outreach record after a blocked added fact as `{ body: null, sentences: null,
   last_failure: "blocked" }`. The gherkin says "removed everywhere"; architecture.md:49 and :285 keep the existing source guard,
   and `first_failed_sentence` keeps the text under the existing blocked-sentence record.

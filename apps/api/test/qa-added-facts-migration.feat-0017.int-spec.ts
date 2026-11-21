@@ -135,22 +135,24 @@ describe("QA FEAT-0017: migration 0042-added-facts, up, down, up with two Candid
     expect(repointed).toEqual([])
   })
 
-  it("DB-level note for Security: a plain foreign key to application(id) means ownership of application_id rests on the repository's checks (the api answers 404, covered by the int spec)", async () => {
-    // B, bound as B, writes a row with B's own candidate_id that points at A's application. The foreign key check is not filtered by row security.
-    const attached = await bound(runtime, B.candidate, (tx) =>
+  // NOTE[security] (test-plan Gate result): the plain foreign key to application(id) lets a Candidate bound as B write a row
+  // with B's own candidate_id that points at A's Application. Expected failure until a composite (candidate_id, application_id)
+  // foreign key closes it; it flips to a pass (and `it.fails` then fails the run) when that lands. The api refuses it with 404.
+  it.fails("Candidate B cannot attach a fact to A's Application at the database level", async () => {
+    const attach = bound(runtime, B.candidate, (tx) =>
       sql`insert into application_added_fact (id, candidate_id, application_id, kind, text, text_key, term, affirmed_at, created_at, updated_at)
-        values (${randomUUID()}::uuid, ${B.candidate}::uuid, ${A.application}::uuid, 'skill_only', 'CrossAttach', 'crossattach', 'CrossAttach', now(), now(), now())`.execute(tx).then(
-        () => "inserted",
-        (error: Error) => `refused: ${error.message}`
-      )
+        values (${randomUUID()}::uuid, ${B.candidate}::uuid, ${A.application}::uuid, 'skill_only', 'CrossAttach', 'crossattach', 'CrossAttach', now(), now(), now())`.execute(tx)
     )
-    // Recorded, not asserted either way: it is a hardening note for the Security review (architecture "Data model": plain FK as 0040).
-    // A's own reads stay clean, because A's policy filters on candidate_id.
+    try {
+      await expect(attach).rejects.toThrow()
+    } finally {
+      await sql`delete from application_added_fact where term = 'CrossAttach'`.execute(admin)
+    }
+  })
+
+  it("A's reads stay clean whatever B attached (the policy filters on candidate_id)", async () => {
     const aSees = await bound(runtime, A.candidate, async (tx) => (await sql<{ term: string }>`select term from application_added_fact order by term`.execute(tx)).rows.map((row) => row.term))
     expect(aSees).toEqual(["Figma"])
-    await sql`delete from application_added_fact where term = 'CrossAttach'`.execute(admin)
-    expect(attached).toBe("inserted")
-    console.info(`FEAT-0017 QA note: cross-Candidate application_id attach at the database level -> ${attached}`)
   })
 
   it("the constraints refuse a skill-only fact with a sentence, a one-liner without its role, an unpaired confirmation and the old causes' replacements", async () => {
@@ -193,6 +195,14 @@ describe("QA FEAT-0017: migration 0042-added-facts, up, down, up with two Candid
   // devops-config.r1.md "down" step 2 and the migration's own `down` say a row holding a new cause is cleared first.
   // `application` has forced row security and `down` runs as the owner with no Candidate bound, so that update touches
   // no row and the old 7-value check then fails on the remaining one. Development only (production has no down).
+  it("the cause-clearing update `down` runs as the owner, unbound, touches no row of a forced-RLS table (the cause of BLOCKER[backend]-1)", async () => {
+    const row = await seedApplication(A.candidate)
+    await sql`update application set state = 'documents_blocked', blocked_document = 'cover_letter', blocked_claim_cause = 'added_fact_hedge' where id = ${row}::uuid`.execute(admin)
+    const result = await sql`update application set blocked_claim_cause = null where blocked_claim_cause in ('skill_only_in_bullet', 'added_fact_hedge')`.execute(owner)
+    expect(Number(result.numAffectedRows ?? 0)).toBe(0)
+    await sql`delete from application where id = ${row}::uuid`.execute(admin)
+  })
+
   it("down (development only): a row that holds a new cause does not stop the round trip (BLOCKER[backend], dev-only)", async () => {
     const row = await seedApplication(A.candidate)
     await sql`update application set state = 'documents_blocked', blocked_document = 'cover_letter', blocked_claim_cause = 'added_fact_hedge' where id = ${row}::uuid`.execute(admin)
