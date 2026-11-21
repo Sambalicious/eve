@@ -4,6 +4,7 @@ import { Injectable } from "@nestjs/common"
 import type { Selectable } from "kysely"
 
 import type { ApplicationAddedFactTable, ApplicationTable, StoredSection } from "../db/schema.js"
+import { sql } from "../db/sql.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
 import { containsKeyword, normaliseForAts } from "../ats/ats-score.js"
 import type { RecordedDocument } from "./document-records.js"

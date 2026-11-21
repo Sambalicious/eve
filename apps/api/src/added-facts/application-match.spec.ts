@@ -86,37 +86,35 @@ describe("FEAT-0017 Application Match", () => {
     expect(match.covers).toEqual([{ group: "core", requirement: "Own the CI/CD pipelines", factId: "a1", kind: "one_liner" }])
   })
 
-  it.each([
-    ["a violated rule", "skipped", "weak_core_match", ["location"], false, false],
-    ["a no-core-responsibilities skip", "skipped", "no_core_responsibilities", [], false, false],
-    ["a technology mismatch", "skipped", "technology_mismatch", [], false, false],
-    ["an excluded posting", "excluded", "violated_rule", [], false, false],
-  ] as const)("is not lifted from %s", (_case, postingStatus, skipReason, violatedRules, manualOnly) => {
-    const addedFacts = [
-      oneLiner("a1", "Owned the CI/CD pipelines at Acme"),
-      oneLiner("a2", "Owned the design process end to end at Acme"),
-      oneLiner("a3", "Reviewed pull requests at Acme"),
-      oneLiner("a4", "Wrote frontend testing notes at Acme"),
-    ]
-    const match = applicationMatch(input({ postingStatus, skipReason, violatedRules: [...violatedRules], manualOnly, addedFacts }))
-    expect(match.withAdded).toMatchObject({ covered: 7, verdict: "strong" })
-    expect(match.lifted).toBe(false)
-  })
+  const NOT_LIFTABLE = [
+    { case: "a violated rule", postingStatus: "skipped", skipReason: "weak_core_match", violatedRules: ["location"], manualOnly: false },
+    { case: "a no-core-responsibilities skip", postingStatus: "skipped", skipReason: "no_core_responsibilities", violatedRules: [], manualOnly: false },
+    { case: "a technology mismatch", postingStatus: "skipped", skipReason: "technology_mismatch", violatedRules: [], manualOnly: false },
+    { case: "an excluded posting", postingStatus: "excluded", skipReason: "violated_rule", violatedRules: [], manualOnly: false },
+    { case: "a manual-only Application", postingStatus: "skipped", skipReason: "weak_core_match", violatedRules: [], manualOnly: true },
+  ] as const
+  const LIFTING_FACTS = [
+    oneLiner("a1", "Owned the CI/CD pipelines at Acme"),
+    oneLiner("a2", "Owned the design process end to end at Acme"),
+    oneLiner("a3", "Reviewed pull requests at Acme"),
+    oneLiner("a4", "Wrote frontend testing notes at Acme"),
+  ]
+
+  for (const entry of NOT_LIFTABLE) {
+    it(`is not lifted from ${entry.case}`, () => {
+      const match = applicationMatch(input({ postingStatus: entry.postingStatus, skipReason: entry.skipReason, violatedRules: [...entry.violatedRules], manualOnly: entry.manualOnly, addedFacts: LIFTING_FACTS }))
+      expect(match.withAdded).toMatchObject({ covered: 7, verdict: "strong" })
+      expect(match.lifted).toBe(false)
+    })
+  }
 
   it("lifts a Match-only skip when the technology criterion still ranks the posting", () => {
-    const addedFacts = [
-      oneLiner("a1", "Owned the CI/CD pipelines at Acme"),
-      oneLiner("a2", "Owned the design process end to end at Acme"),
-      oneLiner("a3", "Reviewed pull requests at Acme"),
-      oneLiner("a4", "Wrote frontend testing notes at Acme"),
-    ]
-    const match = applicationMatch(input({ addedFacts, technologyNames: ["React"] }))
+    const match = applicationMatch(input({ addedFacts: LIFTING_FACTS, technologyNames: ["React"] }))
     expect(match).toMatchObject({ posting: { covered: 3, verdict: "weak" }, withAdded: { covered: 7, verdict: "strong" }, lifted: true })
   })
 
   it("does not lift when the technology criterion refuses", () => {
-    const addedFacts = [oneLiner("a1", "Owned the CI/CD pipelines at Acme"), oneLiner("a2", "Owned the design process end to end at Acme"), oneLiner("a3", "Reviewed pull requests at Acme"), oneLiner("a4", "Wrote frontend testing notes at Acme")]
-    const match = applicationMatch(input({ addedFacts, technologyNames: ["COBOL"], criteria: decisionCriteria({ minCoreMatchPercent: 70, frameworks: [], technologies: ["React"] }) }))
+    const match = applicationMatch(input({ addedFacts: LIFTING_FACTS, technologyNames: ["COBOL"], criteria: decisionCriteria({ minCoreMatchPercent: 70, frameworks: [], technologies: ["React"] }) }))
     expect(match.lifted).toBe(false)
   })
 
