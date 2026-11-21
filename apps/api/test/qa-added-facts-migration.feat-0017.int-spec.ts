@@ -149,7 +149,7 @@ describe("QA FEAT-0017: migration 0042-added-facts, up, down, up with two Candid
     const aSees = await bound(runtime, A.candidate, async (tx) => (await sql<{ term: string }>`select term from application_added_fact order by term`.execute(tx)).rows.map((row) => row.term))
     expect(aSees).toEqual(["Figma"])
     await sql`delete from application_added_fact where term = 'CrossAttach'`.execute(admin)
-    expect(typeof attached).toBe("string")
+    expect(attached).toBe("inserted")
     console.info(`FEAT-0017 QA note: cross-Candidate application_id attach at the database level -> ${attached}`)
   })
 
