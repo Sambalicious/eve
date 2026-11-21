@@ -174,6 +174,12 @@ describe("FEAT-0017 ATS card: tick gap terms", () => {
     expect(within(card).getByText(/^Added for this job: /)).toBeVisible()
     expect(within(card).getByRole("link", { name: "Manage added facts" }).getAttribute("href")).toContain("#added-facts")
     expect(within(card).getByText("This score is from before your added facts.")).toBeVisible()
+    // Design review [6b] note: C-AF-15 sits directly under the score, above the keyword lines.
+    const stale = within(card).getByText("This score is from before your added facts.")
+    const score = within(card).getByRole("heading", { name: /^ATS match 62%/ })
+    const keywords = within(card).getByText(/^In this resume:/)
+    expect(score.compareDocumentPosition(stale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(stale.compareDocumentPosition(keywords) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 

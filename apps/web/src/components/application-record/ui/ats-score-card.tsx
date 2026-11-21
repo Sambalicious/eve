@@ -40,12 +40,13 @@ export function AtsScoreCard({ ats, addedFacts }: { ats: Ats; addedFacts?: AtsAd
           {met} of {ats.total} requirements from this posting
         </span>
       </div>
-      {ats.matched.length > 0 && <KeywordLine label="In this resume" items={ats.matched} />}
-      {ats.missing.length > 0 && <KeywordLine label="In your profile, not in this resume" items={ats.missing} />}
-      {addedFacts === undefined ? <GapsLine ats={ats} /> : <AddedGaps {...addedFacts} />}
+      {/* C-AF-15 sits directly under the score (design-spec.r1 blueprint 1), above the keyword lines. */}
       {addedFacts !== undefined && addedFacts.view.documentsStale && (
         <p className="text-[13px] text-muted-foreground">{atsAddedCopy.stale}</p>
       )}
+      {ats.matched.length > 0 && <KeywordLine label="In this resume" items={ats.matched} />}
+      {ats.missing.length > 0 && <KeywordLine label="In your profile, not in this resume" items={ats.missing} />}
+      {addedFacts === undefined ? <GapsLine ats={ats} /> : <AddedGaps {...addedFacts} />}
     </section>
   )
 }
