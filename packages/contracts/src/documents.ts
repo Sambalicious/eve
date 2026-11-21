@@ -79,7 +79,8 @@ export const tailoredDocumentSchema = z
 export type TailoredDocument = z.infer<typeof tailoredDocumentSchema>
 
 /**
- * v1.30.0 (EPIC-0009 D2, OD-1): why a blocked paragraph was blocked. The seven stored causes.
+ * v1.30.0 (EPIC-0009 D2, OD-1): why a blocked paragraph was blocked. The nine stored causes
+ * (v1.32.0 adds the last two).
  * `fallback` is not a value: the web shows it for a null, absent or unrecognised cause.
  * Used for api typing and for narrowing in the web. Never used as the wire type (see `blockedClaimCause`).
  */
