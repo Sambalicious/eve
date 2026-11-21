@@ -82,3 +82,11 @@ SEC-001 (A-11 turned off the stale check when the flag is off) accepted by the l
 whose counter differs and whose `cited` is non-empty stay unsendable; only the lift basis and confirmation are
 flag-gated. Written into `api-contract.r1.md` and `devops-config.r1.md` (worker edit, pending at time of writing).
 QA authoring [5e] started from api-contract.md: its tests for flag-off gating must follow r1.
+
+## Build step 1: contracts (2026-11-21)
+
+Merged `feat/feat-0017-added-facts-contracts` (worker). Lead reviewed the contract-package diff flagged by
+`worker-guard --base 0d0b1f2e` against api-contract.r1.md: accepted. `counts` capped at limits (tightening, per
+authored test). Lead widened five older spec tails (override, me, role-relevance, preferences, simplify-eve) for the
+v1.32.0 appends, as every earlier version did. `@eve/contracts`: 25 files, 1193 tests pass
+(logs/contracts-full.log).
