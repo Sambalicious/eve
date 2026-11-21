@@ -77,11 +77,6 @@ export function textProblem(text: string, contact: ContactHeader | null): Extrac
   return null
 }
 
-/** The duplicate key of a fact's text: trimmed and lower-cased, as `text_key` stores it. */
-export function duplicateKey(text: string): string {
-  return text.trim().toLowerCase()
-}
-
 /** The live gap's own wording for a ticked term (case-insensitive after trim), or null when it is not a live gap. */
 export function liveGapTerm(term: string, gaps: readonly string[]): string | null {
   const wanted = term.trim().toLowerCase()

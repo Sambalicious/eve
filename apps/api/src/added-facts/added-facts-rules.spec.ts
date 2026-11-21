@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { addedFactsState, codePoints, duplicateKey, hasInvalidCharacters, isEditable, limitProblem, liveGapTerm, textProblem } from "./added-facts-rules.js"
+import { addedFactsState, codePoints, hasInvalidCharacters, isEditable, limitProblem, liveGapTerm, textProblem } from "./added-facts-rules.js"
 
 const BASE = { state: "documents_ready", submission_state: null, sample_state: null, submit_clicked_at: null, manual_completed_at: null, details_deleted_at: null } as const
 
@@ -71,11 +71,7 @@ describe("FEAT-0017 text rules, in the contract's order", () => {
   })
 })
 
-describe("FEAT-0017 duplicates, live gaps and limits", () => {
-  it("a duplicate key is trimmed and lower-cased", () => {
-    expect(duplicateKey("  FIGMA ")).toBe("figma")
-  })
-
+describe("FEAT-0017 live gaps and limits", () => {
   it("the invalid-character predicate is the one textProblem uses", () => {
     expect(hasInvalidCharacters("Figma\u200B")).toBe(true)
     expect(hasInvalidCharacters("Figma")).toBe(false)

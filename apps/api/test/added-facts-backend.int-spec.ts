@@ -583,3 +583,34 @@ describe("FEAT-0017 backend: SEC-R01 hostile gap terms", () => {
     expect((await add(id, [{ kind: "skill_only", term: atLimit, affirmed: true }], 0).expect(200)).body.view.facts).toHaveLength(1)
   })
 })
+
+describe("FEAT-0017 backend: SEC-R06 one duplicate key function", () => {
+  it("a PATCH to a text whose case-fold differs between JavaScript and SQL is a 200, and text_key follows the SQL rule", async () => {
+    const { id } = await application()
+    const created = addedFactsViewSchema.parse((await add(id, [{ kind: "one_liner", text: "Built the dashboard at Acme", roleSectionId: "sec-exp-2", affirmed: true }], 0).expect(200)).body.view)
+    const factId = created.facts[0]!.id
+    const patched = await candidate.patch(factPath(id, factId)).send({ expectedVersion: 1, text: "Built ΟΔΟΣ at Acme", roleSectionId: "sec-exp-2" }).expect(200)
+    expect(addedFactsViewSchema.parse(patched.body).facts[0]).toMatchObject({ text: "Built ΟΔΟΣ at Acme" })
+    const row = await sql<{ key_matches: boolean }>`select text_key = lower(btrim(text)) as key_matches from application_added_fact where id = ${factId}`.execute(database.db)
+    expect(row.rows[0]?.key_matches).toBe(true)
+  })
+
+  it("the same Greek text twice is a 422 duplicate, not a unique-violation 500", async () => {
+    const { id } = await application()
+    await add(id, [{ kind: "one_liner", text: "Built ΟΔΟΣ at Acme", roleSectionId: "sec-exp-2", affirmed: true }], 0).expect(200)
+    const refused = await add(id, [{ kind: "one_liner", text: "Built ΟΔΟΣ at Acme", roleSectionId: "sec-exp-2", affirmed: true }], 1)
+    expect(refused.status).toBe(422)
+    expect(apiErrorResponseSchema.parse(refused.body).error.fieldErrors).toEqual([{ source: "added_facts", field: "text", position: 1, problem: "duplicate" }])
+    expect(await appRow(id)).toMatchObject({ added_facts_version: 1 })
+  })
+
+  it("the İ variant is one key too: a PATCH is a 200 and the duplicate add is a 422", async () => {
+    const { id } = await application()
+    const created = addedFactsViewSchema.parse((await add(id, [{ kind: "one_liner", text: "Worked the Berlin market at Acme", roleSectionId: "sec-exp-2", affirmed: true }], 0).expect(200)).body.view)
+    const factId = created.facts[0]!.id
+    await candidate.patch(factPath(id, factId)).send({ expectedVersion: 1, text: "Worked İstanbul market at Acme", roleSectionId: "sec-exp-2" }).expect(200)
+    const refused = await add(id, [{ kind: "one_liner", text: "Worked İstanbul market at Acme", roleSectionId: "sec-exp-2", affirmed: true }], 2)
+    expect(refused.status).toBe(422)
+    expect(apiErrorResponseSchema.parse(refused.body).error.fieldErrors).toEqual([{ source: "added_facts", field: "text", position: 1, problem: "duplicate" }])
+  })
+})
