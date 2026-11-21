@@ -390,7 +390,10 @@ describe("FEAT-0017 the blocked alert's action", () => {
     openDocuments(`/applications/${app.id}`, { applications: [app] })
 
     const alert = await screen.findByRole("alert")
-    within(alert).getByRole("button", { name: "Add a fact about Storybook" }).click()
+    const action = within(alert).getByRole("button", { name: "Add a fact about Storybook" })
+    // Design review [6b] note: it must read as a button, not as red label text.
+    expect(action.className).toContain("underline")
+    action.click()
     const section = await openSection()
     expect(await within(section).findByText("The documents mentioned Storybook. If you have done this, say what you did.")).toBeVisible()
     expect(within(section).getByLabelText("What you did")).toHaveValue("")

@@ -99,7 +99,16 @@ export function DocumentBlockedAlert({ document, claim, cause, terms, moreTerms,
           </p>
         )}
         {showsAddFact && (
-          <Button id="document-blocked-add-fact" type="button" variant="ghost" size="sm" className="w-fit" onClick={() => onAddFact?.(addFactTerm)}>
+          // Design review [6b] note: as plain red text it read as a label. The underline marks the
+          // ghost button as actionable; its hover and focus ring come from Button and stay.
+          <Button
+            id="document-blocked-add-fact"
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-fit underline underline-offset-4"
+            onClick={() => onAddFact?.(addFactTerm)}
+          >
             {addFactTerm === null ? applicationCopy.blocked.addFact : applicationCopy.blocked.addFactAbout(addFactTerm)}
           </Button>
         )}
