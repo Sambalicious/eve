@@ -21,9 +21,9 @@ Match is recomputed with them and can lift an Override Application to strong, wh
 | Architecture | `architecture.md` | Migration 0042, `ADDED_FACTS_ENABLED`, `Public routes changed: no` |
 | Design spec | `design-spec.r1.md` | 89 copy slots `C-AF-1..89`; `design-spec.md` superseded (OD-16 marker) |
 | Copy deck | `copy-deck.md` | 89 slots, 113 rows |
-| API contract | `api-contract.md` | v1.32.0, deviations accepted below |
-| Threat model | `threat-model.md` | pending |
-| DevOps | `devops-config.md` | flag api+worker, migration 0042, rollback runbook |
+| API contract | `api-contract.r1.md` | v1.32.0 r1 (SEC-001); deviations accepted below |
+| Threat model | `threat-model.md` | 29 threats, SEC-001..009 |
+| DevOps | `devops-config.r1.md` (SEC-001) | flag api+worker, migration 0042, rollback runbook |
 | Dispatch ledger | `dispatch-ledger.jsonl` | cap 14 Claude dispatches (OD-15) |
 
 ## Key decisions (see run-brief.md for full text)
