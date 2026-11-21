@@ -2,7 +2,7 @@ import type { AddedFactField, AddedFactProblem } from "@eve/contracts"
 import { ADDED_FACT_LIMITS } from "@eve/contracts"
 
 import { aspirationPhraseIn } from "../documents/added-fact-claims.js"
-import { containsContactDetail } from "../documents/contact-detail.js"
+import { containsAddedFactContactDetail } from "./added-fact-contact-detail.js"
 import type { ContactHeader } from "../documents/document-model.js"
 
 /**
@@ -67,7 +67,7 @@ export function textProblem(text: string, contact: ContactHeader | null): Extrac
   if (trimmed === "") return "empty"
   if (codePoints(trimmed) > ADDED_FACTS_LIMITS.textMax) return "too_long"
   if (FORBIDDEN.test(trimmed)) return "invalid_characters"
-  if (containsContactDetail(trimmed, contact)) return "contact_detail"
+  if (containsAddedFactContactDetail(trimmed, contact)) return "contact_detail"
   if (aspirationPhraseIn(trimmed) !== null) return "aspiration_text"
   return null
 }

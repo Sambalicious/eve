@@ -1,7 +1,7 @@
 import type { Selectable } from "kysely"
 
 import type { ApplicationAddedFactTable, StoredAddedFactUsed, StoredSection } from "../db/schema.js"
-import { containsContactDetail } from "../documents/contact-detail.js"
+import { containsAddedFactContactDetail } from "./added-fact-contact-detail.js"
 import type { AddedFactForPrompt } from "../documents/document-generation.js"
 import type { ContactHeader } from "../documents/document-model.js"
 
@@ -32,7 +32,7 @@ export function generationAddedFacts(rows: readonly AddedFactRow[], sections: re
   const citable: AddedFactForPrompt[] = []
   const available: StoredAddedFactUsed[] = []
   for (const row of rows) {
-    if (containsContactDetail(row.text, contact)) continue
+    if (containsAddedFactContactDetail(row.text, contact)) continue
     const role = row.role_snapshot === null ? null : { title: row.role_snapshot.title, employer: row.role_snapshot.employer, period: row.role_snapshot.period }
     const usable = row.kind === "skill_only" || (row.role_section_id !== null && experience.has(row.role_section_id))
     if (usable) {
