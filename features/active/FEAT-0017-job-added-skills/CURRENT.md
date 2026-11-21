@@ -193,7 +193,7 @@ further Claude dispatch planned (13 of 14 used).
   re-ran rules spec 41/41; worker: backend int 32/32 twice, migration int 14/14, typecheck/lint clean. Lead accepted
   the 0042 edit (comments + `export`, no SQL). CR-1 closed; SEC-R01 closed.
 
-## Status: VERIFIED (2026-11-21, combined recheck on `a0829570` green)
+## Status: VERIFIED on `a0829570`; wave 5 in progress (owner request), recheck pending
 
 All gates run on the candidate with their repairs: QA [6a] FAIL → wave 1 → green; design [6b] CHANGES REQUIRED →
 wave 2 → blockers closed; Security [7] PASS WITH NOTES → wave 3; code review [8] REQUEST CHANGES (flag-on) → wave 4 →
@@ -208,3 +208,12 @@ Outreach text; `scripts/agents/artifacts.mjs` looks for reviews in the feature r
 Combined recheck on `a0829570` (Flash, logs/final-*.log): e2e 40/40; api unit 8746 pass, 9 expected-fail, 84 skipped,
 0 fail; int specs backend 32, QA 262, cross-candidate 21, guard 42, migration 14, all pass; web 3420 pass, 12 skipped;
 typecheck + lint clean for api, web, e2e, contracts. Evidence is local only: not pushed, CI not inspected.
+
+## Owner decisions after VERIFIED (2026-11-21)
+
+- Push the branch and open a PR to main (after wave 5).
+- Wave 5 before the PR: the user-facing notes (CR-2, alert action styling, limit announced on open, no-role empty
+  note), layout (coarse-pointer 44px targets, C-AF-15 under the score), and security hardening (SEC-R02 composite FK
+  in 0042, SEC-R03 bare-domain links in added-fact text, SEC-R04 shared queue preconditions). CR-4 stays a follow-up.
+- Owner turns `ADDED_FACTS_ENABLED=1` on after deploy, per `docs/ops/deploy.md` "FEAT-0017".
+Status returns to VERIFIED only after wave 5 is merged and the combined recheck is green again.
