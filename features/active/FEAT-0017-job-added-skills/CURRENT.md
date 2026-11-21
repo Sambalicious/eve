@@ -47,8 +47,8 @@ SEO skipped (no public routes). Growth, Data, Pentester, Release Manager disable
 
 ## Next step
 
-API contract (advisor) and Copywriter in parallel; then threat model, DevOps, QA authoring [5e] on Flash;
-implementation starts only after the [5e] test files exist.
+[5e] done (267/322 scenarios, 55 listed deferrals, reviews/test-plan.md). Build on Flash: contracts package first,
+then backend [5a] and frontend [5b] in parallel worktrees; then integration, QA gate, design review, security, code review.
 
 ## Copywriter blockers, lead resolution (2026-11-21)
 

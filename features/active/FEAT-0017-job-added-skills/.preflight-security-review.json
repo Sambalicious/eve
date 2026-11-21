@@ -1,0 +1,6 @@
+{
+  "role": "security-review",
+  "tier": "advisor",
+  "model": "anthropic/claude-opus-5-5",
+  "at": "2026-11-21T06:04:06.130Z"
+}
