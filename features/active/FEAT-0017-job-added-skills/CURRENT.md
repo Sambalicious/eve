@@ -224,3 +224,6 @@ Status returns to VERIFIED only after wave 5 is merged and the combined recheck 
 - Lead self-fix `a237a788`: `cross-candidate-registry.int-spec.ts` expected 409 for the foreign-id confirm since wave 1
   (missed by the combined recheck, which did not run that file); entry now `status: 404` and explicit status wins.
   97/97 twice. api typecheck + lint clean.
+- Wave 5 web merged (`ce6b350d`, merge `290136aa`): CR-2 conflict mapping, alert action underline, C-AF-15 under the
+  score, C-AF-55 `role="status"`, no-role empty note hidden with focus to the link, coarse-pointer 44px targets. Web
+  3423 pass; e2e 40/40 twice. Combined recheck 2 (full api integration project this time) dispatched on Flash.
