@@ -107,7 +107,7 @@ form at the limit); profile checkbox accessible name is C-AF-7 only, visible C-A
 
 ## Build step 2: backend [5a] (2026-11-21)
 
-Branch `feat/feat-0017-added-facts-backend` (`5519ac0e`), not merged yet. Worker-run: api unit 8731 pass / 3 fail
+Merged `feat/feat-0017-added-facts-backend` (`cc95c8bc`, merge `b6d36db8`) after one rewrite. Worker-run: api unit 8731 pass / 3 fail
 (authored), integration 5271 pass, own backend int spec 21/21 twice; product code typecheck/lint clean.
 - Rewrite sent (one): LINK rule in shared `containsContactDetail` rejected (changes flag-off validator/extraction);
   scope it to added-fact text only.
@@ -118,3 +118,15 @@ Branch `feat/feat-0017-added-facts-backend` (`5519ac0e`), not merged yet. Worker
   wrong `termsCheckedOn` (:158), draft section missing `sourceQuote` (:1524); three truth-guard assertions in
   `qa-added-facts.feat-0017.spec.ts` contradict the sources (:209 gap Figma, :328 judged-supported line, :324 A7 in
   map). Plus the four e2e/fixture items from [5b]. Repaired on the lead tier by the QA gate session before it runs.
+- Rewrite result accepted: `contact-detail.ts` unchanged vs `41e23766`; `containsAddedFactContactDetail` used only in
+  `added-facts-rules.ts:70`, `generation-facts.ts:35`. Unit 8735 pass / 4 fail (all authored: qa-added-facts :209,
+  :324, :328, :333 — :333 expects the shared detector to catch URLs, contradicts the ruling). Own int spec 21/21 twice.
+- worker-guard lists 9 lead-owned files (migration 0042 + markers, schema.ts, document-claims.ts, blocked-claim.ts,
+  .env.example): all required by the design; lead reviewed and accepted. To Security: `application_added_fact` has a
+  plain FK to `application(id)` (as 0040), so ownership of `application_id` rests on the repository's checks; verify.
+
+## Next step
+
+QA gate [6a] (Sonnet): repair the authored specs (lead-tier rung 3), run them and the affected suites, migration
+up/down/up and rollback test. Then design review [6b], Security [7], code review [8]. DevOps runbook in
+`docs/ops/deploy.md` (worker).
