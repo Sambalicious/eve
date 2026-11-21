@@ -21,4 +21,10 @@ describe("FEAT-0017 copy helpers", () => {
     expect(addedFactsCopy.match.withAdded(7, 9)).toBe("With the facts you added: 7/9")
     expect(addedFactsCopy.announce.removedTerm("Figma")).toBe("Fact removed. Figma is back in the list.")
   })
+
+  it("C-AF-6 is the per-row box's visible label and C-AF-7 r2 its description, the term alone", () => {
+    expect(atsAddedCopy.saveToProfile).toBe("Also add to my Career Profile (needs your approval)")
+    expect(atsAddedCopy.profileDescription("Figma")).toBe("Figma")
+    expect(atsAddedCopy.profileDescription("design systems")).toBe("design systems")
+  })
 })

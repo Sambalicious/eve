@@ -90,7 +90,7 @@ describe("FEAT-0017 ATS card: tick gap terms", () => {
     within(card).getByRole("checkbox", { name: "Figma, I have used this" }).click()
 
     const save = await within(card).findByRole("button", { name: "Add 1 skill to this job" })
-    expect(within(card).getByRole("checkbox", { name: "Also add Figma to my Career Profile" })).not.toBeChecked()
+    expect(within(card).getByRole("checkbox", { name: "Also add to my Career Profile (needs your approval)", description: "Figma" })).not.toBeChecked()
     save.click()
 
     await waitFor(() => expect(added.state.requests.some((request) => request.method === "POST")).toBe(true))
@@ -113,7 +113,7 @@ describe("FEAT-0017 ATS card: tick gap terms", () => {
     const card = await atsCard()
     within(card).getByRole("checkbox", { name: "Figma, I have used this" }).click()
     within(card).getByRole("checkbox", { name: "design systems, I have used this" }).click()
-    within(card).getByRole("checkbox", { name: "Also add design systems to my Career Profile" }).click()
+    within(card).getByRole("checkbox", { name: "Also add to my Career Profile (needs your approval)", description: "design systems" }).click()
     within(card).getByRole("button", { name: "Add 2 skills to this job" }).click()
 
     await waitFor(() => expect(added.state.requests.some((request) => request.method === "POST")).toBe(true))
@@ -427,6 +427,93 @@ describe("FEAT-0017 the blocked alert's action", () => {
     openDocuments(`/applications/${app.id}`, { applications: [app] })
     const alert = await screen.findByRole("alert")
     expect(within(alert).queryByRole("button", { name: /^Add a fact/ })).not.toBeInTheDocument()
+  })
+})
+
+describe("FEAT-0017 Cancel and Escape return focus to the form's opener", () => {
+  it("from the header's Add a fact, Escape and Cancel focus that button", async () => {
+    openWith(addedFactsView())
+    const section = await openSection()
+    const user = userEvent.setup()
+    const add = within(section).getByRole("button", { name: "Add a fact" })
+
+    await user.click(add)
+    await user.click(within(section).getByLabelText("What you did"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(add).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Add a fact" })).not.toBeInTheDocument()
+
+    await user.click(add)
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(add).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Add a fact" })).not.toBeInTheDocument()
+  })
+
+  it("from a row's Edit, Escape and Cancel focus that Edit button", async () => {
+    openWith(addedFactsView({ version: 1, facts: [oneLinerFact()], counts: { oneLiner: 1, skillOnly: 0 } }))
+    const section = await openSection()
+    const user = userEvent.setup()
+    const edit = within(section).getByRole("button", { name: "Edit, Set up GitHub Actions CI/CD pipelines at Acme" })
+
+    await user.click(edit)
+    await user.click(within(section).getByLabelText("What you did"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(edit).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Edit sentence" })).not.toBeInTheDocument()
+
+    await user.click(edit)
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(edit).toHaveFocus())
+  })
+
+  it("from a row's Add a sentence, Escape and Cancel focus that button", async () => {
+    openWith(addedFactsView({ version: 1, facts: [skillOnlyFact()], counts: { oneLiner: 0, skillOnly: 1 } }))
+    const section = await openSection()
+    const user = userEvent.setup()
+    const addSentence = within(section).getByRole("button", { name: "Add a sentence about Figma" })
+
+    await user.click(addSentence)
+    await user.click(within(section).getByLabelText("What you did"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(addSentence).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Add a sentence" })).not.toBeInTheDocument()
+
+    await user.click(addSentence)
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(addSentence).toHaveFocus())
+  })
+
+  it("from the blocked alert's Add a fact about {term}, Escape and Cancel focus that button", async () => {
+    const view = addedFactsView()
+    const app = appWith(view, {
+      state: "documents_blocked",
+      blockedDocument: "cover_letter",
+      blockedClaim: "I built the Storybook library at Acme.",
+      blockedClaimCause: "unsupported_terms",
+      blockedClaimTerms: ["Storybook"],
+      blockedClaimMoreTerms: 0,
+      documents: [],
+    })
+    const added = createAddedFactsApi({ views: { [ADDED_APPLICATION_ID]: view } })
+    server.use(...added.handlers)
+    openDocuments(`/applications/${app.id}`, { applications: [app] })
+
+    const alert = await screen.findByRole("alert")
+    const opener = within(alert).getByRole("button", { name: "Add a fact about Storybook" })
+    const section = await openSection()
+    const user = userEvent.setup()
+
+    await user.click(opener)
+    await within(section).findByRole("heading", { name: "Add a fact" })
+    await user.click(within(section).getByLabelText("What you did"))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(opener).toHaveFocus())
+    expect(within(section).queryByRole("heading", { name: "Add a fact" })).not.toBeInTheDocument()
+
+    await user.click(opener)
+    await within(section).findByRole("heading", { name: "Add a fact" })
+    await user.click(within(section).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(opener).toHaveFocus())
   })
 })
 
