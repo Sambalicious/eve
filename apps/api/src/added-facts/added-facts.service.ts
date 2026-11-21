@@ -94,7 +94,7 @@ export class AddedFactsService {
       const context = await this.lock(trx, candidateId, id, request.expectedVersion)
       const accepted = this.acceptItems(request.items, context)
       const problem = limitProblem(countOf(context.facts), countOfAccepted(accepted))
-      if (problem !== null) throw invalid([issue("items", null, problem)])
+      if (problem !== null) throw limited([issue("items", null, problem)])
       const at = this.clock.now()
       const rows: Array<{ position: number; fact: AddedFactRow }> = []
       for (const item of accepted) {
@@ -132,7 +132,7 @@ export class AddedFactsService {
       }
       if (fact.kind === "skill_only") {
         const problemLimit = limitProblem(countOf(context.facts), { oneLiner: 1, skillOnly: 0 })
-        if (problemLimit !== null) throw invalid([issue("items", null, problemLimit)])
+        if (problemLimit !== null) throw limited([issue("items", null, problemLimit)])
       }
       if (role === undefined) throw new ApiException("internal_error")
       const at = this.clock.now()
@@ -367,6 +367,11 @@ export class AddedFactsService {
 /** 422 `added_facts_invalid`, carrying every problem. */
 function invalid(fieldErrors: readonly AddedFactFieldError[]): ApiException {
   return new ApiException("added_facts_invalid", undefined, undefined, undefined, [...fieldErrors])
+}
+
+/** 422 `added_facts_limit`: exactly one `items` problem, no values echoed. */
+function limited(fieldErrors: readonly AddedFactFieldError[]): ApiException {
+  return new ApiException("added_facts_limit", undefined, undefined, undefined, [...fieldErrors])
 }
 
 function countOf(facts: readonly AddedFactRow[]): { oneLiner: number; skillOnly: number } {

@@ -92,8 +92,8 @@ export class AddedFactsRepository {
         application_id: applicationId,
         kind: fact.kind,
         text: fact.text,
-        // Written by SQL so the stored key is the same lower(btrim(text)) the database checks.
-        text_key: trx.selectFrom("candidate").select((eb) => eb.fn<string>("lower", [eb.fn<string>("btrim", [eb.val(fact.text)])]).as("key")).where("id", "=", candidateId),
+        // Written by SQL so the stored key is exactly the lower(btrim(text)) the database checks.
+        text_key: sql<string>`lower(btrim(${fact.text}))`,
         term: fact.term,
         role_section_id: fact.roleSectionId,
         role_snapshot: fact.roleSnapshot === null ? null : JSON.stringify(fact.roleSnapshot),

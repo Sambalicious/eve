@@ -134,16 +134,22 @@ export async function addedFactsView(
   const confirmed = application.added_facts_confirmed_version === application.added_facts_version
   const documentsReady = application.state === "documents_ready" && documents.length > 0
   const queuedOrLater = application.submission_state !== null && application.submission_state !== "not_submitted"
-  const confirmationState: AddedFactsView["confirmation"]["state"] = !lifted
-    ? "not_required"
-    : !documentsReady
+  const voided = application.added_facts_confirmed_version !== null && !confirmed
+  // A stale document set is the first thing the Candidate must fix; an earlier confirmation keeps the "voided" panel
+  // (C-AF-68) even when the change also lost the lift. With no live lift and no earlier confirmation, the panel is absent.
+  const confirmationState: AddedFactsView["confirmation"]["state"] = !documentsReady
+    ? lifted
       ? "needs_documents"
-      : stale
+      : "not_required"
+    : stale
+      ? lifted || voided
         ? "stale"
+        : "not_required"
+      : !lifted
+        ? "not_required"
         : confirmed && queuedOrLater
           ? "confirmed"
           : "required"
-  const voided = application.added_facts_confirmed_version !== null && !confirmed
   return {
     version: application.added_facts_version,
     editable: state.frozenReason === null && state.busyReason === null,

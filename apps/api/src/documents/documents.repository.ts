@@ -141,6 +141,7 @@ export class DocumentsRepository {
         .where("a.blocked_reason", "=", "ats_below_minimum")
       if (applicationId !== undefined) held = held.where("a.id", "=", applicationId)
       const rows = await held.execute()
+      if (rows.length === 0) return 0
       const documents = await tx
         .selectFrom("tailored_document")
         .select(["application_id", "kind", "added_facts_version", "added_facts"])
