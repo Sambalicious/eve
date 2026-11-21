@@ -376,6 +376,18 @@ describe("FEAT-0017 Added for this job: the form and rows", () => {
     expect(await within(section).findByText("Nothing added yet. Tick terms on the score card, or add a fact.")).toBeVisible()
   })
 
+  it("design review [6b] the FEAT-0017 actions grow to 44px on coarse pointers", async () => {
+    openWith(addedFactsView({ version: 1, facts: [oneLinerFact(), skillOnlyFact()], counts: { oneLiner: 1, skillOnly: 1 } }))
+    const section = await openSection()
+    const actions = [
+      within(section).getByRole("button", { name: "Add a fact" }),
+      ...within(section).getAllByRole("button", { name: /^Edit, / }),
+      ...within(section).getAllByRole("button", { name: /^Remove, / }),
+      ...within(section).getAllByRole("button", { name: /^Add a sentence about / }),
+    ]
+    for (const action of actions) expect(action.className).toContain("pointer-coarse:min-h-11")
+  })
+
   it("design review [6b] at 10 of 10 the C-AF-55 line is a status region re-announced as the form opens", async () => {
     openWith(addedFactsView({ counts: { oneLiner: 10, skillOnly: 0 } }))
     const section = await openSection()
@@ -422,8 +434,9 @@ describe("FEAT-0017 the blocked alert's action", () => {
 
     const alert = await screen.findByRole("alert")
     const action = within(alert).getByRole("button", { name: "Add a fact about Storybook" })
-    // Design review [6b] note: it must read as a button, not as red label text.
+    // Design review [6b] note: it must read as a button, not as red label text, and grow on touch.
     expect(action.className).toContain("underline")
+    expect(action.className).toContain("pointer-coarse:min-h-11")
     action.click()
     const section = await openSection()
     expect(await within(section).findByText("The documents mentioned Storybook. If you have done this, say what you did.")).toBeVisible()
@@ -569,6 +582,8 @@ describe("FEAT-0017 stale notice, the lift and the Match panel", () => {
     expect(within(panel).getByText("With the facts you added: 7/9")).toBeVisible()
     expect(within(panel).getByText("What lifted it")).toBeVisible()
     expect(within(panel).getByText("It joins the automatic queue. No new documents are written.")).toBeVisible()
+    // Design review [6b] note: coarse pointers get at least 44px.
+    expect(within(panel).getByRole("button", { name: "Submit with your added skills" }).className).toContain("pointer-coarse:min-h-11")
     within(panel).getByRole("button", { name: "Submit with your added skills" }).click()
     await waitFor(() => expect(added.state.requests.some((request) => request.path.endsWith("/added-facts/confirm"))).toBe(true))
     expect(added.state.requests.find((request) => request.path.endsWith("/added-facts/confirm"))?.body).toEqual({ expectedVersion: 2 })

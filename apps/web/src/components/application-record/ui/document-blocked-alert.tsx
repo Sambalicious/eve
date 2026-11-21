@@ -106,7 +106,7 @@ export function DocumentBlockedAlert({ document, claim, cause, terms, moreTerms,
             type="button"
             variant="ghost"
             size="sm"
-            className="w-fit underline underline-offset-4"
+            className="w-fit underline underline-offset-4 pointer-coarse:min-h-11"
             onClick={() => onAddFact?.(addFactTerm)}
           >
             {addFactTerm === null ? applicationCopy.blocked.addFact : applicationCopy.blocked.addFactAbout(addFactTerm)}

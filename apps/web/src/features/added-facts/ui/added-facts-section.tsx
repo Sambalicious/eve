@@ -174,6 +174,7 @@ export function AddedFactsSection({
             type="button"
             variant="outline"
             size="sm"
+            className="pointer-coarse:min-h-11"
             onClick={(event) => {
               openForm({ kind: "add", helperTerm: null }, event.currentTarget)
             }}
@@ -342,6 +343,7 @@ function AddedFactRow({
                 variant="ghost"
                 size="sm"
                 aria-label={hasRole ? `${addedFactsCopy.addSentence} about ${fact.term ?? ""}` : `${addedFactsCopy.addSentence}, ${addedFactsCopy.a11y.noRoleReason}`}
+                className="pointer-coarse:min-h-11"
                 aria-disabled={!hasRole || removing || undefined}
                 onClick={hasRole ? (event) => onAddSentence(event.currentTarget) : undefined}
               >
@@ -353,6 +355,7 @@ function AddedFactRow({
                 variant="ghost"
                 size="sm"
                 aria-label={`${addedFactsCopy.edit}, ${fact.text}`}
+                className="pointer-coarse:min-h-11"
                 disabled={removing}
                 focusableWhenDisabled
                 onClick={(event) => onEdit(event.currentTarget)}
@@ -365,6 +368,7 @@ function AddedFactRow({
               variant="ghost"
               size="sm"
               aria-label={`${addedFactsCopy.remove}, ${fact.text}`}
+              className="pointer-coarse:min-h-11"
               disabled={removing}
               focusableWhenDisabled
               onClick={onRemove}

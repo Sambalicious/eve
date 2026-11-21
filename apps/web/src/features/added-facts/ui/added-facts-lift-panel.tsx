@@ -86,6 +86,7 @@ export function AddedFactsLiftPanel({ match, facts, confirmation, isConfirming, 
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
+                className="pointer-coarse:min-h-11"
                 disabled={waiting || isConfirming}
                 focusableWhenDisabled
                 aria-describedby={waiting ? reasonId : undefined}
