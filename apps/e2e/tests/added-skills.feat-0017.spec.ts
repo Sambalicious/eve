@@ -12,7 +12,7 @@ import {
   setNoExperienceProfile,
 } from "../support/added-skills-db.ts"
 import { signIn } from "../support/db.ts"
-import { BOLA } from "../support/stack.ts"
+import { ADA, BOLA } from "../support/stack.ts"
 
 /**
  * FEAT-0017 QA authoring, step [5e]: job added skills, web-owned and both-owned scenarios.
@@ -632,8 +632,10 @@ test.describe("added skills: Match, the lift and the one tap (AC 7.1 to 7.9)", (
     await expect(page.getByRole("button", { name: COPY.liftAction, exact: true })).toHaveCount(0)
   })
 
-  test("added-skills-match-and-queue:292 @ac-7.6: a request that bypasses the page cannot queue without the confirmation", async ({ page }) => {
-    const seeded = await seedAddedSkillsApplication(BOLA.email, {
+  test("added-skills-match-and-queue:292 @ac-7.6: a request that bypasses the page cannot queue without the confirmation", async ({ page, context }) => {
+    // The existing /queue and Activation Gate routes serve only the Operator until EPIC-0002 converts "submission" (CONVERTED.submission=false).
+    await signIn(context, ADA.email)
+    const seeded = await seedAddedSkillsApplication(ADA.email, {
       company: "Bypass Co",
       postingStatus: "skipped",
       skipReason: "weak_core_match",
@@ -672,8 +674,10 @@ test.describe("added skills: the Activation Gate sample marker (OD-16, AC 7.9)",
     await signIn(context, BOLA.email)
   })
 
-  test("added-skills-match-and-queue:410 @ac-7.9 (OD-16): a sample whose documents cite added facts is marked Added skills used and lists them", async ({ page }) => {
-    const seeded = await seedAddedSkillsApplication(BOLA.email, {
+  test("added-skills-match-and-queue:410 @ac-7.9 (OD-16): a sample whose documents cite added facts is marked Added skills used and lists them", async ({ page, context }) => {
+    // The existing /queue and Activation Gate routes serve only the Operator until EPIC-0002 converts "submission" (CONVERTED.submission=false).
+    await signIn(context, ADA.email)
+    const seeded = await seedAddedSkillsApplication(ADA.email, {
       company: "Marked Sample Co",
       sampleState: "awaiting_review",
       facts: [{ kind: "skill_only", text: "Figma" }],
@@ -688,8 +692,10 @@ test.describe("added skills: the Activation Gate sample marker (OD-16, AC 7.9)",
     await expect(page.getByText("Figma", { exact: true }).first()).toBeVisible()
   })
 
-  test("added-skills-match-and-queue:420 @ac-7.9 (OD-16): a sample with added facts its documents do not cite is not marked", async ({ page }) => {
-    const seeded = await seedAddedSkillsApplication(BOLA.email, {
+  test("added-skills-match-and-queue:420 @ac-7.9 (OD-16): a sample with added facts its documents do not cite is not marked", async ({ page, context }) => {
+    // The existing /queue and Activation Gate routes serve only the Operator until EPIC-0002 converts "submission" (CONVERTED.submission=false).
+    await signIn(context, ADA.email)
+    const seeded = await seedAddedSkillsApplication(ADA.email, {
       company: "Unmarked Sample Co",
       sampleState: "awaiting_review",
       facts: [{ kind: "skill_only", text: "Figma" }],

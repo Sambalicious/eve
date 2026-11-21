@@ -285,7 +285,7 @@ export async function confirmThroughPage(page: import("@playwright/test").Page, 
       const response = await fetch(`/v1/applications/${applicationId}/added-facts/confirm`, {
         method: "POST",
         credentials: "include",
-        headers: { "content-type": "application/json", "x-csrf-token": session.csrfToken },
+        headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), "x-csrf-token": session.csrfToken },
         body: JSON.stringify({ expectedVersion }),
       })
       return { status: response.status, body: await response.json() }
@@ -307,7 +307,7 @@ export async function forged(
       const response = await fetch(path, {
         method,
         credentials: "include",
-        headers: { "content-type": "application/json", "x-csrf-token": session.csrfToken },
+        headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), "x-csrf-token": session.csrfToken },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       const text = await response.text()
