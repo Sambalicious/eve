@@ -606,6 +606,26 @@ describe("FEAT-0017 backend: SEC-R01 hostile gap terms", () => {
     expect((await view(id)).postingGaps.terms).toEqual([atLimit])
     expect((await add(id, [{ kind: "skill_only", term: atLimit, affirmed: true }], 0).expect(200)).body.view.facts).toHaveLength(1)
   })
+
+  it("a one-liner holding U+FFF9 is 422 invalid_characters, never the 0042 CHECK's 500 (CR-1)", async () => {
+    const { id } = await application()
+    const refused = await add(id, [{ kind: "one_liner", text: "Ran CI\uFFF9 at Acme", roleSectionId: "sec-exp-2", affirmed: true }], 0)
+    expect(refused.status).toBe(422)
+    expect(apiErrorResponseSchema.parse(refused.body).error.fieldErrors).toEqual([{ source: "added_facts", field: "text", position: 1, problem: "invalid_characters" }])
+    expect((await view(id)).facts).toEqual([])
+    expect(await appRow(id)).toMatchObject({ added_facts_version: 0 })
+  })
+
+  it("a gap term holding U+FFFA is not offered and its tick is term_not_a_gap (CR-1)", async () => {
+    const { id } = await application()
+    const annotation = "Figma\uFFFA"
+    await setResumeGaps(id, ["Figma", annotation])
+    expect((await view(id)).postingGaps).toEqual({ available: true, terms: ["Figma"] })
+    const refused = await add(id, [{ kind: "skill_only", term: annotation, affirmed: true }], 0)
+    expect(refused.status).toBe(422)
+    expect(apiErrorResponseSchema.parse(refused.body).error.fieldErrors).toEqual([{ source: "added_facts", field: "term", position: 1, problem: "term_not_a_gap" }])
+    expect((await view(id)).facts).toEqual([])
+  })
 })
 
 describe("FEAT-0017 backend: SEC-R06 one duplicate key function", () => {

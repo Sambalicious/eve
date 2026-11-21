@@ -15,7 +15,7 @@ export const ADDED_FACTS_LIMITS = ADDED_FACT_LIMITS
 
 /** Control characters, bidi controls and default-ignorables: refused, because a pasted invisible payload is not text. */
 // eslint-disable-next-line no-control-regex
-const FORBIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]|\p{Default_Ignorable_Code_Point}/u
+const FORBIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]|\p{Default_Ignorable_Code_Point}/u
 
 export type FrozenReason = "submitted" | "uncertain" | "manual" | "sample_approved" | "declined" | "details_deleted"
 export type BusyReason = "generating" | "submitting"

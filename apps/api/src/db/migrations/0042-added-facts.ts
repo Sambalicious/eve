@@ -41,7 +41,7 @@ const CURRENT_CANDIDATE = sql.raw("nullif(current_setting('eve.candidate_id', tr
  * zero-width formatters, and the Unicode Default_Ignorable set. Written as one
  * Postgres class so the database refuses them even if a writer forgets.
  */
-const FORBIDDEN_CODE_POINTS = String.raw`[\u0001-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]`
+export const FORBIDDEN_CODE_POINTS = String.raw`[\u0001-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]`
 
 /** The nine owner-visible blocked causes after 0042 (0039's seven plus the two FEAT-0017 causes). */
 const CAUSES = sql.raw(
