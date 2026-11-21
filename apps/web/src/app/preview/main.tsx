@@ -10,6 +10,7 @@ import { setupWorker } from "msw/browser"
 // Direct module imports: the testing index also loads the msw/node server, which can't run in a browser.
 // contract-handlers comes first, as in the testing index: it imports the other fakes, which only call it lazily.
 import { apiErrorResponse, logoutEndpoint, signedInSession } from "@/shared/testing/contract-handlers"
+import { createAddedFactsApi } from "@/shared/testing/added-facts-api"
 import { createCareerSetupApi } from "@/shared/testing/career-setup-api"
 import { createControlsApi } from "@/shared/testing/controls-api"
 import { createDiscoveryApi } from "@/shared/testing/discovery-api"
@@ -53,6 +54,8 @@ async function start() {
   const discovery = createDiscoveryApi(scenario.discovery)
   const seeded = "applications" in scenario ? scenario.applications : []
   const documents = createDocumentsApi({ applications: seeded.map((e) => ({ ...e.app })) })
+  // FEAT-0017: the five added-facts routes, one view per seeded Application (the detail carries it too).
+  const addedFacts = createAddedFactsApi({ views: "addedFacts" in scenario && scenario.addedFacts ? { ...scenario.addedFacts } : {} })
   linkFakes(discovery, documents)
   const controls = createControlsApi()
   controls.state.outcomes.push(
@@ -101,6 +104,7 @@ async function start() {
     ...me.handlers,
     ...discovery.handlers,
     ...documents.handlers,
+    ...addedFacts.handlers,
     ...createSubmissionApi(documents, { submissions }).handlers,
     ...createStackPostsApi("stack" in scenario ? scenario.stack : {}).handlers,
     ...createHiringSearchInputsApi({ preferences: OPERATOR_PREFERENCES }).handlers,
