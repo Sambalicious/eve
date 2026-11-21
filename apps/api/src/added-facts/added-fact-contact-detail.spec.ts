@@ -27,6 +27,11 @@ describe("FEAT-0017 added-fact contact detail", () => {
     expect(textProblem("Built a Node.js build pipeline at Acme", CONTACT)).toBeNull()
   })
 
+  it("SEC-R03: a bare host.tld/path link is refused, and the technology names that look like one are not", () => {
+    for (const text of ["Built example.com/portfolio at Acme", "github.io/x"]) expect(textProblem(text, CONTACT)).toBe("contact_detail")
+    for (const text of ["CI/CD pipelines", "React/Next.js", "Node.js", "ASP.NET/C#"]) expect(textProblem(text, CONTACT)).toBeNull()
+  })
+
   it("the shared containsContactDetail still returns false for a plain URL (unchanged)", () => {
     expect(containsContactDetail("Set up CI/CD at Acme, see https://github.com/acme/pipelines", CONTACT)).toBe(false)
     expect(containsContactDetail("Portfolio at www.ada.dev", null)).toBe(false)
