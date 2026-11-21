@@ -523,7 +523,7 @@ test.describe("added skills: entry points, lifecycle and states (AC 2.2, 2.7, 4.
     await expect(added(page).getByText(COPY.outreachNote, { exact: true })).toBeVisible()
   })
 
-  test("added-skills-lifecycle:237 @ac-6.6: the Career Profile note is not shown beside Remove unless the checkbox was ticked", async ({ page }) => {
+  test("added-skills-career-profile-save:237 @ac-6.6: the Career Profile note is not shown beside Remove unless the checkbox was ticked", async ({ page }) => {
     const { applicationId } = await seedAddedSkillsApplication(BOLA.email, { company: "No Profile Co", facts: [{ kind: "skill_only", text: "Figma" }] })
     await openApplication(page, applicationId)
     await expect(added(page).getByText(COPY.profileStays, { exact: true })).toHaveCount(0)

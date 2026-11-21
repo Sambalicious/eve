@@ -802,7 +802,7 @@ describe("QA FEAT-0017: one-liner rules (@ac-2.1, @ac-2.3, @ac-2.5, @ac-3.2, @ac
     expect(view.facts[0].text).toBe("Built <b>bold</b> CI/CD pipelines at Acme")
   })
 
-  it("added-skills-one-liners:191 @ac-2.5: a refused one-liner stores nothing", async () => {
+  it("added-skills-one-liners:193 @ac-2.5: a refused one-liner stores nothing", async () => {
     const { id } = await seedApplication()
     const response = await addFacts(id, [{ kind: "one_liner", text: "Set up CI/CD at Acme, write to ada@example.com", roleSectionId: "sec-exp-2", affirmed: true }], 0)
     expect(response.status).toBe(422)
@@ -940,12 +940,13 @@ describe("QA FEAT-0017: editing and upgrading (@ac-1.4, @ac-4.1)", () => {
     expect(view.facts[0]).toMatchObject({ text: "Set up GitHub Actions CI/CD pipelines at Brightwave", role: { sectionId: "sec-exp-1", title: "Senior Frontend Engineer" } })
   })
 
-  it("added-skills-lifecycle:93 @ac-4.1: an edit that changes nothing is 200 with the counter unchanged", async () => {
+  it("added-skills-lifecycle:93 @ac-4.1: an edit that changes nothing is 200 with the counter and the documents unchanged", async () => {
     const { id } = await seedApplication()
     const factId = await insertFact(id, { kind: "one_liner", text: "Set up GitHub Actions CI/CD at Acme" })
+    await setDocumentsVersion(id, 1, [{ id: factId, kind: "one_liner", text: "Set up GitHub Actions CI/CD at Acme", role: { title: "Frontend Engineer", employer: "Acme Ltd", period: "2018 to 2021" } }], [])
     const view = addedFactsViewSchema.parse((await candidate.patch(factPath(id, factId)).send({ expectedVersion: 1, text: "Set up GitHub Actions CI/CD at Acme", roleSectionId: "sec-exp-2" }).expect(200)).body)
     expect(view.version).toBe(1)
-    expect(view.documentsStale).toBe(true)
+    expect(view.documentsStale).toBe(false)
   })
 
   it("added-skills-lifecycle:88 @ac-4.1 @ac-2.5: editing a one-liner into another fact's text is 422 duplicate", async () => {
@@ -981,7 +982,7 @@ describe("QA FEAT-0017: editing and upgrading (@ac-1.4, @ac-4.1)", () => {
     const { id } = await seedApplication()
     await addFacts(id, Array.from({ length: 10 }, (_, i) => ({ kind: "one_liner", text: `Built pipeline number ${i} at Acme`, roleSectionId: "sec-exp-2", affirmed: true })), 0).expect(200)
     const factId = await insertFact(id, { kind: "skill_only", text: "Figma", term: "Figma" })
-    const response = await candidate.patch(factPath(id, factId)).send({ expectedVersion: 11, text: "Designed 12 Figma prototypes for the checkout at Acme", roleSectionId: "sec-exp-2" })
+    const response = await candidate.patch(factPath(id, factId)).send({ expectedVersion: 2, text: "Designed 12 Figma prototypes for the checkout at Acme", roleSectionId: "sec-exp-2" })
     expect(response.status).toBe(422)
     expect(errorBody(response).error.fieldErrors).toEqual([{ source: "added_facts", field: "items", position: null, problem: "one_liner_limit" }])
     expect((await factRows(id)).find((row) => row.id === factId)?.kind).toBe("skill_only")
@@ -991,7 +992,7 @@ describe("QA FEAT-0017: editing and upgrading (@ac-1.4, @ac-4.1)", () => {
     const { id } = await seedApplication()
     await addFacts(id, Array.from({ length: 9 }, (_, i) => ({ kind: "one_liner", text: `Built pipeline number ${i} at Acme`, roleSectionId: "sec-exp-2", affirmed: true })), 0).expect(200)
     const factId = await insertFact(id, { kind: "skill_only", text: "Figma", term: "Figma" })
-    await candidate.patch(factPath(id, factId)).send({ expectedVersion: 10, text: "Designed 12 Figma prototypes for the checkout at Acme", roleSectionId: "sec-exp-2" }).expect(200)
+    await candidate.patch(factPath(id, factId)).send({ expectedVersion: 2, text: "Designed 12 Figma prototypes for the checkout at Acme", roleSectionId: "sec-exp-2" }).expect(200)
     expect((await getView(id)).counts).toEqual({ oneLiner: 10, skillOnly: 0 })
   })
 })
@@ -1255,6 +1256,8 @@ describe("QA FEAT-0017: confirmation, queue and voiding (@ac-7.6, @ac-7.7)", () 
     await candidate.post(confirmPath(id)).send({ expectedVersion: version }).expect(200)
     const factId = (await factRows(id))[0]!.id
     await candidate.delete(`${factPath(id, factId)}?expectedVersion=${version}`).expect(200)
+    // Regenerating is a Candidate action; the test sets the recorded set to the current one, then confirms.
+    await addFacts(id, [{ kind: "one_liner", text: "Owned the CI/CD pipelines at Brightwave", roleSectionId: "sec-exp-2", affirmed: true }], version + 1).expect(200)
     const current = (await appRow(id)).added_facts_version
     await setDocumentsVersion(id, current, [], [])
     const response = await candidate.post(confirmPath(id)).send({ expectedVersion: current }).expect(200)
@@ -1546,7 +1549,7 @@ describe("QA FEAT-0017: deletion and privacy (@ac-9.1, @ac-9.2, @ac-9.3)", () =>
   it("added-skills-lifecycle:363 @ac-9.1: deleting the detailed records deletes the facts, Match and confirmation", async () => {
     const { id, version } = await lifted()
     await sql`update application set added_facts_confirmed_version = ${version}, added_facts_confirmed_at = now(), added_facts_match = '{}'::jsonb where id = ${id}`.execute(database.db)
-    const deleted = await candidate.delete("/v1/applications/delete-details").send({ applicationIds: [id] })
+    const deleted = await candidate.post("/v1/applications/delete-details").send({ applicationIds: [id] })
     expect(deleted.status).toBe(200)
     expect(await factRows(id)).toEqual([])
     const row = await sql<{ added_facts_confirmed_version: number | null; added_facts_confirmed_at: Date | null; added_facts_match: unknown }>`
@@ -1566,7 +1569,7 @@ describe("QA FEAT-0017: deletion and privacy (@ac-9.1, @ac-9.2, @ac-9.3)", () =>
     const { id } = await seedApplication()
     await addFacts(id, [{ kind: "skill_only", term: "Figma", affirmed: true, saveToProfile: true }], 0).expect(200)
     const before = await database.db.selectFrom("career_profile_version").select(["version", "status", "sections"]).where("candidate_id", "=", database.operatorId).orderBy("version").execute()
-    await candidate.delete("/v1/applications/delete-details").send({ applicationIds: [id] }).expect(200)
+    await candidate.post("/v1/applications/delete-details").send({ applicationIds: [id] }).expect(200)
     expect(await database.db.selectFrom("career_profile_version").select(["version", "status", "sections"]).where("candidate_id", "=", database.operatorId).orderBy("version").execute()).toEqual(before)
   })
 

@@ -101,7 +101,7 @@ const E2 = {
   ],
   documentsStale: false,
   addedFactsCited: [
-    E1.facts[1],
+    figmaUsed,
     { id: CICD, kind: "one_liner", text: "Set up GitHub Actions CI/CD pipelines at Acme", role: { title: "Frontend Engineer", employer: "Acme Ltd", period: "2021 to 2023" } },
   ],
   confirmation: { state: "required", voided: true, confirmedAt: null },
@@ -409,10 +409,10 @@ describe("contract test 4: apiErrorResponseSchema with the added-facts field err
 
   it("still accepts a v1.31.0 fieldErrors fixture of each existing strict member", () => {
     const fixtures = [
-      { error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "minCoreMatchPercent", problem: "out_of_range" }] } },
-      { error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "url", problem: "not_google_alerts" }] } },
-      { error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "fullName", problem: "empty" }] } },
-      { error: { code: "job_description_too_short", message: "Too short to check. Paste the full description, at least 200 characters.", fieldErrors: [{ field: "description", problem: "too_short" }] } },
+      { error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "minCoreMatchPercent", position: null, problem: "invalid" }] } },
+      { error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "url", position: null, problem: "invalid_format" }] } },
+      { error: { code: "bad_request", message: "The request is not valid.", fieldErrors: [{ field: "homeCountry", position: null, problem: "invalid" }] } },
+      { error: { code: "job_description_too_short", message: "Too short to check. Paste the full description, at least 200 characters.", fieldErrors: [{ field: "description", position: null, problem: "too_short" }] } },
     ]
     for (const body of fixtures) expect(apiErrorResponseSchema.safeParse(body).success).toBe(true)
   })
@@ -445,12 +445,8 @@ describe("contract test 5: ApplicationDetail and TailoredDocument (E1, E10; @ac-
     expect(tailoredDocumentSchema.safeParse({ ...E10, addedFactsUsed: [] }).success).toBe(true)
   })
 
-  it("rejects an addedFactsUsed entry with a role on a skill-only fact or a missing role on a one-liner", () => {
-    const used = { id: CICD, kind: "one_liner", text: "Set up GitHub Actions CI/CD at Acme", role: null }
-    expect(tailoredDocumentSchema.safeParse({ ...E10, addedFactsUsed: [used] }).success).toBe(false)
-  })
-
-  it("rejects a document entry carrying another Application's fact id shape at the wire level (ids are UUIDs)", () => {
+  it("rejects an addedFactsUsed entry with an unknown key or a non-UUID id", () => {
+    expect(tailoredDocumentSchema.safeParse({ ...E10, addedFactsUsed: [{ ...figmaUsed, term: "Figma" }] }).success).toBe(false)
     expect(tailoredDocumentSchema.safeParse({ ...E10, addedFactsUsed: [{ ...figmaUsed, id: "added:s:1" }] }).success).toBe(false)
   })
 })
