@@ -23,6 +23,7 @@ import { insertPostingFor } from "./support/candidate-posting.js"
 import { FakeAnthropic } from "./support/fake-anthropic.js"
 import { FakeGoogle } from "./support/fake-google.js"
 import { type TestDatabase, startMigratedDatabase } from "./support/postgres.js"
+import { insertApplication, signInInvitee } from "./support/qa-epic-0011.js"
 import { SignedInCandidate, signInCandidate } from "./support/signed-in.js"
 import { TEST_ANTHROPIC_KEY, TEST_ANTHROPIC_MODEL, TEST_CLIENT_ID, TEST_CLIENT_SECRET, createTestApp, markStorageMigratedSync } from "./support/test-app.js"
 import { TestClock } from "./support/test-clock.js"
@@ -42,6 +43,8 @@ let flagOffApp: INestApplication
 let browser: Browser
 let candidate: SignedInCandidate
 let offCandidate: SignedInCandidate
+let invitee: SignedInCandidate
+let inviteeId: string
 let storage: string
 const clock = new TestClock("2026-11-21T09:00:00.000Z")
 
@@ -124,6 +127,9 @@ beforeAll(async () => {
   browser = new Browser(app, google)
   candidate = await signInCandidate(browser)
   offCandidate = new SignedInCandidate(new Browser(flagOffApp, google), candidate.cookie, candidate.csrfToken, candidate.email)
+  const invited = await signInInvitee(app, google, database.db)
+  invitee = invited.session
+  inviteeId = invited.id
 })
 
 beforeEach(async () => {
@@ -408,8 +414,18 @@ describe("FEAT-0017 backend: Application Match, confirmation and the queue", () 
     expect((await view(id)).confirmation).toMatchObject({ state: "stale", voided: true, confirmedAt: null })
   })
 
-  it("queue without the confirmation is refused; with it, the same tap is a 200 no-op", async () => {
-    const { id } = await application({ postingStatus: "skipped", postingSkip: "weak_core_match" })
+  it("confirm queues through /queue's guard: a non-Operator's own Application gets the same 409 feature_not_yet_available, and nothing is written", async () => {
+    const id = await insertApplication(database.db, inviteeId)
+    const queued = await invitee.post(`/v1/applications/${id}/queue`)
+    const confirmed = await invitee.post(confirmPath(id)).send({ expectedVersion: 0 })
+    expect(queued.status).toBe(409)
+    expect(confirmed.status).toBe(queued.status)
+    expect(apiErrorResponseSchema.parse(confirmed.body)).toEqual(apiErrorResponseSchema.parse(queued.body))
+    expect(apiErrorResponseSchema.parse(confirmed.body)).toEqual({ error: { code: "feature_not_yet_available", message: "This feature isn't available for your account yet.", feature: "submission" } })
+    expect(await appRow(id)).toMatchObject({ added_facts_confirmed_version: null, submission_state: null })
+  })
+
+  it("queue without the confirmation is refused; with it, the same tap is a 200 no-op", async () => {    const { id } = await application({ postingStatus: "skipped", postingSkip: "weak_core_match" })
     for (const fact of LIFTING) await insertFact(id, fact)
     await setDocumentsVersion(id, LIFTING.length, [], [])
     expect(apiErrorResponseSchema.parse((await candidate.post(`/v1/applications/${id}/queue`)).body).error.code).toBe("added_facts_confirmation_required")

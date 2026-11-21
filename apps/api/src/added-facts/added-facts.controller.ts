@@ -3,6 +3,7 @@ import type { AddedFactsView, Submission } from "@eve/contracts"
 import { removeAddedFactQuerySchema } from "@eve/contracts"
 import { z } from "zod"
 
+import { ConvertedFeature } from "../auth/converted-feature.guard.js"
 import { ApiException } from "../http/api-exception.js"
 import { parseRequest } from "../http/parse-body.js"
 import { AddedFactsService } from "./added-facts.service.js"
@@ -44,6 +45,7 @@ export class AddedFactsController {
     return this.service.remove(uuid(id), uuid(factId), version.expectedVersion)
   }
 
+  @ConvertedFeature("submission")
   @Post(":id/added-facts/confirm")
   @HttpCode(200)
   @Header("cache-control", "no-store")

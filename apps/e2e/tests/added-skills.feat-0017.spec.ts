@@ -588,8 +588,11 @@ test.describe("added skills: Match, the lift and the one tap (AC 7.1 to 7.9)", (
     await expect(panel.getByText(COPY.liftHelper, { exact: true })).toBeVisible()
   })
 
-  test("added-skills-match-and-queue:246 @ac-7.6 @ac-7.7: the tap POSTs the confirm route, queues, and shows C-AF-66", async ({ page }) => {
-    const seeded = await seedAddedSkillsApplication(BOLA.email, {
+  test("added-skills-match-and-queue:246 @ac-7.6 @ac-7.7: the tap POSTs the confirm route, queues, and shows C-AF-66", async ({ page, context }) => {
+    // The tap queues through /added-facts/confirm, which carries ConvertedFeature("submission") like /queue (OD-17), so it
+    // serves only the Operator until EPIC-0002 converts "submission" (CONVERTED.submission=false).
+    await signIn(context, ADA.email)
+    const seeded = await seedAddedSkillsApplication(ADA.email, {
       company: "Tap Co",
       postingStatus: "skipped",
       skipReason: "weak_core_match",
@@ -648,8 +651,11 @@ test.describe("added skills: Match, the lift and the one tap (AC 7.1 to 7.9)", (
     expect(await applicationRow(seeded.applicationId)).toMatchObject({ submission_state: null })
   })
 
-  test("added-skills-match-and-queue:326 @ac-7.7: a change after the tap voided the confirmation and drops the Application from the queue", async ({ page }) => {
-    const seeded = await seedAddedSkillsApplication(BOLA.email, {
+  test("added-skills-match-and-queue:326 @ac-7.7: a change after the tap voided the confirmation and drops the Application from the queue", async ({ page, context }) => {
+    // The tap queues through /added-facts/confirm, which carries ConvertedFeature("submission") like /queue (OD-17), so it
+    // serves only the Operator until EPIC-0002 converts "submission" (CONVERTED.submission=false).
+    await signIn(context, ADA.email)
+    const seeded = await seedAddedSkillsApplication(ADA.email, {
       company: "Voided Co",
       postingStatus: "skipped",
       skipReason: "weak_core_match",
