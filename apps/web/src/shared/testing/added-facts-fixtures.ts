@@ -1,4 +1,4 @@
-import type { AddedFact, AddedFactsView, ApplicationDetail } from "@eve/contracts"
+import type { AddedFact, AddedFactUsed, AddedFactsView, ApplicationDetail } from "@eve/contracts"
 
 import { readyApplication } from "./documents-api"
 
@@ -14,6 +14,11 @@ export const CICD_FACT_ID = "f0000000-0000-4000-8000-000000000002"
 export const ROLE_ACME = { sectionId: "sec-exp-1", title: "Frontend Engineer", employer: "Acme Ltd", period: "2021 to 2023" } as const
 export const ROLE_BRIGHTWAVE = { sectionId: "sec-exp-2", title: "Senior Engineer", employer: "Brightwave Ltd", period: "2023 to present" } as const
 const AT = "2026-11-21T09:00:00.000Z"
+
+/** The frozen shape a document cites (`addedFactUsedSchema`: id, kind, text, role as title, employer and period). */
+function used(fact: AddedFact): AddedFactUsed {
+  return { id: fact.id, kind: fact.kind, text: fact.text, role: fact.role === null ? null : { title: fact.role.title, employer: fact.role.employer, period: fact.role.period } }
+}
 
 const LIMITS = { oneLiner: 10, skillOnly: 40, textMax: 300 } as const
 
@@ -78,7 +83,7 @@ export const editableWithFacts = (overrides: Partial<AddedFactsView> = {}): Adde
     facts: [oneLinerFact(), skillOnlyFact()],
     counts: { oneLiner: 1, skillOnly: 1 },
     documentsStale: true,
-    addedFactsCited: [skillOnlyFact()],
+    addedFactsCited: [used(skillOnlyFact())],
     match: {
       careerProfileVersion: 4,
       thresholdPercent: 70,
@@ -99,10 +104,7 @@ export const freshLifted = (overrides: Partial<AddedFactsView> = {}): AddedFacts
   editableWithFacts({
     documentsStale: false,
     facts: [oneLinerFact({ usedInDocuments: true }), skillOnlyFact()],
-    addedFactsCited: [
-      { id: FIGMA_FACT_ID, kind: "skill_only", text: "Figma", role: null },
-      { id: CICD_FACT_ID, kind: "one_liner", text: "Set up GitHub Actions CI/CD pipelines at Acme", role: { ...ROLE_ACME } },
-    ],
+    addedFactsCited: [used(skillOnlyFact()), used(oneLinerFact())],
     confirmation: { state: "required", voided: true, confirmedAt: null },
     ...overrides,
   })
