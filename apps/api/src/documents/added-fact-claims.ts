@@ -1,3 +1,4 @@
+import { factClaimsMissing } from "../career-profile/claim-check.js"
 import type { CoverLetterContent, DocumentContent, DocumentLine, ResumeContent } from "./document-model.js"
 import { addedRowId, isAddedId, isSkillOnlyId, oneLinerId } from "./added-fact-ids.js"
 
@@ -97,6 +98,14 @@ export function addedFactFailure(line: DocumentLine, kind: AddedFactLineKind, fa
     const allowed = kind === "skills" || (kind === "letter_paragraph" && skillOnly.length === line.factIds.length)
     if (!allowed) return { ok: false, reason: "unsupported_claim", claim: line.text, unsupported: [], hardFail: "skill_only_in_bullet" }
   }
+  // A letter paragraph that mentions a skill-only fact must be a plain mention (PRD 5.4, 10.4): the support text is the
+  // terms alone, so any other content word (an outcome, a level, an employer, a number) is a hard fail no judge can release.
+  if (kind === "letter_paragraph" && skillOnly.length > 0 && skillOnly.length === line.factIds.length) {
+    const support = line.factIds.map((id) => facts.get(id) ?? "").join(". ")
+    if (factClaimsMissing(line.text, support, { documentWords: true, meaningChecked: false }).length > 0) {
+      return { ok: false, reason: "unsupported_claim", claim: line.text, unsupported: [], hardFail: "skill_only_in_bullet" }
+    }
+  }
   if (!line.factIds.some(isAddedId)) return null
   const phrase = aspirationPhraseIn(line.text)
   if (phrase === null) return null
@@ -137,7 +146,8 @@ export function stripMisplacedSkillOnly(resume: ResumeContent, letter: CoverLett
       heading: clean(entry.heading, false) ?? entry.heading,
       bullets: entry.bullets.flatMap((line) => clean(line, true) ?? []),
     })),
-    skills: resume.skills.flatMap((line) => clean(line, false) ?? []),
+    // A Skills line may cite skill-only facts, so nothing is stripped there.
+    skills: resume.skills,
     education: resume.education.flatMap((line) => clean(line, true) ?? []),
   }
   // A letter paragraph citing skill-only facts with anything else must lose them; one citing skill-only facts only keeps them.
