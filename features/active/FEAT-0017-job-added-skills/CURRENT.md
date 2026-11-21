@@ -157,3 +157,16 @@ enabled); gherkin lifecycle :334 reworded (Outreach records out of scope); copy 
 name = C-AF-6. Follow-up for FEAT-0014: stored Outreach records keep blocked-sentence text. Notes left open (28px sm
 buttons on coarse pointer, alert action looks like text, C-AF-15 placement, limit not announced on open, no-role empty
 state with form open): not blockers, listed in reviews/design-review.md.
+
+## Security [7] (2026-11-21): PASS WITH NOTES, repair wave 3
+
+Merged `review/feat-0017-security` (`12fa68f8`). 0 Critical/High, 1 Medium, 5 Low; controls 19 verified, 3 test
+gaps, 1 partial (15), 1 missing (5). Lead decisions:
+- SEC-R01 (Medium, blocks flag-on): contract r1 line "no text rules" for gap terms REVERSED: the live gap list drops
+  terms > 200 code points, with forbidden code points, or with a contact detail/link (api-contract.r1.md edited).
+- SEC-R06 (Low): one implementation of `text_key`; a unique violation maps to 422 `duplicate`, never a 500.
+- SEC-R05 (Low): add the missing tests (requeueAtsHeld flag-off; log-capture marker; contact header changed after add;
+  isSkillOnlyId variants). In wave 3.
+- Counter kept on details deletion: accepted (devops-config.r1.md edited).
+- SEC-R02 composite FK, SEC-R03 bare `example.com/path`, SEC-R04 confirm duplicates queue() checks: left as notes for
+  the code review / later hardening.

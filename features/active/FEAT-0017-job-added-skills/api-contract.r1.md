@@ -435,7 +435,7 @@ export type AddAddedFactsResponse = z.infer<typeof addAddedFactsResponseSchema>
 
 `markNotSubmitted` (uncertain to `queued` or `not_submitted`) re-opens editing with no extra code. Nothing re-opens `confirmed` or `manual`.
 
-**Skill-only add.** `term` must match a live gap term (case-insensitive after trim); stored `text` and `term` are the gap's own wording. A term already added, or twice in one request, is `duplicate`. No ATS result: `term_not_a_gap`. No text rules other than these (the term came from the posting).
+**Skill-only add.** `term` must match a live gap term (case-insensitive after trim); stored `text` and `term` are the gap's own wording. A term already added, or twice in one request, is `duplicate`. No ATS result: `term_not_a_gap`. The live gap list is filtered before it is shown or matched (SEC-R01, reverses the r1 line "no text rules"; threat-model control 5): a term is dropped when it is longer than 200 code points after trim, holds an `invalid_characters` code point, or `containsAddedFactContactDetail` holds for it. A dropped term is absent from `postingGaps.terms` and ticking it is `term_not_a_gap`.
 
 **One-liner add and edit.** In order per field: `text` `empty`, `too_long` (code points after trim), `invalid_characters`, `contact_detail`, `aspiration_text` (whole words, case-insensitive, after the `foldWords` fold; list below), `term_not_named` (only when `term` is set: `keywordNamed(text, term)`), `duplicate` (against every other added fact of this Application, both kinds, and earlier items). `roleSectionId`: `no_experience_role` when `roles` is empty (checked first, whatever id is sent), else `role_required` when absent or null, else `role_unknown`. `term` (POST only): `term_not_a_gap` unless it is a live gap term.
 

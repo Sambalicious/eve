@@ -201,7 +201,7 @@ Monthly infrastructure: no change, no new resource. Whole-feature agent cost rep
 
 ## Blockers
 
-- **BLOCKER[backend]:** confirm that `deleteDetailsLocked` deletes `application_added_fact` rows and nulls the four `application` columns **regardless of the flag** (flag off must still delete, or flag-off-then-delete leaves added text behind). The architecture states the deletion without a flag condition; the contract's flag table does not mention it. Also confirm the exact queue marker for rollback statement (c) (`submission_state = 'queued'` per the architecture's mutation transaction) and that no other column holds a queued claim.
+- **BLOCKER[backend]:** confirm that `deleteDetailsLocked` deletes `application_added_fact` rows and nulls the three nullable `application` columns (`added_facts_confirmed_version`, `added_facts_confirmed_at`, `added_facts_match`) **regardless of the flag**; the counter `added_facts_version` is kept, monotonic (lead acceptance at Security [7]) (flag off must still delete, or flag-off-then-delete leaves added text behind). The architecture states the deletion without a flag condition; the contract's flag table does not mention it. Also confirm the exact queue marker for rollback statement (c) (`submission_state = 'queued'` per the architecture's mutation transaction) and that no other column holds a queued claim.
 - **BLOCKER[qa]:** the rollback SQL (2a to 2d and the five counts) and the migration up/down/up test need a testcontainers run with two Candidates; both are untested here.
 
 ## TL;DR
