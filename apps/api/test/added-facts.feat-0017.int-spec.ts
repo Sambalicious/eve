@@ -1294,6 +1294,49 @@ describe("QA FEAT-0017: confirmation, queue and voiding (@ac-7.6, @ac-7.7)", () 
     expect(errorBody(response)).toEqual({ error: { code: "added_facts_confirmation_required", message: 'Confirm "Submit with your added skills" on the Application page first. Nothing changed.' } })
   })
 
+  it("SEC-R04 parity: every queue refusal precondition answers the same code through confirm", async () => {
+    const fixtures: ReadonlyArray<{ name: string; code: string; seed: () => Promise<{ id: string; submissionState: string | null }> }> = [
+      {
+        name: "manual-only",
+        code: "manual_application_only",
+        seed: async () => {
+          const { id } = await lifted()
+          await sql`update application set requisition_id = ${`pasted:${randomUUID()}`} where id = ${id}`.execute(database.db)
+          return { id, submissionState: null }
+        },
+      },
+      {
+        name: "automation incomplete",
+        code: "automation_incomplete_not_requeueable",
+        seed: async () => {
+          const { id } = await lifted()
+          await database.db.updateTable("application").set({ submission_state: "blocked", blocked_reason: "automation_incomplete" }).where("id", "=", id).execute()
+          return { id, submissionState: "blocked" }
+        },
+      },
+      {
+        name: "a sample awaiting review",
+        code: "application_state_conflict",
+        seed: async () => {
+          const { id } = await lifted()
+          await database.db.updateTable("application").set({ sample_state: "awaiting_review" }).where("id", "=", id).execute()
+          return { id, submissionState: null }
+        },
+      },
+    ]
+    for (const fixture of fixtures) {
+      const { id, submissionState } = await fixture.seed()
+      const version = (await appRow(id)).added_facts_version
+      const queued = await candidate.post(`/v1/applications/${id}/queue`)
+      expect(queued.status, fixture.name).toBe(409)
+      expect(errorBody(queued).error.code, fixture.name).toBe(fixture.code)
+      const confirmed = await candidate.post(confirmPath(id)).send({ expectedVersion: version })
+      expect(confirmed.status, fixture.name).toBe(409)
+      expect(errorBody(confirmed).error.code, fixture.name).toBe(fixture.code)
+      expect((await appRow(id)).submission_state, fixture.name).toBe(submissionState)
+    }
+  })
+
   it("documents-truth-guard:460 @ac-5.6: queue is refused as documents_stale when the documents are stale", async () => {
     const { id, version } = await lifted()
     await setDocumentsVersion(id, version - 1, [], [])

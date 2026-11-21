@@ -20,6 +20,7 @@ import type { ApplicationTable, StoredSection } from "../db/schema.js"
 import type { CandidateTx } from "../db/tenant-database.js"
 import { CareerProfileService } from "../career-profile/career-profile.service.js"
 import { submissionOf } from "../submission/submission-state.service.js"
+import { queuePreconditions } from "../submission/queue-preconditions.js"
 import { SubmissionRepository } from "../submission/submission.repository.js"
 import { ApiException } from "../http/api-exception.js"
 import { parseRequest } from "../http/parse-body.js"
@@ -192,20 +193,21 @@ export class AddedFactsService {
       if (state.frozenReason !== null) throw new ApiException("added_facts_frozen")
       if (state.busyReason !== null) throw new ApiException("added_facts_busy")
       if (request.expectedVersion !== application.added_facts_version) throw new ApiException("added_facts_conflict")
-      if (await this.submissions.manualOnly(trx, application)) throw new ApiException("manual_application_only")
+      // SEC-R04: the same preconditions `queue()` applies, at the two points this route's order fixes.
+      const preconditions = queuePreconditions(application, await this.submissions.manualOnly(trx, application))
+      if (preconditions.manualOnly) throw new ApiException("manual_application_only")
       const now = this.clock.now()
       const match = await readApplicationMatch(trx, candidateId, application, now)
       if (match === null || !match.lifted) throw new ApiException("added_facts_not_lifted")
-      if (application.state !== "documents_ready") throw new ApiException("application_state_conflict")
+      if (preconditions.notDocumentsReady) throw new ApiException("application_state_conflict")
       const documents = await this.repository.documents(trx, candidateId, id)
       if (documents.length === 0) throw new ApiException("application_state_conflict")
       if (documentsStale({ flagOn: true, applicationVersion: application.added_facts_version, documents: documents.map((document) => ({ version: document.version, cited: document.cited })) })) {
         throw new ApiException("documents_stale")
       }
       if (application.added_facts_confirmed_version === application.added_facts_version && application.submission_state === "queued") return
-      if (application.submission_state === "blocked" && application.blocked_reason === "automation_incomplete") throw new ApiException("automation_incomplete_not_requeueable")
-      const fromBlocked = application.submission_state === "blocked" && application.blocked_reason !== "same_company_review"
-      if (!(application.submission_state === null || fromBlocked) || application.sample_state !== null) throw new ApiException("application_state_conflict")
+      if (preconditions.automationIncomplete) throw new ApiException("automation_incomplete_not_requeueable")
+      if (preconditions.notResumable) throw new ApiException("application_state_conflict")
       await trx
         .updateTable("application")
         .set({
