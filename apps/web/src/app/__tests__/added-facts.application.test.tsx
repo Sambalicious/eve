@@ -4,7 +4,11 @@ import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 
 import type { AddedFactsView, ApplicationDetail } from "@eve/contracts"
-import { applicationAddedFactsPath } from "@eve/contracts"
+import {
+  addedFactsViewSchema,
+  applicationAddedFactsConfirmPath,
+  applicationAddedFactsPath,
+} from "@eve/contracts"
 import {
   ADDED_APPLICATION_ID,
   CICD_FACT_ID,
@@ -21,7 +25,7 @@ import {
   skillOnlyFact,
 } from "@/shared/testing/added-facts-fixtures"
 import { createAddedFactsApi } from "@/shared/testing/added-facts-api"
-import { rankedPosting, server, strongMatch, submission, tailoredDocument } from "@/shared/testing"
+import { apiErrorResponse, rankedPosting, server, strongMatch, submission, tailoredDocument } from "@/shared/testing"
 import { openDocuments } from "./documents-helpers"
 
 const ATS = { score: 62, total: 9, matched: ["React", "TypeScript"], missing: [], gaps: ["Figma", "design systems"] }
@@ -535,6 +539,31 @@ describe("FEAT-0017 stale notice, the lift and the Match panel", () => {
     await waitFor(() => expect(added.state.requests.some((request) => request.path.endsWith("/added-facts/confirm"))).toBe(true))
     expect(added.state.requests.find((request) => request.path.endsWith("/added-facts/confirm"))?.body).toEqual({ expectedVersion: 2 })
     expect(await within(panel).findByText("Confirmed. It joins the automatic queue.")).toBeVisible()
+  })
+
+  it("CR-2 a 409 application_state_conflict from confirm reloads and shows C-AF-57, not a Try again loop", async () => {
+    const view = citedOnly(freshLifted({ confirmation: { state: "required", voided: false, confirmedAt: null } }))
+    const { added } = openWith(view)
+    let reads = 0
+    server.use(
+      http.post(applicationAddedFactsConfirmPath(ADDED_APPLICATION_ID), () => apiErrorResponse("application_state_conflict")),
+      http.get(applicationAddedFactsPath(ADDED_APPLICATION_ID), () => {
+        reads += 1
+        return HttpResponse.json(addedFactsViewSchema.parse(added.state.views[ADDED_APPLICATION_ID]))
+      })
+    )
+    const panel = await screen.findByRole("region", { name: "Strong match with your added facts" })
+    const user = userEvent.setup()
+    const before = reads
+
+    await user.click(within(panel).getByRole("button", { name: "Submit with your added skills" }))
+
+    expect(
+      await within(panel).findByText("This job's facts changed elsewhere. The list is refreshed. Check it, then save again.")
+    ).toBeVisible()
+    expect(within(panel).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument()
+    expect(within(panel).queryByText("Eve couldn't save that. Nothing you entered was lost. Try again.")).not.toBeInTheDocument()
+    await waitFor(() => expect(reads).toBeGreaterThan(before))
   })
 
   it("@ac-7.6 with stale documents the button is disabled and C-AF-67 explains why", async () => {

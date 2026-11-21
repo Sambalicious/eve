@@ -33,6 +33,13 @@ function failureOf(error: unknown): AddedFactsFailure {
     }
     case "added_facts_conflict":
       return { kind: "conflict" }
+    /**
+     * CR-2: confirm refuses with this when the Application's state makes the queue refusal (or no
+     * documents) true. The list and the Application are what changed, so it is the same recovery as
+     * `added_facts_conflict`: reload and show C-AF-57, never C-AF-58's pointless "Try again".
+     */
+    case "application_state_conflict":
+      return { kind: "conflict" }
     case "added_facts_frozen":
       return { kind: "frozen" }
     case "added_facts_busy":
