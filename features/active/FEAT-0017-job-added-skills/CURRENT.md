@@ -193,7 +193,7 @@ further Claude dispatch planned (13 of 14 used).
   re-ran rules spec 41/41; worker: backend int 32/32 twice, migration int 14/14, typecheck/lint clean. Lead accepted
   the 0042 edit (comments + `export`, no SQL). CR-1 closed; SEC-R01 closed.
 
-## Status: VERIFIED (2026-11-21)
+## Status: pending combined recheck on `a0829570` (VERIFIED only if green)
 
 All gates run on the candidate with their repairs: QA [6a] FAIL → wave 1 → green; design [6b] CHANGES REQUIRED →
 wave 2 → blockers closed; Security [7] PASS WITH NOTES → wave 3; code review [8] REQUEST CHANGES (flag-on) → wave 4 →
