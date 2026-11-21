@@ -522,7 +522,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     finalResume = { ...finalResume, headline: headline.headline }
     // Scored on exactly what will be stored and printed, after every check.
     // FEAT-0017: scored with the profile plus the added text, so a ticked term is "missing" rather than a gap.
-    const ats = scoreAts(keywords, plainTextOf(finalResume, contact).join("\n"), `${profileText}\n${addedText}`)
+    const ats = scoreAts(keywords, plainTextOf(finalResume, contact).join("\n"), addedText === "" ? profileText : `${profileText}\n${addedText}`)
     this.logger.log(JSON.stringify({ event: "documents.ats_scored", applicationId: id, score: ats.score, total: ats.total, missing: ats.missing.length, gaps: ats.gaps.length }))
     const documents: Array<[DocumentKind, DocumentContent]> = [
       ["resume", { ...finalResume, ats }],
