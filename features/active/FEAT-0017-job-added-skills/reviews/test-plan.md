@@ -1,33 +1,45 @@
-# FEAT-0017 test plan and coverage: QA authoring [5e]
+# FEAT-0017 test plan and coverage: QA authoring [5e], rewrite 1
 
 Author: QA authoring session, worker tier (`opencode-go/deepseek-v4.1-flash`), 2026-11-21.
-Role: `.agents/qa.md`, test authoring only. No product code, contract, migration or config was changed by
-this session except one E2E test-support env line (below).
-Base: `5b9e98db` (API contract v1.32.0, copy addendum r1, lead acceptances).
-Branch: `feat-0017/job-added-skills`.
-**Observed result: `not run`.** Every test is expected red until the implementation files listed at the end exist.
-No pass is reported or claimed.
+Role: `.agents/qa.md`, test authoring only. No product code, contract or migration was changed by this
+session. Test-support changes only: `apps/e2e/support/global-setup.ts` sets `ADDED_FACTS_ENABLED=1`.
+Basis: branch `test/feat-0017-added-facts-specs` merged with `feat-0017/job-added-skills` at `744a855f`
+(`api-contract.r1.md` + `devops-config.r1.md` + `threat-model.md`).
+**Observed result: `not run`.** Every test is expected red until the implementation files listed at the
+end exist. No pass is reported or claimed.
 
-## Files written
+## What rewrite 1 changed
 
-| File | Purpose | Test blocks | Gherkin scenarios named |
-|---|---|---|---|
-| `packages/contracts/src/added-facts.spec.ts` | contract tests 1 to 6 and 8 of `api-contract.md` | 34 (5 tables) | cross-cutting |
-| `packages/contracts/src/blocked-claim.spec.ts` (edit) | contract test 7: nine causes, three terms causes | 1 edited | `documents-truth-guard` 5.3/3.4 |
-| `apps/api/src/documents/qa-added-facts.feat-0017.spec.ts` | truth guard at the validator seam (`added:s:`/`added:o:` ids, no new parameter), `keywordNamed`, cause mapping | 35 (12 tables) | documents-truth-guard |
-| `apps/api/test/added-facts.feat-0017.int-spec.ts` | five routes, flag, auth, RLS, view, limits, conflicts, Match, confirm/queue/drop, generation, profile save, deletion | 127 (8 tables) | all seven files |
-| `apps/e2e/tests/added-skills.feat-0017.spec.ts` | Playwright journeys on the real web, api and Postgres (BOLA, isolated) | 40 | tick, one-liners, entry-points, lifecycle, match-and-queue, documents-truth-guard, career-profile-save |
-| `apps/e2e/support/added-skills-db.ts` | E2E fixtures: profile, posting, eligibility, match_evidence, Application, documents, facts, snapshots, forged writes | n/a | n/a |
-| `apps/e2e/support/global-setup.ts` (edit) | sets `ADDED_FACTS_ENABLED: "1"` on the E2E api (test support only) | n/a | n/a |
-| `apps/web/src/shared/testing/added-facts-fixtures.ts` | `addedFactsView`, `skillOnlyFact`, `oneLinerFact` and the 11 named states the contract lists (E1, E2, E8, E9, atLimit, skillCeiling, …) | n/a | n/a |
-| `apps/web/src/shared/testing/added-facts-api.ts` | MSW handlers for the five routes: one in-memory view per Application, `expectedVersion` and both limits enforced with `ADDED_FACT_LIMITS`, `ADDED_FACTS_ERROR_MESSAGES` imported | n/a | n/a |
+1. **SEC-001 / TM-0017-17 is covered.** Eight tests on `flagOffApp` (`ADDED_FACTS_ENABLED` off) prove
+   the narrowed stale gate of `api-contract.r1.md` A-11: `queue`, `sample`, `sample/approve` and the
+   locked submit-time check (`dropDetail`) refuse a document whose `added_facts_version` differs from the
+   Application counter **and** whose resume or cover-letter `cited` union is non-empty; the same mismatch
+   with both `cited` empty is not refused; `confirm` is 404 and no lift basis applies; generation with the
+   flag off records counter 0 and an empty snapshot, and the result queues.
+2. **Coverage raised from 170 / 322 to 266 / 322** by API-tier tests for Backend- and Both-owned
+   scenarios, as asked. Every new test title carries its Gherkin line and AC tag. The full per-line
+   coverage and every remaining deferral are below.
+3. The test plan's earlier measurement (167) undercounted `it.each` titles on `] as const)(` lines; the
+   corrected count at that commit was 170. Both numbers are given so the comparison is honest.
 
-About 270 executable cases once the tables expand. Commands are at the end.
+## Files and test counts
 
-## Scenario recount (asked for by `CURRENT.md` and the contract)
+| File | Test blocks | Change in rewrite 1 |
+|---|---|---|
+| `packages/contracts/src/added-facts.spec.ts` | 33 (5 tables) | unchanged |
+| `packages/contracts/src/blocked-claim.spec.ts` (edit) | 1 edited | unchanged |
+| `apps/api/src/documents/qa-added-facts.feat-0017.spec.ts` | 37 (8 tables) | +2 (`:133`, one-liners `:163`) |
+| `apps/api/test/added-facts.feat-0017.int-spec.ts` | 230 (16 tables) | +103 (SEC-001 and the coverage block) |
+| `apps/e2e/tests/added-skills.feat-0017.spec.ts` | 40 | unchanged |
+| `apps/e2e/support/added-skills-db.ts` | fixtures | unchanged |
+| `apps/e2e/support/global-setup.ts` (edit) | `ADDED_FACTS_ENABLED: "1"` | unchanged |
+| `apps/web/src/shared/testing/added-facts-fixtures.ts`, `added-facts-api.ts` | 11 states, 5 handlers | unchanged |
 
-Counted with `grep -c '^\s*Scenario:'` plus `grep -c '^\s*Scenario Outline:'` (no `Example:` or
-`Scenario Template:` keyword is used, and `Scenario Outline:` is not matched by `Scenario:`):
+About 380 executable cases with the tables expanded. All new API tests use the real app, real Postgres
+and the real schema; rows for the new table and columns are seeded with raw SQL so the file typechecks
+before `schema.ts` gains them.
+
+## Scenario recount (unchanged, correct)
 
 | File | Plain | Outlines | Total | README says |
 |---|---|---|---|---|
@@ -40,120 +52,121 @@ Counted with `grep -c '^\s*Scenario:'` plus `grep -c '^\s*Scenario Outline:'` (n
 | `added-skills-match-and-queue.feature` | 54 | 6 | **60** | 61 |
 | **Total** | **283** | **39** | **322** | 323 |
 
-**The right number is 322.** `gherkin/README.md` is one high, in `added-skills-match-and-queue.feature`
-(60, not 61). The contract's map is right: 322 rows, and its owner tally is exact
-(Backend 164, Frontend 57, Both 101). Each `Examples` row is its own executable test, so the executable
-count is higher than 322.
+**322 is correct.** The README is one high in `added-skills-match-and-queue.feature` (60, not 61). The
+contract map has 322 rows and its owner tally recomputes exactly (Backend 164, Frontend 57, Both 101).
 
-## Coverage
+## Coverage: 266 / 322 (83%)
 
-Scenario lines named in a test title. 167 of 322 (52%). Grouped by the map's owner where useful.
-
-| Gherkin file | Covered lines | Count |
+| Gherkin file | Covered | Total |
 |---|---|---|
-| `tick` | 50, 69, 80, 87, 93, 99, 105, 111, 123, 140, 177, 185, 192, 211, 225, 232, 243, 258, 266, 274, 285, 292, 298, 305, 311, 317, 324, 330, 337, 348, 355, 367, 383, 390, 404 | 35 / 48 |
-| `one-liners` | 24, 30, 38, 44, 56, 69, 90, 95, 144, 158, 168, 187, 193, 230, 259, 276, 314, 332 | 18 / 41 |
-| `entry-points` | 95, 118, 136, 170 | 4 / 22 |
-| `lifecycle` | 63, 81, 88, 93, 105, 121, 137, 155, 169, 176, 201, 211, 243, 264, 288, 294, 301, 306, 343, 363, 383, 396, 425 | 23 / 52 |
-| `documents-truth-guard` | 35, 50, 58, 77, 96, 107, 113, 127, 139, 147, 156, 162, 183, 189, 195, 202, 209, 219, 225, 240, 247, 257, 263, 277, 321, 328, 340, 351, 357, 363, 369, 398, 408, 421, 431, 447, 453, 460, 475, 482, 508, 515, 533 | 43 / 67 |
-| `career-profile-save` | 29, 40, 50, 56, 62, 74, 99, 138, 214, 237, 259 | 11 / 32 |
-| `match-and-queue` | 41, 47, 53, 69, 85, 92, 98, 117, 129, 136, 146, 164, 179, 187, 203, 218, 224, 233, 240, 246, 253, 265, 286, 292, 298, 304, 310, 326, 342, 361, 367, 410, 420 | 33 / 60 |
+| `tick` | 41 | 48 |
+| `one-liners` | 36 | 41 |
+| `entry-points` | 11 | 22 |
+| `lifecycle` | 42 | 52 |
+| `documents-truth-guard` | 58 | 67 |
+| `career-profile-save` | 26 | 32 |
+| `match-and-queue` | 52 | 60 |
 
-Some covered rules are tested once where the Gherkin splits variants (case variants, viewports, repeated
-refusals). A few lines are covered under a neighbouring line's title where the behaviour is identical
-(`tick:111` covers `:117`; `tick:355` covers `:361`; `tick:121`/`:211` cover `:199`/`:250`; `:404`
-covers `:409`; `documents-truth-guard:202` covers `:167`).
+Covered lines, by file:
 
-## Uncovered, with the reason
+- **tick**: 50, 69, 80, 87, 93, 99, 105, 111, 117, 123, 134, 140, 159, 177, 185, 192, 199, 211, 225, 232, 243, 250, 258, 266, 274, 285, 292, 298, 305, 311, 317, 324, 330, 337, 348, 355, 361, 367, 383, 390, 404.
+  232, 243, 250, 258, 266, 274, 285, 292, 298, 305, 311, 317, 324, 330, 337, 348, 355, 361, 367, 383,
+  390, 404.
+- **one-liners**: 24, 30, 38, 44, 50, 56, 69, 75, 90, 95, 101, 112, 124, 130, 135, 144, 158, 163, 168, 175, 187, 193, 219, 230, 236, 248, 254, 259, 266, 276, 291, 302, 307, 314, 321, 332.
+  187, 193, 219, 230, 236, 248, 254, 259, 266, 276, 291, 302, 307, 314, 321, 332.
+- **entry-points**: 23, 47, 60, 73, 86, 95, 118, 125, 136, 170, 190.
+- **lifecycle**: 40, 46, 63, 69, 81, 88, 93, 99, 105, 111, 121, 137, 145, 155, 169, 176, 182, 190, 196, 201, 211, 227, 243, 264, 282, 288, 294, 301, 306, 313, 323, 330, 343, 363, 370, 383, 396, 402, 418, 425, 430, 444.
+  201, 211, 227, 243, 264, 282, 288, 294, 301, 306, 313, 343, 363, 370, 383, 396, 402, 418, 425, 430,
+  444.
+- **documents-truth-guard**: 35, 50, 58, 63, 70, 77, 84, 96, 107, 113, 127, 133, 139, 147, 156, 162, 167, 183, 189, 195, 202, 209, 219, 225, 240, 247, 257, 263, 277, 283, 290, 296, 302, 310, 321, 328, 340, 351, 357, 363, 369, 384, 398, 408, 421, 431, 447, 453, 460, 475, 482, 496, 508, 515, 520, 526, 533, 540.
+  189, 195, 202, 209, 219, 225, 240, 247, 257, 263, 277, 283, 290, 296, 302, 310, 321, 328, 340, 351,
+  357, 363, 369, 398, 408, 421, 431, 447, 453, 460, 475, 482, 496, 508, 515, 520, 526, 533, 540, 384.
+- **career-profile-save**: 29, 40, 50, 56, 62, 74, 80, 92, 99, 107, 120, 138, 146, 153, 165, 176, 203, 214, 225, 237, 247, 253, 259, 269, 276, 284.
+  214, 225, 237, 247, 253, 259, 269, 276, 284.
+- **match-and-queue**: 41, 47, 53, 58, 64, 69, 79, 85, 92, 98, 117, 123, 129, 136, 146, 159, 164, 169, 179, 187, 203, 218, 224, 233, 240, 246, 253, 265, 286, 292, 298, 304, 310, 320, 326, 342, 349, 361, 367, 379, 386, 393, 400, 410, 420, 427, 434, 473, 479, 485, 495, 501.
+  179, 187, 203, 218, 224, 233, 240, 246, 253, 265, 286, 292, 298, 304, 310, 320, 326, 342, 349, 361,
+  367, 379, 386, 393, 400, 410, 420, 427, 434, 473, 479, 485, 495, 501.
 
-Reason keys: **API** = proven at the api tier by a neighbouring scenario, the line is a web affordance
-duplicate; **WEB** = needs the built DOM (the candidate has no added-facts components yet), deferred to the
-gate's gap pass; **MAIL** = notification template work not reachable from these routes; **EXPIRY** =
-retention/expiry worker path, covered by its own existing suite; **VARIANT** = same rule already tested
-under another line; **RACE** = needs a second connection to hold a specific lock, out of this authoring
-pass; **DEFERRED** = requires a product decision the contract leaves to the implementation (listed below).
+## SEC-001 / TM-0017-17 coverage (new)
 
-- `tick`: 57 (WEB, secondary link), 62 (WEB empty list), 117 (VARIANT of 111), 134 (WEB move between
-  blocks), 147 (WEB stale ATS display; API at 453), 153 (WEB empty list), 159 (API recompute from version
-  in use; API at 69), 166 (WEB gap recompute display), 199 (VARIANT of 121), 218 (WEB pasted posting),
-  250 (VARIANT of 121), 361 (VARIANT of 355), 409 (RACE, VARIANT of 404).
-- `one-liners`: 50 (WEB no role on a skill-only row), 75 (API contact/empty at 56), 81 (WEB code points;
-  API at 56), 101 (API stem matcher at 90 + `keywordNamed` table), 112 (VARIANT of 95), 118 (WEB gap
-  recompute), 124 (API aspiration at 276), 130 (VARIANT of 95), 135 (VARIANT of 90), 163 (API contact
-  detector at 144), 175 (VARIANT of 168), 203 (WEB helper text), 209 (WEB empty form), 219 (WEB tick row
-  Affirmation), 225 (WEB checkbox, covered by E2E 230), 236/248 (VARIANT of 355 in `tick`), 254 (API
-  affirmation time; asserted inside 24/185), 266 (API edit keeps time), 291 (VARIANT of 276), 302
-  (VARIANT of 276), 307 (API aspiration at 276), 321 (API edit aspiration at 341 path).
-- `entry-points`: 23 (API at `one-liners` 24), 29 (WEB form fields), 34 (WEB free entry in four states;
-  API at `tick` 211 and the int spec), 47/60 (VARIANT of the busy/frozen matrices), 73 (WEB field-by-field),
-  79 (WEB gap recompute), 86 (VARIANT of 404 double tap), 103/111/125 (WEB no-role states; API at 118),
-  142/149/156/162/190/198 (WEB alert entry; API/alert at 136 and 170), 183 (VARIANT of frozen matrix).
-- `lifecycle`: 29/40 (WEB one-tap and undo; E2E covers 29), 46 (VARIANT of `tick` 266), 53 (WEB gap
-  return; E2E tick 243), 69 (VARIANT of 63), 99 (WEB actions list), 111 (VARIANT), 145 (VARIANT of frozen
-  matrix), 182 (API stale after not-submitted; 176 + 453), 190 (API requeue rule, existing submission
-  suite), 196/227/233 (VARIANT/busy edges), 251 (RACE), 258 (RACE, partial at `tick` 258), 272 (RACE),
-  282 (isolated Application, API at 294 plus `tick:80` scoping), 313 (API prompt isolation, E2E seeded),
-  323/330/337 (outreach; FEAT-0014's own suite holds `outreach-source-guard.spec.ts`), 348 (VARIANT of
-  343), 370 (EXPIRY, multiple deletion paths), 390 (EXPIRY boundary), 402/408 (EXPIRY/partial failure).
-  418/430/444 (log and email privacy, MAIL plus a log capture this pass does not set up).
-- `documents-truth-guard`: 43 (WEB prompt labelling display), 63 (prompt block label; prompt assertions at
-  35/50), 70 (prompt-injection generation case), 84 (cross-Application prompt, API at 96), 90 (WEB
-  escape, E2E one-liners 332), 133 (VARIANT of 113), 167 (VARIANT: same scenario tested at 202), 283/290/296
-  (role placement in the rendered resume; needs `withRoleHeadings` integration), 302/310 (role drift),
-  379/384 (existing specs unchanged: run by the gate's regression suite, not re-authored), 468 (WEB
-  regenerate clears the notice), 488/496 (cost ceiling and failed regeneration), 520 (snapshot keeps the
-  old text; DB snapshot asserted at 508/533), 526 (removed fact not in a later generation), 540 (blocked
-  generation keeps facts, partially at 202), 551/558/564/570 (MAIL: Confirmed Submission email list).
-- `career-profile-save`: 34 (API at 50, E2E 29), 68 (**removed by the map: OD-19 dropped the clause**; no
-  test), 80 (draft failure), 92 (VARIANT of 50), 107/120 (partial-success limits; 99 covers one),
-  128 (RACE), 146 (VARIANT of 138), 153 (VARIANT of 138), 165 (VARIANT of 138), 176 (VARIANT of 214),
-  189/197/231/247 (WEB markers and review screen), 203 (API regeneration under a new version),
-  225 (VARIANT of 214), 253 (API draft not citable: existing profile rules), 269/276/284 (no approved
-  version: API at `entry-points` 118 and the int spec's no-experience case).
-- `match-and-queue`: 58/64/79/110/123 (VARIANT of the Match rules 41 to 98 and the `keywordNamed` table),
-  159 (stored Application Match records the versions: asserted in 146/164), 169 (VARIANT), 193 (WEB second
-  number equal), 272 (pauses and cap; existing submission suite), 320 (VARIANT of 326/246), 349 (confirmed
-  set only; drop covered at 326), 355 (RACE), 379/386/393/400 (Override interactions; existing apply-anyway
-  suite owns the Override, and the contract says it is untouched), 427 (sample rules unchanged: holds by
-  construction), 434/441 (sample stale refusal and approve; needs a prepared sample + gate state),
-  452/458/464 (daily cap; existing submission suite), 473/479/485 (per-Application isolation; 282/294 and
-  `match-and-queue:69` hold the rule), 495/501 (deleted Application and discovery; existing discovery
-  suite).
+All eight run on `flagOffApp`; the threat model's required cases (a) to (c) and A-11's generation rule (d)
+are met:
+
+| Case | Test |
+|---|---|
+| (a) queue | `SEC-001 TM-0017-17 (a) queue` — 409 `documents_stale`, nothing queued |
+| (a) sample | `SEC-001 TM-0017-17 (a) sample` — 409 `documents_stale`, no `sample_state` written |
+| (a) sample/approve | `SEC-001 TM-0017-17 (a) sample/approve` — 409, the sample stays `awaiting_review` |
+| (a) submit-time | `SEC-001 TM-0017-17 (a) submit-time` — `dropDetail` drops with `documents_stale`, no browser, no AI call |
+| (b) empty cited | `SEC-001 TM-0017-17 (b)` — `dropDetailUnlocked` null, queue 200 |
+| (c) confirm + lift basis | `SEC-001 TM-0017-17 (c)` — confirm 404; a weak-skipped Application queues with no confirmation and is dropped as `not_ranked` at submit |
+| (d) generation | `SEC-001 TM-0017-17 (d)` — counter 0, `{available: [], cited: []}`, no `<added_facts>`, and the regenerated set queues |
+
+## Remaining deferrals: 56, with the reason
+
+Reason keys: **WEB** = a web-only affordance or display (the built page does not exist yet; the gate's
+gap pass owns it), **MAIL** = the Confirmed Submission email, **RACE** = needs a second connection to
+hold a specific lock, **EXPIRY** = the 12-month retention worker, **SUITE** = existing behaviour owned by
+another suite the contract says is unchanged, **DECIDED** = the map says no test, **UNINJECTABLE** = no
+failure seam without DB privilege surgery.
+
+- **WEB (35 Frontend + 2 Both):** `tick` 57, 62, 147, 153, 166, 218; `one-liners` 81, 118, 203, 209, 225;
+  `entry-points` 29, 34, 79, 103, 111, 142, 149, 156, 162, 183, 198; `lifecycle` 29, 53, 337, 348;
+  `documents-truth-guard` 43, 468, 488; `match-and-queue` 110, 193, 272, 452; `career-profile-save` 34,
+  189, 197, 231. (`183` and `203` are Both in the map but the observable is the alert button and the
+  helper copy; the API half is covered at `entry-points:60` and `one-liners:56`.)
+- **MAIL (5):** `documents-truth-guard` 551, 558, 564, 570 (Confirmed Submission email list and its
+  escaping) and `90` (Both: page-and-email escaping, the email half).
+- **RACE (7):** `lifecycle` 128, 233, 251, 258, 272; `match-and-queue` 355; `tick` 409.
+- **EXPIRY (1):** `lifecycle` 390 (one day short of 12 months).
+- **SUITE (4):** `documents-truth-guard` 379 (the instruction to run the existing guard and
+  realistic-lines specs unchanged; a test cannot run another spec from inside); `match-and-queue` 441
+  (sample approval submits immediately — `submission.int-spec.ts` / sample suite), 458 and 464 (daily cap
+  and Uncertain counting — `submission.int-spec.ts`; the contract leaves the cap unchanged).
+- **DECIDED (1):** `career-profile-save` 68 — the map marks it **Decided (OD-19)**, "no test, scenario
+  removed by QA".
+- **UNINJECTABLE (1):** `lifecycle` 408 (a failed deletion leaves no half-deleted state). The deletion
+  path is one transaction; forcing a failure mid-way needs revoking privileges on a shared test database,
+  which would make the suite flaky. The rollback is structural and covered by the records suite.
+
+No scenario is missing from the contract map. The deferral list is complete for the 56.
 
 ## Decisions these tests pin, and what the backend must match
 
-1. **Tick of a term already added is `duplicate`, not `term_not_a_gap`** (gherkin 1.9 `:383`, `:390`).
-   The live gap list no longer holds it, so the duplicate check must run first for a stored term. The
-   contract's per-field priority list alone would answer `term_not_a_gap`.
-2. **`term_not_named` carries `field: "text"`** (no field value echo). If the implementation uses `term`,
-   the int spec's one-liner naming test and `tick:192` need that one field renamed.
-3. **`skill_only_in_bullet` is a backstop.** The deterministic strip may repair a mixed bullet before the
-   validator runs, so the generation test at `documents-truth-guard:202` accepts either
-   `skill_only_in_bullet` or `unsupported_terms` while the line is named; the deterministic rule itself is
-   pinned at the validator seam (`qa-added-facts.feat-0017.spec.ts`).
-4. **`added_fact_hedge` surfaces for a letter line citing a one-liner** (`Exposure to …`); a resume bullet
-   may be repaired to the fact's wording first, so the hedge test uses a letter paragraph.
-5. **Aliases.** Added facts continue the profile's `F1..Fn` numbering, so the int spec cites `F5` for
-   the fifth fact. If the implementation starts added aliases at `A1` (Gherkin's prose) instead of
-   continuing, the three generation tests need the alias renamed; the contract says "continues numbering".
-6. **`PATCH` no-op** compares trimmed text and the resolved role, writes nothing and leaves the counter
+1. **Tick of a term already added is `duplicate`, not `term_not_a_gap`** (gherkin 1.9). The live gap list
+   drops a closed term, so duplicate detection must run first; the per-field priority list alone would
+   answer otherwise.
+2. **`term_not_named` carries `field: "text"`.** If the implementation uses `term`, the one-liner naming
+   tests and `tick:192` need that one field renamed.
+3. **`skill_only_in_bullet` is a backstop.** The deterministic strip may repair a mixed bullet first, so
+   the generation test at `documents-truth-guard:202` accepts `skill_only_in_bullet` or
+   `unsupported_terms` while the line is named; the deterministic rule itself is pinned at the validator
+   seam.
+4. **`added_fact_hedge` surfaces for a letter line citing a one-liner**; a resume bullet may be repaired
+   to the fact's wording first, so the hedge test uses a letter paragraph.
+5. **Aliases continue the profile's `F1..Fn` numbering** (`F5` in the tests). If added aliases start at
+   `A1`, the generation tests need the alias renamed; the contract says "continues numbering".
+6. **A `PATCH` no-op** compares trimmed text and the resolved role, writes nothing, and leaves the counter
    and `documentsStale` unchanged.
-7. **Flag plumbing.** `createTestApp({ config: { addedFactsEnabled: true } })` is used, so the key must be
-   added to `AppConfig` **and** to the test harness's `ConfigOverrides`; `ADDED_FACTS_ENABLED` reads `1`.
-8. **E2E support.** `msw`-free, real stack. `support/global-setup.ts` sets `ADDED_FACTS_ENABLED=1`; a
-   manually started stack must set it too. The journeys use BOLA's profile so they cannot disturb ADA's.
-9. **The sample marker** is asserted from `tailored_document.added_facts.cited` (E2E seeds the snapshot),
-   matching OD-16 and C-AF-85/86/87.
+7. **Flag plumbing.** The tests pass `createTestApp({ config: { addedFactsEnabled: true | false } })`, so
+   the key must be in `AppConfig` **and** the test harness's `ConfigOverrides`; `ADDED_FACTS_ENABLED`
+   reads exactly `1`.
+8. **e2e** runs with the flag on (`support/global-setup.ts`); a manually started stack must set it too.
+   The journeys use BOLA's profile, so they cannot disturb ADA's.
+9. **SEC-001 fixture shape.** The stale fixture sets the counter above the documents and puts the cited
+   fact on the cover letter only, which is the threat model's letter case; the submit-time assertion uses
+   the repository's `dropDetailUnlocked`, the authority the contract names.
 
 ## Expected failures today (by reason)
 
-- `@eve/contracts` has no `./added-facts.js`, so the contract spec and every import of
+- `@eve/contracts` has no `./added-facts.js`; the contract spec and every import of
   `addedFactsViewSchema`, `applicationAddedFactsPath`, `ADDED_FACTS_ERROR_MESSAGES` fail to resolve.
-- `apps/api`: no `added-facts` module, no `keyword-match.ts`, no `added-fact-claims.ts`, no migration 0042,
-  no config key; unit, int and E2E specs fail at import or at the first route/DB access.
-- `apps/web`: no added-facts UI, no `addedFacts` key on `ApplicationDetail`, so E2E fails on the missing
-  section and the fixture file does not typecheck until `documents.ts` and `added-facts.ts` land.
-- `blocked-claim.spec.ts` now expects nine causes; red until `BLOCKED_CLAIM_CAUSES` gains the two.
+- `apps/api`: no `added-facts` module, no `keyword-match.ts`, no `added-fact-claims.ts`, no migration
+  0042, no `addedFactsEnabled` config key; unit, int and E2E specs fail at import or at the first
+  route/DB access.
+- `apps/web`: no added-facts UI and no `addedFacts` key on `ApplicationDetail`, so E2E fails on the
+  missing section and the fixture file does not typecheck until `documents.ts` and `added-facts.ts` land.
+- `blocked-claim.spec.ts` expects nine causes; red until `BLOCKED_CLAIM_CAUSES` gains the two.
 
 ## Commands
 
@@ -172,12 +185,11 @@ pnpm test:file --filter @eve/api --file test/added-facts.feat-0017.int-spec.ts
 pnpm --filter @eve/e2e e2e -- tests/added-skills.feat-0017.spec.ts
 ```
 
-`pnpm test:file` exists for this repo (`.agents` rule: no `vitest -t`). The int spec needs
-`ADDED_FACTS_ENABLED` only through the typed config above, not the environment.
+`pnpm test:file` exists for this repo (`.agents` rule: no `vitest -t`). The int spec sets the flag through
+the typed config, not the environment; the E2E spec needs it in the api's environment only.
 
 ## Factory gaps
 
-None blocking. `BLOCKER[copywriter]` items the contract lists (cards for the two new causes, the
-`invalid_characters` slot, the `draft_unavailable` and `failed` notes) are copy work, not test work; the
-tests assert the codes and the fallback path, not the pending strings. The map remains authoritative for
-ownership; no scenario is missing from it.
+None blocking. `BLOCKER[copywriter]` items (cards for the two new causes, the `invalid_characters` slot,
+the `draft_unavailable` and `failed` notes) are copy work; the tests assert the codes and the fallback
+path, not the pending strings.

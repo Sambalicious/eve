@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { describeBlock } from "./blocked-claim.js"
+import { containsContactDetail } from "./contact-detail.js"
 import { validateDocument, postingGuard } from "./document-claims.js"
 import type { DocumentContent, DocumentLine, CoverLetterContent, ResumeContent } from "./document-model.js"
 import { keywordNamed } from "./keyword-match.js"
@@ -313,5 +314,24 @@ describe("QA FEAT-0017: keywordNamed, the one matcher behind OD-12, OD-19 and AC
   it("match-and-queue:92 @ac-7.2: a skill-only term never backs a requirement that does not name it", () => {
     expect(keywordNamed("Own the design process end to end", "Figma")).toBe(false)
     expect(keywordNamed("Mentor junior engineers", "design systems")).toBe(false)
+  })
+})
+
+describe("QA FEAT-0017: rewrite coverage at the validator seam (@ac-5.2, @ac-2.5)", () => {
+  it("documents-truth-guard:133 @ac-5.2 @ac-10.5: a line citing another Application's added fact is blocked even when the text would be true", () => {
+    // A7 belongs to another Application but holds the same sentence as this Application's A2.
+    const other = new Map([...FACTS, ...ADDED, [A7, "Set up GitHub Actions CI/CD pipelines at Acme"]])
+    expect(validateDocument(bullet("Set up GitHub Actions CI/CD pipelines at Acme", [A7]), other, null, null, new Set(), GUARD)).toMatchObject({ ok: false, reason: "unknown_fact" })
+  })
+
+  it("added-skills-one-liners:163 @ac-2.5: the contact-detail check is the same detector the Career Profile uses", () => {
+    const refused = [
+      "Set up CI/CD at Acme, write to ada@example.com",
+      "Set up CI/CD at Acme, call +234 801 234 5678",
+      "Set up CI/CD at Acme, see https://github.com/acme/pipelines",
+    ]
+    for (const text of refused) expect(containsContactDetail(text, null)).toBe(true)
+    expect(containsContactDetail("Built a Node.js build pipeline at Acme", null)).toBe(false)
+    for (const text of refused) expect(validateDocument(letter(text, [A2]), new Map([...FACTS, ...ADDED]), TARGET, null, new Set(), GUARD)).toMatchObject({ reason: "contact_detail" })
   })
 })
