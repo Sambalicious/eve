@@ -270,10 +270,14 @@ async function insertApplication(postingId: string, options: SeedOptions = {}): 
     ...(options.manualCompletedAt === undefined ? {} : { manual_completed_at: options.manualCompletedAt }),
     ...(options.detailsDeletedAt === undefined ? {} : { details_deleted_at: options.detailsDeletedAt }),
     ...(options.submitClickedAt === undefined ? {} : { submit_clicked_at: options.submitClickedAt }),
+    // application_submitting_has_click, application_blocked_has_reason, application_deleted_has_final_status
+    ...(options.submissionState === "submitting" && options.submitClickedAt === undefined ? { submit_clicked_at: clock.now() } : {}),
+    ...(options.submissionState === "blocked" ? { blocked_reason: "login" } : {}),
+    ...(options.detailsDeletedAt === undefined || options.detailsDeletedAt === null ? {} : { final_status: "details_deleted" }),
     ...(options.blockedDocument === undefined ? {} : { blocked_document: options.blockedDocument }),
     ...(options.blockedClaim === undefined ? {} : { blocked_claim: options.blockedClaim }),
     ...(options.blockedCause === undefined ? {} : { blocked_claim_cause: options.blockedCause }),
-    ...(options.blockedTerms === undefined ? {} : { blocked_claim_terms: options.blockedTerms }),
+    ...(options.blockedTerms === undefined ? {} : { blocked_claim_terms: options.blockedTerms, blocked_claim_more_terms: 0 }),
   } as never).execute()
   for (const fact of options.facts ?? []) await insertFact(id, fact)
   if (documents) {
@@ -390,7 +394,10 @@ const LIFTING: readonly FactSeed[] = [
 ]
 
 async function lifted(ids: readonly FactSeed[] = LIFTING): Promise<{ id: string; postingId: string; version: number }> {
-  const { id, postingId } = await seedApplication()
+  // A lift needs a posting skipped only for Match (application-match.ts `matchOnlySkip`), not a ranked one.
+  const postingId = await posting({ status: "skipped", skipReason: "weak_core_match" })
+  await match(postingId)
+  const id = await insertApplication(postingId)
   for (const fact of ids) await insertFact(id, fact)
   await setDocumentsVersion(
     id,
@@ -411,16 +418,16 @@ async function lifted(ids: readonly FactSeed[] = LIFTING): Promise<{ id: string;
 describe("QA FEAT-0017: flag, auth and route checks (A-1, A-11, E11; @ac-1.1, @ac-4.6)", () => {
   it("added-skills-tick:50 @ac-1.1: with ADDED_FACTS_ENABLED unset every new route answers 404 not_found, before body parsing", async () => {
     const { id } = await seedApplication()
-    const get = await browser.http().get(viewPath(id)).set("cookie", candidate.cookie).expect(404)
+    const get = await offCandidate.get(viewPath(id)).expect(404)
     expect(errorBody(get)).toEqual({ error: { code: "not_found", message: "Not found." } })
     // A malformed body cannot reveal the route either (the onRequest hook answers first).
-    const post = await browser.http().post(viewPath(id)).set("cookie", candidate.cookie).set("x-csrf-token", candidate.csrfToken).send({ nonsense: true }).expect(404)
+    const post = await offCandidate.post(viewPath(id)).send({ nonsense: true }).expect(404)
     expect(errorBody(post)).toEqual({ error: { code: "not_found", message: "Not found." } })
   })
 
   it("added-skills-tick:50 @ac-1.1 (E11): with the flag off the detail carries no addedFacts key and documents no addedFactsUsed", async () => {
     const { id } = await seedApplication()
-    const detail = await browser.http().get(applicationPath(id)).set("cookie", candidate.cookie).expect(200)
+    const detail = await offCandidate.get(applicationPath(id)).expect(200)
     expect(detail.body).not.toHaveProperty("addedFacts")
     for (const document of (detail.body as { documents: Record<string, unknown>[] }).documents) expect(document).not.toHaveProperty("addedFactsUsed")
     expect(applicationDetailSchema.safeParse(detail.body).success).toBe(true)
@@ -1530,7 +1537,7 @@ describe("QA FEAT-0017: save to the Career Profile draft (@ac-6.1 to @ac-6.8)", 
     const draft = (await draftRow())!
     expect(draft.status).toBe("draft")
     const sections = draft.sections as unknown as Array<{ kind: string; title: string; facts: Array<{ text: string; sourceQuote: unknown }> }>
-    expect(sections).toContainEqual({ kind: "skills", title: "Skills from applications", facts: [expect.objectContaining({ text: "Figma", sourceQuote: null })], id: expect.any(String), organization: null, period: null })
+    expect(sections).toContainEqual({ kind: "skills", title: "Skills from applications", facts: [expect.objectContaining({ text: "Figma", sourceQuote: null })], id: expect.any(String), organization: null, period: null, sourceQuote: null })
     expect((await getView(id)).facts[0]?.profile).toEqual({ status: "draft", version: draft.version })
   })
 
@@ -1538,7 +1545,7 @@ describe("QA FEAT-0017: save to the Career Profile draft (@ac-6.1 to @ac-6.8)", 
     const { id } = await seedApplication()
     await addFacts(id, [{ kind: "one_liner", text: "Set up GitHub Actions CI/CD at Acme", roleSectionId: "sec-exp-2", affirmed: true, saveToProfile: true }], 0).expect(200)
     const sections = (await draftRow())!.sections as unknown as Array<{ kind: string; title: string; facts: Array<{ text: string; sourceQuote: unknown }> }>
-    expect(sections).toContainEqual({ kind: "other", title: "Added from applications", facts: [expect.objectContaining({ text: "Set up GitHub Actions CI/CD at Acme", sourceQuote: null })], id: expect.any(String), organization: null, period: null })
+    expect(sections).toContainEqual({ kind: "other", title: "Added from applications", facts: [expect.objectContaining({ text: "Set up GitHub Actions CI/CD at Acme", sourceQuote: null })], id: expect.any(String), organization: null, period: null, sourceQuote: null })
   })
 
   it("added-skills-career-profile-save:40 @ac-6.1: without the checkbox no draft is created and the fact records the choice as off", async () => {
