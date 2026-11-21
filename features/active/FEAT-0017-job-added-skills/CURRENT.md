@@ -147,3 +147,13 @@ OD-17); the contract was silent. Repair wave 1 on Flash covers all three. Open f
 - Wave 1 merged (`03dc2c71`). Guard registry: confirm listed with `owned: true` (guard spec seeds Kofi's own
   Application, flag on); cross-candidate parity 21 = 21; three specs 85/85 twice. Lead accepted the 0042 `down`
   change (rls boundary file, dev-only, 0033 pattern). QA gate blockers closed; e2e 40/40 twice.
+
+## Design review [6b] (2026-11-21): CHANGES REQUIRED, repair wave 2
+
+Ran after the rate-limit reset on `7943c6a9` (pre-wave-1; ruling unaffected). Merged `review/feat-0017-design`
+(`360e2950`). Blockers: Cancel/Escape focus drops to body (`added-facts-section.tsx:77-80`); per-row profile checkbox
+name omits the visible label (WCAG 2.5.3). Lead applied the rulings: spec row "One-liner limit reached" amended (stays
+enabled); gherkin lifecycle :334 reworded (Outreach records out of scope); copy deck C-AF-7 r2 = description `{term}`,
+name = C-AF-6. Follow-up for FEAT-0014: stored Outreach records keep blocked-sentence text. Notes left open (28px sm
+buttons on coarse pointer, alert action looks like text, C-AF-15 placement, limit not announced on open, no-role empty
+state with form open): not blockers, listed in reviews/design-review.md.

@@ -315,7 +315,7 @@ No toasts in this feature. Every outcome is visible in the record (the row moves
 | Save ticks, network or server failure | Inline alert with "Try again" | destructive text, `CircleAlert` | the message | Try again | `C-AF-58` |
 | Conflict (changed elsewhere) | Inline alert, list reloads, typed text kept | warning text, `TriangleAlert` | the message | Review the list, save again | `C-AF-57` |
 | Form field errors | Under the field, `aria-invalid`, focus to first | destructive text, `CircleAlert` | the message | Edit | `C-AF-50` to `C-AF-56` |
-| One-liner limit reached | "Add a fact" and "Add a sentence" `aria-disabled`, line under the count | info, plain, `Info` | `C-AF-55` once | Remove one | `C-AF-55` |
+| One-liner limit reached | "Add a fact" and "Add a sentence" stay enabled (amended at design review [6b]: the form opens and the save is refused with `C-AF-55`), line under the count | info, plain, `Info` | `C-AF-55` once | Remove one | `C-AF-55` |
 | Skill ceiling | List-level message | as above | the message | Untick | `C-AF-52` |
 | Add or edit success | Form closes, row appears or updates, focus to the row's first action | in-record change | `C-AF-71` | Edit, Remove | `C-AF-71` |
 | Remove | Row disappears, focus to the next row's first action (or the Add button), term returns to the gap list | none | `C-AF-72` | Add again (no undo, PRD 4.1) | `C-AF-72`, `C-AF-37` |

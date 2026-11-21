@@ -47,7 +47,7 @@ Tone by context:
 | `C-AF-4.other` | ATS card save bar button | Two or more ticked | Add {n} skills to this job | 26 chars, 6 words / 5 words OVER | AC 1.2 | `{n}` is a number. Pending label is C-AF-47. |
 | `C-AF-5` | ATS card save bar ghost button | Something ticked | Clear ticks | 11 chars, 2 words / 2 words | none | Clears local ticks only. Nothing is stored. |
 | `C-AF-6` | Under each ticked row; form checkbox | Editable, unticked | Also add to my Career Profile (needs your approval) | 51 / fixed | AC 6.1 | Exact string from the slot. Unticked by default. |
-| `C-AF-7` | Sr-only label of the per-row profile checkbox | Ticked row | Also add {term} to my Career Profile | 36 chars, 7 words / 8 words | AC 6.1 | Visible label stays C-AF-6; this name contains it (WCAG 2.5.3). |
+| `C-AF-7` | Accessible description of the per-row profile checkbox (r2, design review [6b]) | Ticked row | {term} | the term only | AC 6.1 | Name is the visible label C-AF-6 exactly (WCAG 2.5.3); the term is the description. Was "Also add {term} to my Career Profile", which omitted the visible label. |
 | `C-AF-8` | Reserved | n/a | (not rendered) | n/a | none | Reserved by the Designer. No string. |
 | `C-AF-9` | Gap list, all terms added | Editable | Every missing term is added for this job. | 41 chars, 8 words / 10 words | AC 1.3 | Replaces the list when no gap term is left. |
 | `C-AF-10` | ATS card, last line | Facts added | Added for this job: {terms} | 27 / none (1 line) | AC 1.3 | `{terms}` comma-joined, first 5. One line. With more than 5, C-AF-11 follows the list. |
@@ -181,7 +181,7 @@ All quoted placeholder messages in `gherkin/` and their outcome. Text not listed
 | Control | Accessible name | Notes |
 |---|---|---|
 | Tick row checkbox | "{term}, I have used this" (C-AF-74) | Visible label is the term alone |
-| Per-row profile checkbox | "Also add {term} to my Career Profile" (C-AF-7) | Tab stop only when its row is ticked |
+| Per-row profile checkbox | name C-AF-6, description "{term}" (C-AF-7 r2) | Tab stop only when its row is ticked |
 | Tick group | "Terms not in your profile" (C-AF-77) | `aria-describedby` = C-AF-2 and C-AF-3 |
 | Row Edit | "Edit, {fact}" | Visible label first (WCAG 2.5.3) |
 | Row Add a sentence | "Add a sentence about {term}" | |

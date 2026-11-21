@@ -331,7 +331,7 @@ Feature: Added facts can be edited until the Application is sent, then they are 
     Given the next Referral request reply is the usual reply plus the statement "I set up GitHub Actions CI/CD at Acme." citing an added fact id of that Application
     When the Candidate writes the "Referral request"
     Then the offending sentence is removed
-    And the sentence is removed everywhere
+    And the sentence is removed from every FEAT-0017 surface (stored Outreach records are FEAT-0014 scope)
 
   @happy @ac-8.1
   Scenario: A fact saved to the Career Profile and then approved is usable by new messages
