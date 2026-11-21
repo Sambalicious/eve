@@ -19,6 +19,8 @@ import { recordSchemaMarker } from "./schema-markers.js"
  *   text is its term byte for byte, so it can never carry a sentence.
  * - `application`: the counter, the confirmation pair and the Match audit
  *   snapshot (A-6). `(confirmed_version is null) = (confirmed_at is null)`.
+ *   A unique index on `(id, candidate_id)` lets the fact's foreign key bind the
+ *   fact's Candidate to the Application's owner (SEC-R02).
  * - `tailored_document`: the counter each document was generated against and
  *   the frozen snapshot of the added facts it had and cited (PRD 5.10).
  * - The blocked-claim cause check gains two values (`skill_only_in_bullet`,
@@ -63,10 +65,16 @@ async function withoutForcedRls<T>(db: Kysely<unknown>, table: string, work: () 
 export async function up(db: Kysely<unknown>): Promise<void> {
   const run = (statement: ReturnType<typeof sql>) => statement.execute(db)
 
+  // SEC-R02: the fact's candidate_id must be the Application's owner at the database level, not only in the api.
+  // A composite foreign key needs a unique key on exactly these columns; `id` is already the primary key, but a
+  // one-column key cannot satisfy a two-column reference, so this is the 0016 form `(candidate_id, id)` with the
+  // column order the fact's foreign key names: `(id, candidate_id)`.
+  await run(sql`create unique index application_candidate_id_idx on application (id, candidate_id)`)
+
   await run(sql`create table application_added_fact (
     id uuid primary key,
     candidate_id uuid not null references candidate(id) on delete cascade,
-    application_id uuid not null references application(id) on delete cascade,
+    application_id uuid not null,
     kind text not null,
     text text not null,
     -- lower(btrim(text)), computed in SQL by the repository: the duplicate rule and the unique key.
@@ -83,6 +91,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     profile_draft_version integer null,
     created_at timestamptz not null,
     updated_at timestamptz not null,
+    -- SEC-R02: the fact's Candidate is the Application's Candidate (the plain application(id) key allowed a mismatch).
+    constraint application_added_fact_application_fk foreign key (application_id, candidate_id)
+      references application (id, candidate_id) on delete cascade,
     constraint application_added_fact_candidate_application_text_key unique (candidate_id, application_id, text_key),
     constraint application_added_fact_kind_check check (kind in ('skill_only', 'one_liner')),
     -- The text rules the API also enforces: 1 to 300 code points, trimmed, no control, bidi or default-ignorable code point.
@@ -144,6 +155,7 @@ export async function down(db: Kysely<unknown>): Promise<void> {
   await sql`alter table application add constraint application_blocked_claim_cause_check
     check (blocked_claim_cause is null or blocked_claim_cause in ${CAUSES_BEFORE})`.execute(db)
   await sql`drop table if exists application_added_fact`.execute(db)
+  await sql`drop index if exists application_candidate_id_idx`.execute(db)
   await sql`alter table tailored_document drop constraint if exists tailored_document_added_facts_check, drop column added_facts, drop column added_facts_version`.execute(db)
   await sql`alter table application
     drop constraint if exists application_added_facts_confirmation_pair,

@@ -30,6 +30,7 @@ import { lockActivation, upsertAdvanced } from "../me/view-setting.js"
 import { capabilityFor } from "../shared/converted-features.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { SubmissionRepository } from "./submission.repository.js"
+import { queuePreconditions } from "./queue-preconditions.js"
 import { SampleSubmissionQueue } from "./sample-submission-queue.js"
 import { nextWatDay, watDay } from "./wat-day.js"
 
@@ -225,14 +226,13 @@ export class SubmissionStateService {
     await this.repository.run(async (trx, candidateId) => {
       const row = await trx.selectFrom("application").selectAll().where("candidate_id", "=", candidateId).where("id", "=", id).forUpdate().executeTakeFirst()
       if (!row) throw new ApiException("not_found")
+      // SEC-R04: the preconditions are shared with the added-facts confirm route, so neither can drift.
+      const preconditions = queuePreconditions(row, await this.repository.manualOnly(trx, row))
       // v1.27.0 (PD-4.1): a manual-only Application is never queued, whatever its state; nothing changes.
-      if (await this.repository.manualOnly(trx, row)) throw new ApiException("manual_application_only")
+      if (preconditions.manualOnly) throw new ApiException("manual_application_only")
       if (row.submission_state === "queued") return
-      if (row.submission_state === "blocked" && row.blocked_reason === "automation_incomplete") throw new ApiException("automation_incomplete_not_requeueable")
-      const fromBlocked = row.submission_state === "blocked" && row.blocked_reason !== "same_company_review"
-      if (row.state !== "documents_ready" || !(row.submission_state === null || fromBlocked) || row.sample_state !== null) {
-        throw new ApiException("application_state_conflict")
-      }
+      if (preconditions.automationIncomplete) throw new ApiException("automation_incomplete_not_requeueable")
+      if (preconditions.notDocumentsReady || preconditions.notResumable) throw new ApiException("application_state_conflict")
       // FEAT-0017: stale documents and an unconfirmed lift are refused after the existing checks (api-contract v1.32.0).
       const addedFactsRefusal = await this.repository.addedFactsQueueRefusal(trx, id, this.clock.now())
       if (addedFactsRefusal !== null) throw new ApiException(addedFactsRefusal)

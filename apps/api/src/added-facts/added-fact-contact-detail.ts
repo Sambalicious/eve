@@ -13,8 +13,16 @@ import { containsContactDetail } from "../documents/contact-detail.js"
  * seams only: the write rules and generation's effective-fact resolver.
  */
 
-/** An absolute URL or a `www.` link anywhere in the text. */
-const LINK = /\b(?:https?:\/\/|www\.)\S+/i
+/**
+ * An absolute URL, a `www.` link, or a bare `host.tld/path` link ("example.com/portfolio")
+ * anywhere in the text. SEC-R03: the bare form is the SEC-008 residual the write rules
+ * missed; the contract's `contact_detail` names a URL and copy `C-AF-59.contact` says
+ * "links". Two technology shapes look like one and stay allowed:
+ * `ASP.NET/C#` / `VB.NET/C#` (a real TLD as part of the name) and `Node.js/Express`
+ * (`js`, `ts` and the other code extensions are not TLDs). The host stays general, so
+ * country domains such as `ada.ng/portfolio` are caught too.
+ */
+const LINK = /\b(?:(?:https?:\/\/|www\.)\S+|(?!(?:asp|vb)\.net\/)(?![A-Za-z0-9-]*\.(?:js|ts|py|rb|rs|php|css|html|json|yml|yaml|sql|md|sh|go)\/)[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\/\S*)/i
 
 export function containsAddedFactContactDetail(text: string, contact: ContactHeader | null): boolean {
   return containsContactDetail(text, contact) || LINK.test(text)

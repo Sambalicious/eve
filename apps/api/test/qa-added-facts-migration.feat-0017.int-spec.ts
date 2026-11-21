@@ -135,16 +135,16 @@ describe("QA FEAT-0017: migration 0042-added-facts, up, down, up with two Candid
     expect(repointed).toEqual([])
   })
 
-  // NOTE[security] (test-plan Gate result): the plain foreign key to application(id) lets a Candidate bound as B write a row
-  // with B's own candidate_id that points at A's Application. Expected failure until a composite (candidate_id, application_id)
-  // foreign key closes it; it flips to a pass (and `it.fails` then fails the run) when that lands. The api refuses it with 404.
-  it.fails("Candidate B cannot attach a fact to A's Application at the database level", async () => {
+  // SEC-R02: the composite foreign key `(application_id, candidate_id)` binds the fact's Candidate to the
+  // Application's owner, so the database refuses the row the api already refuses with 404. This was the
+  // `it.fails` tripwire before the key landed.
+  it("Candidate B cannot attach a fact to A's Application at the database level", async () => {
     const attach = bound(runtime, B.candidate, (tx) =>
       sql`insert into application_added_fact (id, candidate_id, application_id, kind, text, text_key, term, affirmed_at, created_at, updated_at)
         values (${randomUUID()}::uuid, ${B.candidate}::uuid, ${A.application}::uuid, 'skill_only', 'CrossAttach', 'crossattach', 'CrossAttach', now(), now(), now())`.execute(tx)
     )
     try {
-      await expect(attach).rejects.toThrow()
+      await expect(attach).rejects.toThrow(/application_added_fact_application_fk/)
     } finally {
       await sql`delete from application_added_fact where term = 'CrossAttach'`.execute(admin)
     }
