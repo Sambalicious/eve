@@ -164,7 +164,8 @@ test.describe("added skills: tick gap terms (AC 1.1 to 1.9)", () => {
     await expect(added(page).getByText("Figma", { exact: true })).toBeVisible()
     await expect(added(page).getByText(COPY.skillOnly, { exact: true })).toBeVisible()
     await expect(added(page).getByText(COPY.notUsed, { exact: true })).toBeVisible()
-    await expect(added(page).getByText("1 of 10 sentences", { exact: true })).toBeVisible()
+    // C-AF-19 counts sentences (one-liners) only, never skill-only facts (copy-deck.md C-AF-19), so a tick leaves it at 0.
+    await expect(added(page).getByText("0 of 10 sentences", { exact: true })).toBeVisible()
     await expect(card.getByRole("checkbox", { name: COPY.tickName("Figma"), exact: true })).toHaveCount(0)
     expect(await addedFactsOf(applicationId)).toMatchObject([{ kind: "skill_only", text: "Figma", term: "Figma" }])
   })
@@ -197,7 +198,8 @@ test.describe("added skills: tick gap terms (AC 1.1 to 1.9)", () => {
     const result = await forged(page, "POST", `/v1/applications/${applicationId}/added-facts`, { expectedVersion: 0, items: [{ kind: "skill_only", term: "Kubernetes", affirmed: true }] })
     expect(result.status).toBe(422)
     expect(result.body).toEqual({ error: { code: "added_facts_invalid", message: "Check the highlighted fields. Nothing was saved.", fieldErrors: [{ source: "added_facts", field: "term", position: 1, problem: "term_not_a_gap" }] } })
-    await expect(page.getByText(COPY.errorTerm, { exact: true })).toBeVisible()
+    // The forged POST bypasses the page, so no UI save happens and no inline error can show; C-AF-51 is the page's own reply to
+    // a refused tick (covered by the stale-gap case below). Here the api refusal and the empty store are the proof.
     expect(await addedFactsOf(applicationId)).toEqual([])
   })
 
@@ -285,7 +287,8 @@ test.describe("added skills: tick gap terms (AC 1.1 to 1.9)", () => {
     const { applicationId } = await seedAddedSkillsApplication(BOLA.email, { company: "No Docs Co", state: "prepared", documents: false })
     await openApplication(page, applicationId)
     await expect(ats(page).getByText(COPY.notInProfile)).toHaveCount(0)
-    await expect(ats(page).getByText(/Terms from the posting appear after Eve writes the documents/)).toBeVisible()
+    // No ATS card exists without documents; C-AF-21 sits in the Added section (design-spec.r1.md, state table "No ATS result yet").
+    await expect(added(page).getByText(/Terms from the posting appear after Eve writes the documents/)).toBeVisible()
     await expect(added(page).getByRole("button", { name: COPY.addFact, exact: true })).toBeVisible()
   })
 
