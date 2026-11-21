@@ -366,6 +366,21 @@ describe("FEAT-0017 Added for this job: the form and rows", () => {
     expect(within(await atsCard()).getByRole("checkbox", { name: "Figma, I have used this" })).toBeVisible()
   })
 
+  it("design review [6b] at 10 of 10 the C-AF-55 line is a status region re-announced as the form opens", async () => {
+    openWith(addedFactsView({ counts: { oneLiner: 10, skillOnly: 0 } }))
+    const section = await openSection()
+    const line = within(section).getByText("You can add up to 10 sentences for one job.")
+    expect(line).toHaveAttribute("role", "status")
+    const user = userEvent.setup()
+    await user.click(within(section).getByRole("button", { name: "Add a fact" }))
+    expect(within(section).getByRole("heading", { name: "Add a fact" })).toBeVisible()
+    // A fresh status node is what makes a screen reader speak the line again as the form appears.
+    const reopened = within(section).getByText("You can add up to 10 sentences for one job.")
+    expect(reopened).toHaveAttribute("role", "status")
+    expect(reopened).not.toBe(line)
+    expect(line.isConnected).toBe(false)
+  })
+
   it("@ac-6.6 the profile note shows under Remove only when the box was ticked", async () => {
     const withProfile = addedFactsView({
       version: 1,
