@@ -189,3 +189,18 @@ Wave 4 (Flash): add the range + a drift test pinning the API class to the migrat
 notes: CR-2 (lift panel can offer a confirm that only 409s; generic "Try again"), CR-4 (`requeueAtsHeld` requeues a
 voided lifted Application; the claim drops it, nothing unconfirmed sends). Lead re-verifies wave 4 by tests; no
 further Claude dispatch planned (13 of 14 used).
+- Wave 4 merged (`38d46d8d`): FORBIDDEN gains U+FFF9–FFFB; drift test pins it to 0042's class; CR-3 comments. Lead
+  re-ran rules spec 41/41; worker: backend int 32/32 twice, migration int 14/14, typecheck/lint clean. Lead accepted
+  the 0042 edit (comments + `export`, no SQL). CR-1 closed; SEC-R01 closed.
+
+## Status: VERIFIED (2026-11-21)
+
+All gates run on the candidate with their repairs: QA [6a] FAIL → wave 1 → green; design [6b] CHANGES REQUIRED →
+wave 2 → blockers closed; Security [7] PASS WITH NOTES → wave 3; code review [8] REQUEST CHANGES (flag-on) → wave 4 →
+CR-1 closed by lead re-check. No open blockers. Not merged to main, not deployed, flag stays off until the owner turns
+it on per `docs/ops/deploy.md` "FEAT-0017".
+
+Open notes (not blockers): design notes (28px sm buttons on coarse pointers, alert action styling, C-AF-15 placement,
+limit not announced on open, no-role empty state); SEC-R02 composite FK, SEC-R03 bare-domain links, SEC-R04 confirm
+duplicates queue() checks; CR-2 lift panel 409 copy, CR-4 requeue of voided lift. Follow-ups: FEAT-0014 stored
+Outreach text; `scripts/agents/artifacts.mjs` looks for reviews in the feature root, not `reviews/`.
