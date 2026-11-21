@@ -165,31 +165,47 @@ describe("QA FEAT-0017: migration 0042-added-facts, up, down, up with two Candid
 
   it("the cause check accepts the two new causes after up", async () => {
     const blocked = await seedApplication(A.candidate)
-    await sql`update application set submission_state = 'blocked', blocked_reason = 'login', blocked_claim_cause = 'skill_only_in_bullet' where id = ${blocked}::uuid`.execute(admin)
+    await sql`update application set state = 'documents_blocked', blocked_document = 'cover_letter', blocked_claim_cause = 'skill_only_in_bullet' where id = ${blocked}::uuid`.execute(admin)
     await sql`update application set blocked_claim_cause = 'added_fact_hedge' where id = ${blocked}::uuid`.execute(admin)
     await sql`delete from application where id = ${blocked}::uuid`.execute(admin)
   })
 
-  it("down (development only): removes the table, the columns, the marker and the two causes; the second up succeeds and the old causes still hold", async () => {
-    // A row carrying a new cause must not block `down`: the migration clears it first.
-    const blocked = await seedApplication(A.candidate)
-    await sql`update application set submission_state = 'blocked', blocked_reason = 'login', blocked_claim_cause = 'added_fact_hedge' where id = ${blocked}::uuid`.execute(admin)
+  it("down (development only): removes the table, the columns, the marker and the check's two causes; the second up succeeds and the old causes still hold", async () => {
     const down = await migrator().migrateDown()
     expect(down.error).toBeUndefined()
     expect((await sql`select 1 from migration_marker where name = ${ADDED_FACTS_MARKER}`.execute(admin)).rows).toEqual([])
     expect((await sql`select 1 from pg_tables where tablename = 'application_added_fact'`.execute(admin)).rows).toEqual([])
     const columns = (await sql<{ table_name: string; column_name: string }>`select table_name, column_name from information_schema.columns where table_schema = 'public' and column_name like 'added_facts%' order by 1, 2`.execute(admin)).rows
     expect(columns).toEqual([])
-    expect((await sql<{ cause: string | null }>`select blocked_claim_cause as cause from application where id = ${blocked}::uuid`.execute(admin)).rows).toEqual([{ cause: null }])
-    await expect(sql`update application set blocked_claim_cause = 'skill_only_in_bullet' where id = ${blocked}::uuid`.execute(admin)).rejects.toThrow(/blocked_claim_cause_check/)
+    const row = await seedApplication(A.candidate)
+    await sql`update application set state = 'documents_blocked', blocked_document = 'cover_letter', blocked_claim_cause = 'contact_detail' where id = ${row}::uuid`.execute(admin)
+    await expect(sql`update application set blocked_claim_cause = 'skill_only_in_bullet' where id = ${row}::uuid`.execute(admin)).rejects.toThrow(/blocked_claim_cause_check/)
     expect((await migrator().migrateToLatest()).error).toBeUndefined()
     expect((await sql`select 1 from migration_marker where name = ${ADDED_FACTS_MARKER}`.execute(admin)).rows).toHaveLength(1)
-    expect((await sql`select 1 from pg_tables where tablename = 'application_added_fact'`.execute(admin)).rows).toEqual([])
-    expect(await count(sql<{ n: number }>`select count(*)::int as n from application where id = ${blocked}::uuid`)).toBe(1)
-    await sql`update application set blocked_claim_cause = 'skill_only_in_bullet' where id = ${blocked}::uuid`.execute(admin)
-    await sql`delete from application where id = ${blocked}::uuid`.execute(admin)
-    // The data a Candidate had is untouched by the round trip (Applications kept, the added-fact table recreated empty).
+    expect((await sql`select 1 from pg_tables where tablename = 'application_added_fact'`.execute(admin)).rows).toHaveLength(1)
+    await sql`update application set blocked_claim_cause = 'skill_only_in_bullet' where id = ${row}::uuid`.execute(admin)
+    await sql`delete from application where id = ${row}::uuid`.execute(admin)
+    // Applications are untouched by the round trip; the added-fact table is recreated empty.
     expect(await count(sql<{ n: number }>`select count(*)::int as n from application where id in (${A.application}::uuid, ${B.application}::uuid)`)).toBe(2)
+    expect(await count(sql<{ n: number }>`select count(*)::int as n from application_added_fact`)).toBe(0)
+  })
+
+  // devops-config.r1.md "down" step 2 and the migration's own `down` say a row holding a new cause is cleared first.
+  // `application` has forced row security and `down` runs as the owner with no Candidate bound, so that update touches
+  // no row and the old 7-value check then fails on the remaining one. Development only (production has no down).
+  it("down (development only): a row that holds a new cause does not stop the round trip (BLOCKER[backend], dev-only)", async () => {
+    const row = await seedApplication(A.candidate)
+    await sql`update application set state = 'documents_blocked', blocked_document = 'cover_letter', blocked_claim_cause = 'added_fact_hedge' where id = ${row}::uuid`.execute(admin)
+    const down = await migrator().migrateDown()
+    try {
+      expect(down.error).toBeUndefined()
+    } finally {
+      // Leave the database at the latest migration for the runbook tests below, whatever happened.
+      await sql`update application set blocked_claim_cause = null where id = ${row}::uuid`.execute(admin)
+      if (down.error) await migrator().migrateDown().catch(() => undefined)
+      expect((await migrator().migrateToLatest()).error).toBeUndefined()
+      await sql`delete from application where id = ${row}::uuid`.execute(admin)
+    }
   })
 })
 
@@ -209,7 +225,7 @@ describe("QA FEAT-0017: Level 2 rollback runbook SQL and its five zero-counts (d
       const confirmed = await seedApplication(side.candidate)
       await sql`update application set added_facts_version = 1, added_facts_confirmed_version = 1, added_facts_confirmed_at = now(), added_facts_match = '{"basis":"qa"}'::jsonb where id = ${confirmed}::uuid`.execute(admin)
       const blocked = await seedApplication(side.candidate)
-      await sql`update application set submission_state = 'blocked', blocked_reason = 'login', blocked_claim_cause = 'skill_only_in_bullet' where id = ${blocked}::uuid`.execute(admin)
+      await sql`update application set state = 'documents_blocked', blocked_document = 'cover_letter', blocked_claim_cause = 'skill_only_in_bullet' where id = ${blocked}::uuid`.execute(admin)
       const deleted = await seedApplication(side.candidate)
       await seedFact(side.candidate, deleted, "Residue")
       await sql`update application set details_deleted_at = now(), final_status = 'details_deleted', added_facts_confirmed_version = 1, added_facts_confirmed_at = now(), added_facts_match = '{"basis":"qa"}'::jsonb where id = ${deleted}::uuid`.execute(admin)
