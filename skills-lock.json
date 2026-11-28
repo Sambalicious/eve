@@ -49,12 +49,6 @@
       "skillPath": "skills/find-animation-opportunities/SKILL.md",
       "computedHash": "6912a27a684feba9dd220349940d8a44e0d7b720cab71042f268a7ed93bf4bab"
     },
-    "impeccable": {
-      "source": "pbakaus/impeccable",
-      "sourceType": "github",
-      "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": ""
-    },
     "improve-animations": {
       "source": "emilkowalski/skills",
       "sourceType": "github",

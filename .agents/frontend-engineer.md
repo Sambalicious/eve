@@ -60,8 +60,6 @@ Before writing or reviewing frontend code, read `.agents/skills/clean-code/SKILL
 
 The Designer owns layout, hierarchy, feedback patterns, and copy slots; the Copywriter owns the words. Build what the spec's blueprints, feedback matrix, and copy slots say, with strings taken from the copy deck by key. Use these skills to implement it well:
 
-- `.agents/skills/impeccable/reference/craft-floor.md`: before any UI edit, for the quality floor.
-- `.agents/skills/impeccable/reference/polish.md` and `audit.md`: one bounded pass on finished screens for alignment, states, accessibility, and responsiveness.
 - `animate`, `animation-performance`, and `review-animations`: when implementing motion the spec calls for.
 - `.agents/skills/break-ui/SKILL.md`: before reporting completion, render each data component with worst-case data (long names, large amounts, empty and huge lists) and fix what breaks.
 - `.agents/skills/mobile-native/SKILL.md`: when the UI must work on phones.

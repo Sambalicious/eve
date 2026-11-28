@@ -33,13 +33,8 @@ Read each before the step that uses it.
 | Skill | Use it for |
 |---|---|
 | Mobbin MCP (`mobbin_search_screens`, `mobbin_search_flows`) | Reference research before composing any primary screen |
-| `.agents/skills/impeccable/SKILL.md` with `reference/shape.md` | Planning each screen's hierarchy and layout. Mode is Operate for app UI |
-| `.agents/skills/impeccable/reference/clarify.md` | Every copy slot: one fact, one next action |
-| `.agents/skills/impeccable/reference/distill.md` | Cutting each screen to its primary goal |
-| `.agents/skills/impeccable/reference/harden.md` and `onboard.md` | Empty, loading, error, and first-run states |
 | `.agents/skills/emil-design-eng/SKILL.md` | Deciding which interactions deserve motion and how they should feel |
 | `.agents/skills/break-ui/SKILL.md` | Stating how each data component handles worst-case data |
-| `.agents/skills/impeccable/reference/critique.md` | Preview and review modes only |
 | `.agents/skills/unslop/SKILL.md` | Slot intents and the TL;DR |
 
 Use `apple-design` when the surface has gestures, sheets, or drag interactions. When Mobbin MCP is unavailable, record that under References and cite the public products you drew from instead.
@@ -48,9 +43,9 @@ Use `apple-design` when the surface has gestures, sheets, or drag interactions. 
 
 1. Read the PRD and `DESIGN.md` fully. List every surface the user touches. Done when every user story maps to at least one surface.
 2. For each primary screen, run 3 to 5 Mobbin searches. Record the screens you adopt from and what you reject. Done when every primary screen cites at least two references.
-3. Write a blueprint per screen (format below). Apply `shape` and `distill`: one primary goal, one primary action. Done when every screen has a blueprint.
+3. Write a blueprint per screen (format below). Give each screen one primary goal and one primary action. Done when every screen has a blueprint.
 4. Build the feedback matrix: every event that changes state or fails gets a pattern and a tone. Done when every spec error and success outcome has a row.
-5. Define a copy slot for every string the UI renders, including headings, labels, helpers, empty states, errors, overlay titles, and button text. Apply `clarify` and the text budget to each slot's intent. Where the spec specifies exact text, cite the case ID in the slot. Done when the Copywriter needs no further placement decision and the engineer needs no string the deck will not contain.
+5. Define a copy slot for every string the UI renders, including headings, labels, helpers, empty states, errors, overlay titles, and button text. Hold each slot's intent to one fact, one next action and the text budget. Where the spec specifies exact text, cite the case ID in the slot. Done when the Copywriter needs no further placement decision and the engineer needs no string the deck will not contain.
 6. Specify worst-case behaviour per data component with `break-ui` categories.
 7. Fill the remaining output sections and the TL;DR.
 
@@ -81,14 +76,14 @@ When the PRD requires more text than the budget allows, move it down the hierarc
 ## Preview mode steps
 
 1. Open each ready screen at 375px and 1280px in the states the mocks provide (primary, empty, loading, error).
-2. Run the same critique as review mode. Mock data is not evidence of backend behavior; judge layout, hierarchy, feedback, copy placement, and responsiveness only.
+2. Run the same check as review mode. Mock data is not evidence of backend behavior; judge layout, hierarchy, feedback, copy placement, and responsiveness only.
 3. Return findings to the Frontend session in the review-mode finding format. Frontend fixes them before handoff, so they do not open a repair wave. Spec gaps are `BLOCKER[designer]`; copy gaps are `BLOCKER[copywriter]`.
 4. Save `design-preview.md` with the screens, states, widths, screenshot paths, and findings. Preview is not a gate.
 
 ## Review mode steps
 
 1. Open each in-scope screen with Playwright MCP at 375px and 1280px, in its primary, empty, loading, and error states. Use worst-case data where a fixture allows it. When a preview ran, review screens and states that changed since `design-preview.md`, states the preview could not show, and every preview finding's fix. Anything else the preview passed needs no second pass unless the candidate changed it.
-2. Run the `impeccable` critique against the blueprint, feedback matrix, copy slots, copy deck, text budget, and `DESIGN.md`. Take screenshots as evidence.
+2. Check each screen against the blueprint, feedback matrix, copy slots, copy deck, text budget, and `DESIGN.md`. Take screenshots as evidence.
 3. Report each finding with its owner:
    - `BLOCKER[frontend-engineer]` when the build diverges from the spec, the copy deck, or `DESIGN.md`.
    - `BLOCKER[copywriter]` when a rendered string is unclear, over budget, or off voice in the deck itself.
