@@ -16,7 +16,7 @@
     "hooks:install": "git config core.hooksPath scripts/git-hooks"
   },
   "devDependencies": {
-    "turbo": "^2.11.11"
+    "turbo": "^2.11.13"
   },
   "files": [
     ".agents/",
