@@ -5,7 +5,7 @@
 # digest (multi-arch index of node:24-bookworm-slim); Dependabot (docker) proposes digest bumps within node 24; a new node major is
 # ignored in .github/dependabot.yml and is a deliberate upgrade (node 26 has no corepack).
 # pnpm comes from corepack with the tarball's sha512, which corepack verifies, not `npm install -g`.
-FROM node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS base
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS base
 RUN corepack enable \
  && corepack prepare pnpm@10.14.0+sha512.ad27a79641b49c3e481a16a805baa71817a04bbe06a38d17e60e2eaee83f6a146c6a688125f5792e48dd5ba30e7da52a5cda4c3992b9ccf333f9ce223af84748 --activate
 WORKDIR /repo
@@ -21,7 +21,7 @@ RUN pnpm --filter @eve/contracts build \
  && pnpm --filter @eve/api build \
  && pnpm --filter @eve/api deploy --legacy --prod /out
 
-FROM node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS runtime
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out/node_modules ./node_modules
