@@ -367,7 +367,8 @@ This is the policy. Do not substitute your own judgment about which model is "be
 | Work | Provider / model | Notes |
 |---|---|---|
 | Implementation, tests, fixes, refactors, migrations, auth, RLS and secrets code | `opencode` / `opencode-go/deepseek-v4.1-flash`, variant `high` | The worker tier. Risk or size of the task is not a reason to use a bigger model. |
-| Read-only exploration, repo maps, check runs (the "swarm" tier) | Same Flash model | Never Haiku, including the native `Explore` agent type. |
+| Read-only exploration, repo maps, check runs (the "swarm" tier) | Same Flash model, default variant | Never Haiku, including the native `Explore` agent type. |
+| Mechanical edits: renames, copy swaps checked by grep, schema markers | Same Flash model, default variant | `high` is for tasks that need reasoning: implementation, tests, fixes, repairs. |
 | Contract and design settlement, security design review, adversarial review, advisor | `claude-opus-5-5` | Only for roles `design`, `review`, `research`. Never implementation. |
 | Rare top tier: the hardest design or review question Opus could not settle | `claude-fable-5-2` | Rarely. Same roles as Opus. |
 | Orchestration, scoping, review of diffs, the one escalation fix after a failed Flash rewrite | `claude-sonnet-5-5` (the lead) | The lead does not author features. |
