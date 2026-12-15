@@ -49,7 +49,7 @@ jobs:
           # History to find the merge base; blobs are fetched only as needed.
           fetch-depth: 0
           filter: blob:none
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
       - id: plan
@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
       # No version input: the action reads "packageManager" from package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # .nvmrc holds "24" (latest 24.x). See README.md "CI" for why not 22.
           node-version-file: .nvmrc
@@ -107,7 +107,7 @@ jobs:
           persist-credentials: false
       # No version input: the action reads "packageManager" from package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # .nvmrc holds "24" (latest 24.x). See README.md "CI" for why not 22.
           node-version-file: .nvmrc
@@ -135,7 +135,7 @@ jobs:
           persist-credentials: false
       # No version input: the action reads "packageManager" from package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # .nvmrc holds "24" (latest 24.x). See README.md "CI" for why not 22.
           node-version-file: .nvmrc
@@ -155,7 +155,7 @@ jobs:
           persist-credentials: false
       # No version input: the action reads "packageManager" from package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # .nvmrc holds "24" (latest 24.x). See README.md "CI" for why not 22.
           node-version-file: .nvmrc
@@ -198,7 +198,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # .nvmrc holds "24" (latest 24.x). See README.md "CI" for why not 22.
           node-version-file: .nvmrc
@@ -226,7 +226,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # .nvmrc holds "24" (latest 24.x). See README.md "CI" for why not 22.
           node-version-file: .nvmrc
@@ -271,7 +271,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # .nvmrc holds "24" (latest 24.x). See README.md "CI" for why not 22.
           node-version-file: .nvmrc
