@@ -26,19 +26,42 @@ import { jobPostingStatusSchema, type OverrideDecision, overrideDecisionSchema, 
 export const OVERRIDABLE_SKIP_REASONS = ["weak_core_match", "uncovered_mandatory_prerequisite", "no_core_responsibilities", "unsupported_application_system"] as const
 
 /**
- * AA-1.1 and AA-1.2: overridable only when skipped for a weak Match with no
- * violated rule, or excluded for `violated_rule` with violated rules exactly
- * {industry} (D2). Every other decision, rule (known or not) and status is not.
- * Visibility and an existing Application are checked separately.
+ * AA-1.1 and AA-1.2, amended by D-A18 (2026-12-02): overridable only when skipped
+ * for a weak Match with no violated rule, or excluded for `violated_rule` with
+ * violated rules drawn from {industry, location}. Every other decision, rule
+ * (known or not) and status is not. Visibility and an existing Application are
+ * checked separately.
+ *
+ * A location override never submits: see `overrideIsManual`.
  */
 export function isOverridableDecision(decision: OverrideDecision): boolean {
   if (decision.status === "skipped") {
     return decision.skipReason !== null && (OVERRIDABLE_SKIP_REASONS as readonly string[]).includes(decision.skipReason) && decision.violatedRules.length === 0
   }
   if (decision.status === "excluded") {
-    return decision.skipReason === "violated_rule" && decision.violatedRules.length === 1 && decision.violatedRules[0] === "industry"
+    return (
+      decision.skipReason === "violated_rule" &&
+      decision.violatedRules.length > 0 &&
+      decision.violatedRules.every((rule) => (OVERRIDABLE_EXCLUDED_RULES as readonly string[]).includes(rule))
+    )
   }
   return false
+}
+
+/** D-A18: the excluded-decision rules a Candidate may override. `industry` predates it (D2). */
+export const OVERRIDABLE_EXCLUDED_RULES = ["industry", "location"] as const
+
+/**
+ * D-A18: an override that covers a violated `location` rule prepares documents
+ * for a manual application only. Eve never queues or submits it, because the
+ * posting is outside the Candidate's location criteria for a reason she may not
+ * have weighed when she clicked. Read from the decision the Application recorded,
+ * not from today's evaluation.
+ */
+export function overrideIsManual(
+  decision: Readonly<{ status: string | null; skipReason?: string | null; skipDetail?: string | null; violatedRules: readonly string[] }>
+): boolean {
+  return decision.status === "excluded" && decision.violatedRules.includes("location")
 }
 
 /**

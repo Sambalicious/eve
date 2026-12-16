@@ -70,14 +70,24 @@ describe("AA-7.4: the mock create handler decides from the posting and the ackno
     expect(json.error?.message).toBe(APPLY_ANYWAY_ERROR_MESSAGES.override_decision_changed)
   })
 
-  it("excluded for location, matching acknowledgement: 409 C-AA-10", async () => {
+  it("excluded for pay, matching acknowledgement: 409 C-AA-10", async () => {
+    const base = rankedPosting({ status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: "pay" })
+    const posting = { ...base, eligibility: { ...base.eligibility!, rules: rule(["pay"]) } }
+    setup(posting)
+    const decision = { status: "excluded", skipReason: "violated_rule", skipDetail: "pay", violatedRules: ["pay"] }
+    const { status, json } = await create({ jobPostingId: posting.id, acknowledgement: { confirmed: true, decision } })
+    expect(status).toBe(409)
+    expect(json.error?.message).toBe(APPLY_ANYWAY_ERROR_MESSAGES.override_not_allowed)
+  })
+
+  it("D-A18 excluded for location, matching acknowledgement: 201, the override is recorded", async () => {
     const base = rankedPosting({ status: "excluded", rank: null, skipReason: "violated_rule", skipDetail: "location" })
     const posting = { ...base, eligibility: { ...base.eligibility!, rules: rule(["location"]) } }
     setup(posting)
     const decision = { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violatedRules: ["location"] }
     const { status, json } = await create({ jobPostingId: posting.id, acknowledgement: { confirmed: true, decision } })
-    expect(status).toBe(409)
-    expect(json.error?.message).toBe(APPLY_ANYWAY_ERROR_MESSAGES.override_not_allowed)
+    expect(status).toBe(201)
+    expect(json).toBeDefined()
   })
 
   it("hidden, matching acknowledgement: 409 posting_hidden", async () => {

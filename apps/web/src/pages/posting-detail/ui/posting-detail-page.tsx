@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { overrideIsManual } from "@eve/contracts"
 import { EyeOff, FileQuestion, Info } from "lucide-react"
 import { useId } from "react"
 import { Link, useParams } from "react-router-dom"
@@ -163,6 +164,7 @@ function PostingDetail({ posting }: { posting: JobPostingDetail }) {
             <div className="w-full sm:w-auto">
               <PrepareAnyway
                 manual={posting.skipReason === "unsupported_application_system"}
+                documentsOnly={posting.applyAnyway !== null && overrideIsManual(posting.applyAnyway.decision)}
                 role={posting.title}
                 company={posting.company}
                 cap={anyway.cap}

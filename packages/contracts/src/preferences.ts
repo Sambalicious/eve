@@ -4,7 +4,7 @@ import { employmentTypeSchema, roleFamilySchema, type RoleFamilyValue } from "./
 import { keywordFoldsToEmpty } from "./keyword-fold.js"
 
 /**
- * EPIC-0002 slice B1 (contract v1.25.0): the session Candidate's Job Preferences.
+ * EPIC-0002 slice B1 (contract v1.25.0; v1.34.0 adds `targetCountries`): the session Candidate's Job Preferences.
  * One record per Candidate, versioned. Every route acts on the session Candidate
  * only and takes no Candidate ID. B1 has no Job criteria fields: the minimum core
  * Match, Frameworks and Technologies join in slice B2 (architecture.r6 "Slice split").
@@ -24,8 +24,10 @@ export const PREFERENCES_VERSIONS_MAX_LIMIT = 100
 /**
  * PRD r4 AC 4.2: the supported countries, ISO 3166-1 alpha-2, each with the
  * time zone that home country defaults to (AC 4.3). Nigeria, Ghana, Kenya,
- * South Africa and Egypt, plus every country in the EPIC-0001 relocation place
- * list (`apps/api/src/discovery/rules/locations.ts` `PLACES`). Sorted by code.
+ * South Africa and Egypt, India and Pakistan (owner decision D21, 2026-12-02,
+ * so they can be excluded from relocation), plus every country in the
+ * EPIC-0001 relocation place list (`apps/api/src/discovery/rules/locations.ts`
+ * `PLACES`). Sorted by code.
  * Country names and cities for the rules live in the api; display names are web copy.
  */
 export const SUPPORTED_COUNTRIES = Object.freeze({
@@ -40,6 +42,7 @@ export const SUPPORTED_COUNTRIES = Object.freeze({
   GB: "Europe/London",
   GH: "Africa/Accra",
   IE: "Europe/Dublin",
+  IN: "Asia/Calcutta",
   JO: "Asia/Amman",
   KE: "Africa/Nairobi",
   LB: "Asia/Beirut",
@@ -47,6 +50,7 @@ export const SUPPORTED_COUNTRIES = Object.freeze({
   NL: "Europe/Amsterdam",
   NO: "Europe/Oslo",
   OM: "Asia/Muscat",
+  PK: "Asia/Karachi",
   PL: "Europe/Warsaw",
   PT: "Europe/Lisbon",
   QA: "Asia/Qatar",
@@ -190,6 +194,12 @@ export const preferencesValuesSchema = z
     sponsorshipNeededForRelocation: z.boolean(),
     /** Never holds the home country. */
     excludedRelocationCountries: z.array(countryCodeSchema),
+    /**
+     * v1.34.0 (FEAT-0007 D20): countries the hiring search targets, in saved order.
+     * [] means no country filter: the links search everywhere. Absent in rows stored
+     * before v1.34.0, and read as [].
+     */
+    targetCountries: z.array(countryCodeSchema).default([]),
     /** Catalog order. */
     excludedIndustries: z.array(industryKeySchema),
     payFloor: payFloorSchema,
@@ -234,6 +244,7 @@ export const STEP3_DEFAULTS: PreferencesDefaults = Object.freeze({
   relocationAccepted: true,
   sponsorshipNeededForRelocation: true,
   excludedRelocationCountries: [],
+  targetCountries: [],
   excludedIndustries: [],
   payFloor: null,
   preferredPay: null,
@@ -291,6 +302,7 @@ export const preferencesFieldSchema = z.enum([
   "workArrangement",
   "sponsorshipNeededForRelocation",
   "excludedRelocationCountries",
+  "targetCountries",
   "excludedIndustries",
   "payFloorAmount",
   "payFloorCurrency",
@@ -402,6 +414,9 @@ export function parsePreferencesRequest(body: unknown): PreferencesParseResult {
     fail("excludedRelocationCountries", "home_country_excluded", excludedCountries.indexOf(home.data) + 1)
   }
 
+  // v1.34.0 (D20): optional on the wire so a client that predates the field does not clear it.
+  const targetCountries = v.targetCountries === undefined ? [] : countryList("targetCountries", v.targetCountries)
+
   const industries = catalogList("excludedIndustries", v.excludedIndustries, industryKeySchema.options, false, fail)
 
   const pay = (value: unknown, prefix: "payFloor" | "preferredPay", basis: "gross" | "net") => {
@@ -468,6 +483,7 @@ export function parsePreferencesRequest(body: unknown): PreferencesParseResult {
       relocationAccepted: v.relocationAccepted as boolean,
       sponsorshipNeededForRelocation: v.sponsorshipNeededForRelocation as boolean,
       excludedRelocationCountries: excludedCountries!,
+      targetCountries: targetCountries ?? [],
       excludedIndustries: industries!,
       payFloor: payFloor as PayFloor,
       preferredPay: preferredPay as PreferredPay,

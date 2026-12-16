@@ -158,8 +158,12 @@ describe("cross-Candidate cases (B never reads or changes A's rows)", () => {
   })
 
   it("GET hiring search inputs: reflects only the caller's own preferences: A has hints, B has none, so B gets []", async () => {
-    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"] })
-    expect(hiringSearchInputsResponseSchema.parse(await asOther(() => app.get(StackPostsService).hiringSearchInputs()))).toEqual({ hintTerms: [] })
+    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({
+      hintTerms: ["remote", "relocation", "visa sponsorship"],
+      excludedCountryTerms: ["Oman", "Turkey", "Jordan", "Lebanon", "Thailand"],
+      targetCountries: [],
+    })
+    expect(hiringSearchInputsResponseSchema.parse(await asOther(() => app.get(StackPostsService).hiringSearchInputs()))).toEqual({ hintTerms: [], excludedCountryTerms: [], targetCountries: [] })
   })
 
   it("GET alert feeds: B sees B's feeds only; B's verification is null while A has a record", async () => {

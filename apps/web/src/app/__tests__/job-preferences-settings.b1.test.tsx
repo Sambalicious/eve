@@ -40,6 +40,7 @@ describe("Settings > Job preferences: the form", () => {
     expect(headings).toEqual([
       "Location and hours",
       "Work arrangement",
+      "Hiring search",
       "Exclusions",
       "Pay",
       "Role families",

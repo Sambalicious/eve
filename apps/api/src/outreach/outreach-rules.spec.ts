@@ -22,6 +22,7 @@ import {
   judgeItems,
   outreachRuleIn,
   splitParts,
+  withLeadFact,
 } from "./outreach-rules.js"
 
 /**
@@ -81,6 +82,49 @@ function bodyOf(result: ReturnType<typeof run>["result"]): string {
   if (result.outcome !== "ready") throw new Error(`expected ready, got ${result.outcome}`)
   return result.ready.body
 }
+
+describe("withLeadFact (owner rule, 2026-12-03)", () => {
+  const factory = {
+    id: "F9",
+    text: "Built a software factory that runs continuously on a virtual machine and turns PRDs and about 200 Jira tickets into testable product increments. It takes work through AI-assisted product development, security audit and QA, and cuts product delivery time.",
+  }
+  const lead = {
+    kind: "statement" as const,
+    text: "I built a software factory that runs continuously on a virtual machine and turns PRDs and about 200 Jira tickets into testable product increments. It takes work through AI-assisted product development, security audit and QA, and cuts product delivery time.",
+    factIds: ["F9"],
+  }
+  const ask = { kind: "ask" as const, text: "Would you be open to referring me for {role_phrase} at {company_phrase}?", factIds: [] }
+
+  it("puts the factory first, keeps one model statement and the ask", () => {
+    const out = withLeadFact([{ kind: "statement", text: "I mentored 3 engineers.", factIds: ["F1"] }, ask], [factory])
+    expect(out).toEqual([lead, { kind: "statement", text: "I mentored 3 engineers.", factIds: ["F1"] }, ask])
+  })
+
+  it("replaces a model sentence that cites the factory, so the note does not say it twice", () => {
+    const cited = { kind: "statement" as const, text: "I want to keep doing AI-assisted product development, where a software factory turns tickets into increments.", factIds: ["F9"] }
+    const out = withLeadFact([cited, { kind: "statement", text: "I mentored 3 engineers.", factIds: ["F1"] }, ask], [factory])
+    expect(out).toEqual([lead, { kind: "statement", text: "I mentored 3 engineers.", factIds: ["F1"] }, ask])
+  })
+
+  it("prepends the factory when the reply has no statement, and caps an application note at two statements", () => {
+    expect(withLeadFact([ask], [factory])).toEqual([lead, ask])
+    const note = withLeadFact(
+      [
+        { kind: "statement", text: "I mentored 3 engineers.", factIds: ["F1"] },
+        { kind: "statement", text: "I cut crashes by 25%.", factIds: ["F2"] },
+        { kind: "statement", text: "I set up CI/CD.", factIds: ["F3"] },
+      ],
+      [factory]
+    )
+    expect(note).toHaveLength(3)
+    expect(note[0]).toEqual(lead)
+  })
+
+  it("leaves the reply alone when the profile holds no factory fact", () => {
+    const other = [{ kind: "statement" as const, text: "I mentored 3 engineers.", factIds: ["F1"] }, ask]
+    expect(withLeadFact(other, [{ id: "F1", text: "Mentored 3 engineers." }])).toBe(other)
+  })
+})
 
 describe("outreachRuleIn: one case per outreach-only row of the AC 3 table", () => {
   it.each([
@@ -159,6 +203,15 @@ describe("outreachRuleIn: one case per outreach-only row of the AC 3 table", () 
     expect(outreachRuleIn("I built a design system with high availability in mind.")).toBeNull()
     expect(outreachRuleIn("I built payment APIs at Visa.")).toBeNull()
     expect(outreachRuleIn("I use e.g. React and v2.0 of the API.")).toBeNull()
+  })
+
+  it("does not read work described as AI-assisted as an AI-written message (owner, 2026-12-03)", () => {
+    expect(outreachRuleIn("I built a software factory that takes PRDs and Jira tickets through AI-assisted product development, security audit and QA into testable increments.")).toBeNull()
+    expect(outreachRuleIn("I used AI-assisted coding tools across 3 squads.")).toBeNull()
+    // A message that says an AI wrote it is still blocked.
+    expect(outreachRuleIn("This message was AI-generated.")).toBe("mentions_eve")
+    expect(outreachRuleIn("This note was AI-written.")).toBe("mentions_eve")
+    expect(outreachRuleIn("This note was written by an AI.")).toBe("mentions_eve")
   })
 
   it("allows a domain-shaped technology name only when a cited fact states it and its suffix is js, ts or net", () => {

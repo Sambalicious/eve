@@ -6,7 +6,7 @@ import { sql } from "../db/sql.js"
 import type { Selectable } from "kysely"
 
 import { CandidateScope } from "../db/candidate-scope.js"
-import { type BoardOutcomeType, type OverrideDecision, isOverridableDecision, overrideDecisionsEqual } from "@eve/contracts"
+import { type BoardOutcomeType, type OverrideDecision, isOverridableDecision, overrideDecisionsEqual, overrideIsManual } from "@eve/contracts"
 
 import { type VisibilityContext, visibilityContext, visibleSql } from "../discovery/visibility.js"
 import type { ApplicationAddedFactTable, ApplicationState, JobPostingStatus, StoredAddedFactUsed } from "../db/schema.js"
@@ -287,9 +287,17 @@ export class DocumentsRepository {
       existing.override_violated_rules !== null &&
       overrideDecisionsEqual({ status: existing.override_status as OverrideDecision["status"], skipReason: existing.override_skip_reason as OverrideDecision["skipReason"], skipDetail: existing.override_skip_detail, violatedRules: existing.override_violated_rules }, decision)
     if (!same) {
+      // D-A18: a manual override (a location exclusion) must not stay in the automatic queue. The claim would
+      // refuse it anyway; clearing the queue state keeps the Application's state honest and lets it be decided again.
+      const manual = overrideIsManual(decision)
       await trx
         .updateTable("application")
-        .set({ ...overrideColumns(decision, at), candidate_override_at: null, updated_at: at })
+        .set({
+          ...overrideColumns(decision, at),
+          candidate_override_at: null,
+          ...(manual ? { submission_state: null, submission_kind: null, attempt_id: null } : {}),
+          updated_at: at,
+        })
         .where("candidate_id", "=", candidateId)
         .where("id", "=", existing.id)
         .execute()

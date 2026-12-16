@@ -28,13 +28,13 @@ describe("preferences repository (contract v1.23.0)", () => {
     await expect(fetchPreferences()).rejects.toThrow()
   })
 
-  it("PUTs baseVersion and all 17 values with the CSRF token and returns the new version", async () => {
+  it("PUTs baseVersion and all 18 values with the CSRF token and returns the new version", async () => {
     const api = createPreferencesApi({ record: preferencesRecord(4) })
     server.use(...api.handlers)
     const saved = await savePreferences({ baseVersion: 4, values: savedPreferences({ dailyCap: 2 }) }, TEST_CSRF_TOKEN)
     expect(saved.version).toBe(5)
     expect(saved.values.dailyCap).toBe(2)
-    expect(Object.keys((api.puts[0] as { values: object }).values)).toHaveLength(17)
+    expect(Object.keys((api.puts[0] as { values: object }).values)).toHaveLength(18)
   })
 
   it("surfaces 409 preferences_stale with currentVersion", async () => {

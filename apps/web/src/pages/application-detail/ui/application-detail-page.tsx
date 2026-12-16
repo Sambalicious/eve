@@ -55,6 +55,7 @@ import {
   AddedFactsLiftPanel,
   AddedFactsSection,
   AddedFactsStaleNotice,
+  addedFactsQueryKey,
   addedFactsQueryOptions,
   useAddedFactsActions,
 } from "@/features/added-facts"
@@ -158,8 +159,23 @@ function ApplicationRecord({ app, onDetailsDeleted }: { app: ApplicationDetail; 
    * (`GET …/added-facts`, replaced by every write's response). With the flag off it is absent and the
    * page is unchanged: today's ATS card, no Added section, no stale notice, no lift panel.
    */
-  const addedFactsQuery = useQuery(addedFactsQueryOptions(app.id, app.addedFacts))
+  const addedFactsQuery = useQuery(addedFactsQueryOptions(app.id, app.addedFacts, app.state === "generating"))
   const added = addedFactsQuery.data
+  /**
+   * A generation ending changes the view embedded in the detail (the resume's gap terms exist only then).
+   * The standalone read keeps its own copy, so follow the detail's state change, or the ATS card keeps the
+   * pre-generation view and offers no tick list until a reload.
+   */
+  const addedFactsKey = addedFactsQueryKey(app.id)
+  const hasAddedFacts = app.addedFacts !== undefined
+  const documentsState = app.state
+  const lastDocumentsState = useRef(documentsState)
+  useEffect(() => {
+    if (lastDocumentsState.current === documentsState) return
+    lastDocumentsState.current = documentsState
+    if (!hasAddedFacts) return
+    void queryClient.refetchQueries({ queryKey: addedFactsKey, type: "active" })
+  }, [addedFactsKey, documentsState, hasAddedFacts, queryClient])
   const addedActions = useAddedFactsActions(app.id)
   const [formRequest, setFormRequest] = useState<{ term: string | null; nonce: number } | null>(null)
   const requestForm = useCallback(

@@ -36,6 +36,9 @@ const FRONTEND = '("frontend engineer" OR "frontend developer" OR "front-end eng
 const FULLSTACK = '("full stack engineer" OR "fullstack engineer" OR "full-stack developer")'
 const BACKEND = '("backend engineer" OR "backend developer" OR "back-end engineer")'
 const ALL_HINTS = '("remote" OR "relocation" OR "visa sponsorship")'
+/** D-E7-9: the LinkedIn link keeps two hiring phrases, two role phrases and no hint clause. */
+const HIRING_LI = '("we\'re hiring" OR "now hiring")'
+const FRONTEND_LI = '("frontend engineer" OR "frontend developer")'
 
 const NONE = { remoteAccepted: false, relocationAccepted: false, sponsorshipNeededForRelocation: false }
 
@@ -83,13 +86,20 @@ describe("Hiring search links: PRD example and link shape (HSL, AC 3.2 to 3.6)",
     expect(rows).toHaveLength(1)
     const { linkedin, google } = linksOf(rows[0])
     expect(linkedin.startsWith("https://www.linkedin.com/search/results/content/?")).toBe(true)
-    expect(decoded(linkedin, "keywords")).toBe(`${HIRING} AND ${FRONTEND} AND ("React" OR "TypeScript") AND ${ALL_HINTS}`)
+    expect(decoded(linkedin, "keywords")).toBe(`${HIRING_LI} AND ("React" OR "TypeScript")`)
     expect(decoded(linkedin, "sortBy")).toBe('"date_posted"')
     expect(decoded(linkedin, "datePosted")).toBe('"past-week"')
     expect(google.startsWith("https://www.google.com/search?")).toBe(true)
     const q = `site:linkedin.com/posts ${HIRING} ${FRONTEND} ("React" OR "TypeScript") ${ALL_HINTS}`
     expect(decoded(google, "q")).toBe(q)
     expect(decoded(google, "tbs")).toBe("qdr:w")
+
+    // C-HP-LINKEDIN-CAP (D17): the LinkedIn link carries fewer terms than the Google one, and the row says so.
+    expect(
+      within(await linksRegion()).getByText(
+        "LinkedIn's own search limits how many terms a link can carry, so the LinkedIn posts links use fewer terms than the Google ones."
+      )
+    ).toBeVisible()
 
     const query = await queryOf(rows[0], user)
     expect(within(rows[0]).getAllByLabelText(/^Hiring query for/)).toHaveLength(1)
@@ -184,7 +194,8 @@ describe("Role phrases (HSL AC 2.1)", () => {
   it("HSL:130 / HV:316 each Candidate's links come from their own settings only", async () => {
     const ada = openHiring({ criteria: { targetRoleFamilies: ["fullstack"], frameworks: ["React"] } })
     const adaRow = (await groupRows())[0]
-    expect(decoded(linksOf(adaRow).linkedin, "keywords")).toContain(FULLSTACK)
+    expect(decoded(linksOf(adaRow).linkedin, "keywords")).toBe(`${HIRING_LI} AND ("React")`)
+    expect(decoded(linksOf(adaRow).google, "q")).toContain(FULLSTACK)
     ada.unmount()
     server.resetHandlers()
 
@@ -195,10 +206,10 @@ describe("Role phrases (HSL AC 2.1)", () => {
     )
     for (const text of all) {
       expect(text).toContain("Django")
-      expect(text).toContain('"backend engineer"')
       expect(text).not.toContain("React")
       expect(text).not.toContain("frontend")
     }
+    expect(decoded(linksOf(row).google, "q")).toContain('"backend engineer"')
   })
 
   it("HSL:146 / HSL:152 the view offers no control to edit phrases; Job titles is plain text", async () => {
@@ -222,7 +233,7 @@ describe("Role family choice (HSL AC 2.2)", () => {
     openHiring({ criteria: { targetRoleFamilies: ["backend", "fullstack"], frameworks: ["React"] } })
     const [row] = await groupRows()
     expect(familySelect()).toHaveValue("fullstack")
-    expect(decoded(linksOf(row).linkedin, "keywords")).toContain(` AND ${FULLSTACK} AND `)
+    expect(decoded(linksOf(row).google, "q")).toContain(FULLSTACK)
   })
 
   it("HSL:178 / HSL:195 choosing a family replaces the URL (no new history entry), rebuilds every group, announces it and sends no request", async () => {
@@ -239,7 +250,7 @@ describe("Role family choice (HSL AC 2.2)", () => {
     expect(currentPath()).toBe("/find-jobs?view=hiring&family=backend")
     const rows = await groupRows()
     expect(rows).toHaveLength(2)
-    for (const row of rows) expect(decoded(linksOf(row).linkedin, "keywords")).toContain(` AND ${BACKEND} AND `)
+    for (const row of rows) expect(decoded(linksOf(row).google, "q")).toContain(BACKEND)
     expect(familySelect()).toHaveFocus()
     expect(within(await linksRegion()).getByRole("status").textContent).toBe("Links now search for Backend roles.")
     server.events.removeAllListeners("request:start")
@@ -256,7 +267,7 @@ describe("Role family choice (HSL AC 2.2)", () => {
     })
     const [row] = await groupRows()
     expect(familySelect()).toHaveValue("fullstack")
-    expect(decoded(linksOf(row).linkedin, "keywords")).toContain(FULLSTACK)
+    expect(decoded(linksOf(row).google, "q")).toContain(FULLSTACK)
   })
 
   it("HSL:203 the choice is not saved: nothing is written, and the URL is the only place it lives", async () => {
@@ -398,8 +409,9 @@ describe("Technology groups and clauses (HSL AC 2.3 to 3.3)", () => {
     expect(within(rows[1]).getByText("GraphQL")).toBeVisible()
     for (const row of rows) {
       const keywords = decoded(linksOf(row).linkedin, "keywords") ?? ""
-      expect(keywords.startsWith(`${HIRING} AND ${FRONTEND} AND `)).toBe(true)
-      expect(keywords.endsWith(' AND ("remote")')).toBe(true)
+      expect(keywords.startsWith(`${HIRING_LI} AND (`)).toBe(true)
+      expect(keywords).not.toContain('"remote"')
+      expect(decoded(linksOf(row).google, "q")).toContain('("remote")')
     }
   })
 
@@ -420,7 +432,7 @@ describe("Technology groups and clauses (HSL AC 2.3 to 3.3)", () => {
     for (const row of rows) {
       const { linkedin, google } = linksOf(row)
       const texts = [decoded(linkedin, "keywords") ?? "", (decoded(google, "q") ?? "").replace("site:linkedin.com/posts ", ""), await queryOf(row, user)]
-      expect(texts[0].startsWith(HIRING)).toBe(true)
+      expect(texts[0].startsWith(HIRING_LI)).toBe(true)
       expect(texts[1].startsWith(HIRING)).toBe(true)
       expect(texts[2].startsWith(`site:linkedin.com/posts ${HIRING}`)).toBe(true)
       for (const text of texts) {
@@ -429,19 +441,20 @@ describe("Technology groups and clauses (HSL AC 2.3 to 3.3)", () => {
     }
   })
 
-  it("HSL:404 clause order hiring, role, technology, hint", async () => {
+  it("HSL:404 clause order hiring, role, technology; the hint clause stays on Google (D-E7-9)", async () => {
     openHiring({
       criteria: { targetRoleFamilies: ["backend"], technologies: ["Go"] },
       hints: { preferences: { ...NONE, relocationAccepted: true } },
     })
     const [row] = await groupRows()
-    expect(decoded(linksOf(row).linkedin, "keywords")).toBe(`${HIRING} AND ${BACKEND} AND ("Go") AND ("relocation")`)
+    expect(decoded(linksOf(row).linkedin, "keywords")).toBe(`${HIRING_LI} AND ("Go")`)
+    expect(decoded(linksOf(row).google, "q")).toBe(`site:linkedin.com/posts ${HIRING} ${BACKEND} ("Go") ("relocation")`)
   })
 
   it("HSL:412 a single-phrase family is still quoted and parenthesised", async () => {
     openHiring({ criteria: { targetRoleFamilies: ["product_engineering"], frameworks: ["React"] } })
     const [row] = await groupRows()
-    expect(decoded(linksOf(row).linkedin, "keywords")).toBe(`${HIRING} AND ("product engineer") AND ("React")`)
+    expect(decoded(linksOf(row).linkedin, "keywords")).toBe(`${HIRING_LI} AND ("React")`)
   })
 
   it("HSL:420 / HSL:431 no technologies: one 'Any technology' group with no technology clause, and a note linking to Job criteria", async () => {
@@ -453,7 +466,7 @@ describe("Technology groups and clauses (HSL AC 2.3 to 3.3)", () => {
     expect(rows).toHaveLength(1)
     expect(within(rows[0]).getByText("Any technology")).toBeVisible()
     expect(within(rows[0]).queryByText(/^Group 1/)).not.toBeInTheDocument()
-    expect(decoded(linksOf(rows[0]).linkedin, "keywords")).toBe(`${HIRING} AND ${FRONTEND} AND ("remote")`)
+    expect(decoded(linksOf(rows[0]).linkedin, "keywords")).toBe(`${HIRING_LI} AND ${FRONTEND_LI}`)
     expect(await queryOf(rows[0], user)).toBe(`site:linkedin.com/posts ${HIRING} ${FRONTEND} ("remote")`)
     expect(within(rows[0]).getByRole("link", { name: "LinkedIn posts for Frontend roles, Any technology (opens in a new tab)" })).toBeVisible()
 
@@ -466,7 +479,7 @@ describe("Technology groups and clauses (HSL AC 2.3 to 3.3)", () => {
   it("HSL:439 no technologies and no Job Preferences: hiring and role clauses only", async () => {
     openHiring({ criteria: { targetRoleFamilies: ["senior_frontend"] }, hints: { preferences: null } })
     const [row] = await groupRows()
-    expect(decoded(linksOf(row).linkedin, "keywords")).toBe(`${HIRING} AND ${FRONTEND}`)
+    expect(decoded(linksOf(row).linkedin, "keywords")).toBe(`${HIRING_LI} AND ${FRONTEND_LI}`)
   })
 })
 
@@ -496,7 +509,8 @@ describe("Hint terms (HSL AC 2.5, 2.6)", () => {
       criteria: { targetRoleFamilies: ["senior_frontend"], frameworks: ["React"] },
       hints: { preferences: OPERATOR_PREFERENCES },
     })
-    expect(decoded(linksOf((await groupRows())[0]).linkedin, "keywords")?.endsWith(` AND ${ALL_HINTS}`)).toBe(true)
+    expect(decoded(linksOf((await groupRows())[0]).linkedin, "keywords")).not.toContain('"remote"')
+    expect(decoded(linksOf((await groupRows())[0]).google, "q")?.endsWith(ALL_HINTS)).toBe(true)
     ada.unmount()
     server.resetHandlers()
     openHiring({ criteria: { targetRoleFamilies: ["backend"], frameworks: ["Django"] }, hints: { preferences: null } })
@@ -530,7 +544,7 @@ describe("Encoding (HSL AC 3.4, 3.6)", () => {
     expect(keywords).toContain(encoded)
     expect(keywords).not.toContain(raw)
     const software = '("software engineer" OR "software developer")'
-    expect(decoded(linkedin, "keywords")).toBe(`${HIRING} AND ${software} AND ("${term}")`)
+    expect(decoded(linkedin, "keywords")).toBe(`${HIRING_LI} AND ("${term}")`)
     expect(decoded(google, "q")).toBe(`site:linkedin.com/posts ${HIRING} ${software} ("${term}")`)
   })
 
@@ -565,13 +579,13 @@ describe("Freshness and build-only (HSL AC 3.8, 3.9)", () => {
       "target families Backend only",
       { targetRoleFamilies: ["backend"] as RoleFamilyValue[] },
       null,
-      (row: HTMLElement) => expect(decoded(linksOf(row).linkedin, "keywords")).toContain(BACKEND),
+      (row: HTMLElement) => expect(decoded(linksOf(row).google, "q")).toContain(BACKEND),
     ],
     [
       "relocation accepted and no remote",
       {},
       { ...NONE, relocationAccepted: true },
-      (row: HTMLElement) => expect(decoded(linksOf(row).linkedin, "keywords")?.endsWith(' AND ("relocation")')).toBe(true),
+      (row: HTMLElement) => expect(decoded(linksOf(row).google, "q")).toContain('("relocation")'),
     ],
   ])("HSL:510 after saving %s the next load uses the new values; HSL:524 the open view keeps its values", async (_name, criteria, prefs, check) => {
     const view = openHiring({
@@ -583,7 +597,7 @@ describe("Freshness and build-only (HSL AC 3.8, 3.9)", () => {
     if (prefs) view.hints.state.preferences = prefs
     const [stale] = await groupRows()
     expect(within(stale).getByText("React")).toBeVisible()
-    expect(decoded(linksOf(stale).linkedin, "keywords")?.endsWith(' AND ("remote")')).toBe(true)
+    expect(decoded(linksOf(stale).google, "q")?.endsWith('("remote")')).toBe(true)
     view.unmount()
 
     const { renderApp } = await import("./test-app")
@@ -705,7 +719,7 @@ describe("Search-hint note and Check this job help (HV AC 1.4, H4 step 1)", () =
     server.use(
       http.get(HIRING_SEARCH_INPUTS_PATH, async () => {
         await gate
-        return Response.json({ hintTerms: [] })
+        return Response.json({ hintTerms: [], excludedCountryTerms: [], targetCountries: [] })
       })
     )
     const check = await checkRegion()
@@ -765,7 +779,7 @@ describe("Broad hiring search: the hiring phrases plus every saved technology", 
     const rows = within(region).getAllByRole("listitem")
     expect(rows).toHaveLength(1)
     const { linkedin, google } = linksOf(rows[0])
-    expect(decoded(linkedin, "keywords")).toBe(`${HIRING} AND ("React" OR "Next.js" OR "TypeScript")`)
+    expect(decoded(linkedin, "keywords")).toBe(`${HIRING_LI} AND ("React" OR "Next.js" OR "TypeScript")`)
     const q = `site:linkedin.com/posts ${HIRING} ("React" OR "Next.js" OR "TypeScript")`
     expect(decoded(google, "q")).toBe(q)
     expect(decoded(google, "tbs")).toBe("qdr:w")

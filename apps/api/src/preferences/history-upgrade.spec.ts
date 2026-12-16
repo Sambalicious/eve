@@ -11,13 +11,14 @@ const V1 = ownerValues("Africa/Lagos", "23:00", { amount: "5000.00", currency: "
 describe("readHistoryValues", () => {
   it("a 0018-shape row reads exactly as 0027's rewrite of it, and parses", () => {
     const read = readHistoryValues(V1)
-    expect(read).toEqual(rewriteOwnerValues(V1))
+    // The schema defaults the later D20 field, so the read carries it even though 0027 wrote no such key.
+    expect(read).toEqual({ ...rewriteOwnerValues(V1), targetCountries: [] })
     expect(preferencesValuesSchema.safeParse(read).success).toBe(true)
     expect(read?.roleFamilyTiers).toEqual({ ...DEFAULT_ROLE_FAMILY_TIERS })
   })
 
   it("a current-shape row is returned unchanged", () => {
-    const current = rewriteOwnerValues(V1)
+    const current = { ...rewriteOwnerValues(V1), targetCountries: [] }
     expect(readHistoryValues(current)).toEqual(current)
   })
 
@@ -29,7 +30,7 @@ describe("readHistoryValues", () => {
 
   it.each([
     ["a 0018 row with a bad field", { ...V1, dailyCap: "nine" }],
-    ["a row with neither marker that does not parse", { ...rewriteOwnerValues(V1), leftover: 1 }],
+    ["a row with neither marker that does not parse", { ...rewriteOwnerValues(V1), targetCountries: [], leftover: 1 }],
     ["not an object", "x"],
     ["null", null],
   ])("%s is corrupt: null", (_label, value) => {

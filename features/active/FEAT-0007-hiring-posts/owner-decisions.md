@@ -32,3 +32,59 @@ Ship order: Phase 2, then Phase 1, then Phase 3.
 ## Open blocker after step 3
 
 - BLOCKER[architect] (from design-spec.md, Phase 3 front end only): the architecture covers `in_other_list` and the shared verification read, but must also add (a) the verification state and date to the hiring feed list response, (b) an `isOperator` session field (or equivalent) so only the Operator sees the record-verification link, and (c) a total count on the Hiring posts list response. Resolve in `architecture.r1.md` before the Phase 3 API contract. Copywriter, Phase 2 and Phase 1 proceed.
+
+## D17: the LinkedIn hiring link is loosened for recall (2026-12-02)
+
+The owner reported that the LinkedIn link on Find jobs returned "No results found" for the role-family groups. Free LinkedIn silently caps boolean operators and answers an over-long string with "No results found" rather than an error, and the link carried four `AND`ed clause groups (about thirteen operators), including a hint clause that required a post to say "remote", "relocation" or "visa sponsorship".
+
+Decision, applied to role-family groups only:
+
+- `keywords` keeps the hiring clause and the role clause at two phrases each, keeps the technology clause whole, and drops the hint clause: about seven operators.
+- The two hiring phrases are "we're hiring" and "now hiring". "we're hiring" and "we are hiring" differ by one apostrophe and match the same posts.
+- Google `q` and the Google Alerts query string keep every clause, because Google has no such cap and the alert query is the Candidate's to edit.
+- The broad hiring search keeps all four hiring phrases (its row lists them) and still has no role or hint clause.
+- `linkedinExpression` stays equal to the decoded `keywords`, so the invariant survives.
+
+`features/active/FEAT-0007-hiring-posts/gherkin/hiring-search-links.feature`, `api-contract.md` and `prd.md` AC 3.2/3.4 are updated with the same rule. This is the one decision the LinkedIn link quality depends on; no other clause set was measured against a signed-in LinkedIn session.
+
+## D18: with technologies saved, the LinkedIn link drops the role clause too (2026-12-02)
+
+The owner asked again for the LinkedIn hiring link to return posts: matching the role title as well as the hiring phrase and the technology still asked a post to say all three, and short role phrases such as "frontend engineer" are the part a hiring post most often omits ("we're hiring React engineers").
+
+Decision, applied to role-family groups only:
+
+- `keywords` keeps the hiring clause at two phrases and the technology clause whole, and drops the role clause whenever the row has at least one framework or technology: three clauses, five to seven operators.
+- With no technologies saved the row keeps its two-phrase role clause instead, because there is nothing else to narrow the search.
+- Google `q`, the Google Alerts query string, and the broad hiring search are unchanged: they keep every clause.
+- The reason is not only the operator cap. A post that names one of the Candidate's technologies is the kind of role the Candidate wants whatever its title says, so the technology is the better signal on LinkedIn's shallow keyword matching.
+
+`gherkin/hiring-search-links.feature`, `api-contract.md`, `prd.md` AC 3.2/3.4 and `copy-deck.r3.md` C-HP-LINKEDIN-CAP are updated with the same rule. Still not measured against a signed-in LinkedIn session: free LinkedIn silently returns "No results found" instead of an error, so a manual check with the Candidate signed in is the only proof.
+
+## D19: Google links ignore the Candidate's excluded relocation countries (2026-12-02)
+
+The owner asked whether the hiring links could ignore some countries. LinkedIn's post search has no location filter: its ten filters are sort, date posted, content type, from member, from company, posted by, mentioning member/company, author industry and author company. A free account's boolean cap also leaves no room for a negation group, so the LinkedIn link cannot carry one.
+
+Decision, Google and Google Alerts only:
+
+- The Google `q` and the Alerts query end with one negation group built from the Candidate's `excludedRelocationCountries`, by display name in stored order: `-("Oman" OR "Turkey")`. The group is left out when no country is excluded.
+- The LinkedIn link never carries it, and its expression stays byte-identical to D18's.
+- `googleExpression` stays the positive clauses; the negation group is appended to `alertsQuery` and the `q` value after it, so the AC 3.6 equality (decoded `q` = `alertsQuery`) still holds.
+- This is a text match, not a location filter: it hides a post that names the country even when the job is elsewhere, and misses a post that gives only a city not in the catalog. The exact rule stays where location is verifiable: `excludedRelocationCountries` still makes a relocation posting to that country a violation when Eve checks a job.
+- The names come from the api's `PLACES` catalog, read through `GET /v1/stack-posts/hiring-search-inputs`'s new `excludedCountryTerms` field (contract v1.33.0).
+
+`prd.md` AC 3.2/3.5, `api-contract.md` and `gherkin/hiring-search-links.feature` carry the same rule.
+
+## D20: searched countries target the hiring links (2026-12-02)
+
+The owner asked for Saudi Arabia, UAE and Qatar to be in "my list" so the search includes them. The links had no country filter at all: they searched worldwide. Adding a positive group is the only way a search URL can target a place.
+
+Decision:
+
+- Job Preferences gains `targetCountries`, a country list stored in saved order. Empty means no country filter, exactly today's behaviour. It is optional on the `PUT` wire and reads as `[]` when absent, so older rows and clients keep working.
+- When set, the Google `q` and the Alerts query gain one positive group after the hint clause: the countries' display names and their main city aliases, plus `remote` when the Candidate accepts remote work (`("Saudi Arabia" OR "riyadh" OR "jeddah" OR ... OR "remote")`). City names matter because Gulf posts usually name the city.
+- LinkedIn never carries the searched country group. It stays the D17/D18 link: two hiring phrases and the technology clause (`("we're hiring" OR "now hiring") AND (techs)`), five operators, six quoted terms, with the two-phrase role clause when no technologies are saved. Google and the Alerts query carry the countries, their cities and `"remote"`. Revised 2026-12-04: the link had dropped the hiring phrases, so the search found posts that merely named the stack. Revised 2026-12-09: putting the countries back with a hiring phrase returned "No results found" at eight terms and seven operators, and again at eight terms and seven operators with one phrase and no `"remote"`, so any country clause on LinkedIn is out.
+- The D19 exclusion group still ends the Google query; a country cannot be both searched and excluded in one request (the UI does not prevent it, and the search wins on Google, the exclusion wins on Google too, so a post naming it is dropped).
+- The daily summary reads the same inputs through `GET /v1/stack-posts/hiring-search-inputs`'s new `targetCountries` groups (contract v1.34.0).
+- The field is documented for the Job Preferences form in `copy-deck.r6.md` and `owner-decision-d22.md` (EPIC-0002).
+
+`prd.md` AC 3.2/3.5, `api-contract.md` and `gherkin/hiring-search-links.feature` carry the same rule.

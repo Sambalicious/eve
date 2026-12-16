@@ -93,17 +93,18 @@ Carried strings are byte-equal to the built `C-JC-*` text unless the Notes say "
 
 Decided for B1-CW-1 and B1-CW-2 (`.runs/epic-0002-b1/reports/frontend-spec.md`). These are fixed lists, so the deck pins every value. Frontend renders exactly these strings and does not read display names from the browser at run time: `Intl.DisplayNames` output depends on the browser's CLDR version (CLDR 48 says "Türkiye"; older data says "Turkey"), and tests must not change with the browser.
 
-**Country names (`prefs.country.name.{code}`).** The 28 codes in `SUPPORTED_COUNTRIES` (`packages/contracts/src/preferences.ts`). Text equals the CLDR 48 English short name, except `TR`. The api's place list, the migrated owner preferences, and the Gherkin all say "Turkey" (`apps/api/src/discovery/rules/locations.ts:2,7`; migration-and-operator-bootstrap.feature:513; eligibility-under-job-preferences.feature:113), so the form says "Turkey" too. Options sort by name in English. Chip remove names use the same text (`Remove {country}`).
+**Country names (`prefs.country.name.{code}`).** The 30 codes in `SUPPORTED_COUNTRIES` (`packages/contracts/src/preferences.ts`). Text equals the CLDR 48 English short name, except `TR`. The api's place list, the migrated owner preferences, and the Gherkin all say "Turkey" (`apps/api/src/discovery/rules/locations.ts:2,7`; migration-and-operator-bootstrap.feature:513; eligibility-under-job-preferences.feature:113), so the form says "Turkey" too. Options sort by name in English. Chip remove names use the same text (`Remove {country}`).
 
 | Code | Name | Code | Name | Code | Name | Code | Name |
 |---|---|---|---|---|---|---|---|
 | AE | United Arab Emirates | CA | Canada | CH | Switzerland | DE | Germany |
 | DK | Denmark | EG | Egypt | ES | Spain | FR | France |
-| GB | United Kingdom | GH | Ghana | IE | Ireland | JO | Jordan |
-| KE | Kenya | LB | Lebanon | NG | Nigeria | NL | Netherlands |
-| NO | Norway | OM | Oman | PL | Poland | PT | Portugal |
-| QA | Qatar | SA | Saudi Arabia | SE | Sweden | SG | Singapore |
-| TH | Thailand | TR | Turkey | US | United States | ZA | South Africa |
+| GB | United Kingdom | GH | Ghana | IE | Ireland | IN | India |
+| JO | Jordan | KE | Kenya | LB | Lebanon | NG | Nigeria |
+| NL | Netherlands | NO | Norway | OM | Oman | PK | Pakistan |
+| PL | Poland | PT | Portugal | QA | Qatar | SA | Saudi Arabia |
+| SE | Sweden | SG | Singapore | TH | Thailand | TR | Turkey |
+| US | United States | ZA | South Africa | | | | |
 
 **Currency names (`prefs.currency.name.{code}`).** The 20 codes in `PAY_CURRENCIES`, in that order (USD, EUR, then by code). Each option renders as "{code}, {name}" (design-spec.r4.md F4 step 10; job-preferences.feature:312 "EUR, Euro"). Names equal CLDR 48 English.
 
@@ -251,7 +252,7 @@ Gherkin and built tests that quote the replaced Job criteria strings (see Confli
 
 Design-spec r6 copy slots: 39 (including `prefs.save.appliesLater`, which the design now lists). Filled: 39. Keys in this addendum: 39. PENDING: 0. Proposals for the owner: 0 (D30 adopted the `C-PREF-CONFLICT` sentence).
 
-B1 interim: 1 key with B1-only text (`prefs.save.help`, B2 restores r6), 1 key retired from B1 (`C-PREF-APPLIES`), 1 key moved to B1 (`C-JC-EMPTY-BODY`, r6 text), and 16 new keys for spec-worded strings. Keys in this addendum including the interim section: 55 (39 + 16 new). Names section (B1-CW-1, B1-CW-2): 4 key groups, `prefs.country.name.*` (28), `prefs.currency.name.*` (20), `prefs.region.*` (12) and `postings.family.*` (13, carried from EPIC-0006 r1; 4 of them new to this epic's decks), plus 2 currency select names (DP-B1-05). B1 interim Settings (`498caad` slots): 10 new B1-only keys, a Settings variant of `prefs.save.help` (B1 only), and 7 retired Location and work authorization strings (not restored by B2). D44 Eligibility rules (r6, permanent): 2 rule labels, 1 new inline-name map (7 values), 4 row lines.
+B1 interim: 1 key with B1-only text (`prefs.save.help`, B2 restores r6), 1 key retired from B1 (`C-PREF-APPLIES`), 1 key moved to B1 (`C-JC-EMPTY-BODY`, r6 text), and 16 new keys for spec-worded strings. Keys in this addendum including the interim section: 55 (39 + 16 new). Names section (B1-CW-1, B1-CW-2): 4 key groups, `prefs.country.name.*` (30), `prefs.currency.name.*` (20), `prefs.region.*` (12) and `postings.family.*` (13, carried from EPIC-0006 r1; 4 of them new to this epic's decks), plus 2 currency select names (DP-B1-05). B1 interim Settings (`498caad` slots): 10 new B1-only keys, a Settings variant of `prefs.save.help` (B1 only), and 7 retired Location and work authorization strings (not restored by B2). D44 Eligibility rules (r6, permanent): 2 rule labels, 1 new inline-name map (7 values), 4 row lines.
 
 Carried byte-equal: 24 group and save keys (`C-JC-*` under `prefs.criteria.*` and `prefs.save.*`), plus `C-PREF-SUM`. Changed: `prefs.criteria.help`, `prefs.criteria.frameworks.help`, `C-JC-EMPTY-BODY`, `C-PREF-CONFLICT` (D30). New: `prefs.save.help`, `prefs.save.applies`, `prefs.save.appliesLater`, `prefs.save.error.network`, `prefs.save.error.rateLimited`, three invitee keys.
 
@@ -311,3 +312,11 @@ Every other `C-JC-*` key the group uses lives on under its `prefs.criteria.*` ke
 Frontend: the deck is `copy-deck.r6.md`, an addendum to `copy-deck.r4.md`; keys are authoritative. The Job criteria group reuses the built `C-JC-*` strings byte-equal under `prefs.criteria.*`, except two help lines that now say what each rule reads: the group help ends "The keyword above checks only the job title.", and the Frameworks help says entries count "anywhere in the posting, not just the title." The save footer gets `prefs.save.help` above the primary and, after a Settings save, two lines under it (`prefs.save.applies` with the timestamp, then `prefs.save.appliesLater`). New alerts: `prefs.save.error.network` (with "Try again") and `prefs.save.error.rateLimited` (no button). `C-JC-EMPTY-BODY` now names "Skipped by rules". Invitees on Stack posts get a no-button line, a date-only verified line, and a link-free empty body. Nine keys retire with the old section, including `C-PREF-APPLIES`. Nothing pending. The counter keeps "{n} of 20" (8-char budget). `C-PREF-CONFLICT` now reads "Your preferences changed in another tab. Reload to see the latest. Your edits here aren't saved." (D30, built in slice B1); the button stays "Reload preferences". Slice B1 builds from the "B1 interim" section: `prefs.save.help` uses a B1-only text without job criteria (B2 restores the r6 text), `C-PREF-APPLIES` retires in B1, the r6 `C-JC-EMPTY-BODY` ships in B1 with the tab rename, and 16 new keys cover section headings, the Settings heading, both primaries, pay period and suffix, the daily cap radio names and the theme counter, worded as the design spec words them. Country, currency and region names, and the 13 role family labels, are pinned in "Names in the Job Preferences form": build from those tables, not from `Intl.DisplayNames`; `TR` is "Turkey"; the families use the built EPIC-0006 labels ("DevOps and SRE", "Engineering management"). The currency selects are named "Currency for lowest pay you'll accept" and "Currency for pay you'd like" (also their error-summary link text, DP-B1-05). B1 interim Settings: Job criteria uses "Families on your board", "Entry-level roles on your board", "Save job criteria" and the toast "Job criteria saved.", and the tiers show a "Hidden" badge and note for families the board hides; all B1 only. Location and work authorization copy is retired in B1 and does not return in B2. BLOCKER[gherkin] B1-SET-1 is open for the EPIC-0004 and EPIC-0006 scenarios that quote the old Job criteria strings. D44: the Eligibility panel gains "Seniority" and "Employment type" rows with their own lines for Not applicable, no stated level, and the stated type. "{rule}" in badges and skip lines uses `ruleInlineLabel` ("employment type", never "employment_type").
 
 Gherkin: apart from `C-PREF-CONFLICT` (below), no scenario quotes a changed string; job-criteria-in-preferences.feature references copy by key, and its three quoted labels are unchanged. `C-PREF-CONFLICT` changed under D30; job-preferences.feature:668 and onboarding-wizard.feature:773 quote the new text (Gherkin commit `1687917`). No other quoted string changed.
+
+##### Addendum: Countries to search (D22, FEAT-0007 D20, 2026-12-02)
+
+| Key | Slot | Text | Notes |
+|---|---|---|---|
+| `prefs.searchCountries.label` | Field label | Countries to search | New list, above "Countries you won't relocate to". |
+| `prefs.searchCountries.help` | Field help | Eve adds these countries and their main cities to the hiring search links. Leave empty to search everywhere. | States that only the links change. |
+| `prefs.searchCountries.error` | Field error | Choose a supported country. | Same problem as every other country list. |

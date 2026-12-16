@@ -78,6 +78,32 @@ export type Part = {
   needsJudge: boolean
 }
 
+/** A sentence as the write call returns it, before splitting (D5). */
+export type WrittenSentence = Readonly<{ kind: "statement" | "ask"; text: string; factIds: readonly string[] }>
+
+/**
+ * Owner rule (2026-12-03): the note leads with the software factory. The prompt asks for it, but the
+ * model varies and the judge can refuse its paraphrase, so the first statement is always built from the
+ * factory fact's own words, in the first person, and any model sentence that cites that fact is dropped
+ * to keep the note from saying it twice. A sentence built from the fact's own text cannot be refused for
+ * meaning, and the fact's result words come with it. One model statement and the ask are kept after it,
+ * so the note stays within the four-sentence shape. Nothing changes when the profile holds no such fact.
+ */
+const LEAD_FACT = /\bsoftware factory\b/i
+
+export function withLeadFact(
+  sentences: readonly WrittenSentence[],
+  facts: readonly Readonly<{ id: string; text: string }>[]
+): readonly WrittenSentence[] {
+  const fact = facts.find((candidate) => LEAD_FACT.test(candidate.text))
+  if (!fact) return sentences
+  const lead: WrittenSentence = { kind: "statement", text: `I ${fact.text.charAt(0).toLowerCase()}${fact.text.slice(1)}`, factIds: [fact.id] }
+  const rest = sentences.filter((sentence) => !sentence.factIds.includes(fact.id))
+  const asks = rest.filter((sentence) => sentence.kind === "ask").slice(0, 1)
+  const brings = rest.filter((sentence) => sentence.kind === "statement")
+  return [lead, ...brings.slice(0, asks.length > 0 ? 1 : 2), ...asks]
+}
+
 /** The role title and company as shown on the Application. */
 export type TargetNames = Readonly<{ company: string | null; roleTitle: string | null }>
 
@@ -272,7 +298,7 @@ export function outreachRuleIn(text: string, citedFacts: readonly string[] = [])
   }
   if (isSignOff(lower)) return "sign_off"
   // A fact-backed skill such as "AI features" is allowed; only a mention of Eve or of an AI writing the text is not.
-  if (/\bEve\b/u.test(plain) || /\b(?:chatgpt|openai|anthropic|claude|language model|llm|chatbot)\b|\bai (?:assistant|tool|model|writer)\b|\bai[- ](?:generated|written|assisted|powered)\b|\b(?:written|generated) (?:by|with|using) (?:an? )?(?:ai|bot)\b|\bauto-?generated\b/u.test(lower)) {
+  if (/\bEve\b/u.test(plain) || /\b(?:chatgpt|openai|anthropic|claude|language model|llm|chatbot)\b|\bai (?:assistant|tool|model|writer)\b|\bai[- ](?:generated|written)\b|\b(?:written|generated) (?:by|with|using) (?:an? )?(?:ai|bot)\b|\bauto-?generated\b/u.test(lower)) {
     return "mentions_eve"
   }
   if (/\b(?:other (?:offers?|opportunities|employers|companies|interviews?)|competing offers?|(?:have|got|received|holding) (?:an? |two |three |several )?offers? from|interviewing (?:with|at|elsewhere))\b/u.test(lower)) {

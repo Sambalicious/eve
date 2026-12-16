@@ -37,6 +37,7 @@ const VALID = {
   relocationAccepted: false,
   sponsorshipNeededForRelocation: true,
   excludedRelocationCountries: ["EG"],
+  targetCountries: ["SA", "AE"],
   excludedIndustries: ["betting", "adult_content"],
   payFloor: { amount: "4000", currency: "EUR", period: "month", basis: "gross" },
   preferredPay: { amount: 5500.5, currency: "EUR", period: "month", basis: "net" },
@@ -71,7 +72,7 @@ describe("v1.25.0 paths, limits and enums", () => {
   })
 
   it("supports the five required home countries and every relocation place country", () => {
-    for (const code of ["NG", "GH", "KE", "ZA", "EG", "OM", "TR", "JO", "LB", "TH", "DE", "NL", "AE", "CA", "GB", "US", "IE", "PT", "ES", "FR", "PL", "SE", "DK", "NO", "CH", "SG", "SA", "QA"]) {
+    for (const code of ["NG", "GH", "KE", "ZA", "EG", "OM", "TR", "JO", "LB", "TH", "DE", "NL", "AE", "CA", "GB", "US", "IE", "PT", "ES", "FR", "PL", "SE", "DK", "NO", "CH", "SG", "SA", "QA", "IN", "PK"]) {
       expect(SUPPORTED_COUNTRIES, code).toHaveProperty(code)
     }
     expect(SUPPORTED_COUNTRIES.NG).toBe("Africa/Lagos")
@@ -209,8 +210,24 @@ describe("v1.25.0 PUT /v1/me/preferences parsing", () => {
     expect(errorsOf({ ...VALID, dailyCap: 9, payFloor: pay, roleFamilyTiers: {} }).map((e) => e.field)).toEqual(["payFloorAmount", "payFloorCurrency", "payFloorPeriod", "roleFamilyTiers", "dailyCap"])
   })
 
+  it("targetCountries is optional on the wire and defaults to [] (D20)", () => {
+    const rest: Record<string, unknown> = { ...VALID }
+    delete rest.targetCountries
+    const result = put(rest)
+    expect(result.ok && result.values.targetCountries).toEqual([])
+  })
+
+  it.each([
+    [["XX"], "unsupported_country"],
+    [["SA", "SA"], null],
+  ])("targetCountries %j -> %s", (targetCountries, problem) => {
+    const result = put({ ...VALID, targetCountries })
+    if (problem === null) expect(result.ok && result.values.targetCountries).toEqual(["SA"])
+    else expect(errorsOf({ ...VALID, targetCountries })).toEqual([{ field: "targetCountries", position: 1, problem }])
+  })
+
   it("every values key is required", () => {
-    expect(PREFERENCES_VALUE_KEYS).toHaveLength(17)
+    expect(PREFERENCES_VALUE_KEYS).toHaveLength(18)
     const rest: Record<string, unknown> = { ...VALID }
     delete rest.dailyCap
     expect(errorsOf(rest)).toEqual([{ field: "dailyCap", position: null, problem: "invalid" }])

@@ -216,20 +216,21 @@ Let `clause(list)` be `(` + `list.map(t => '"' + t + '"').join(" OR ")` + `)`, o
 1. `phrases = ROLE_FAMILY_HIRING_PHRASES[family]`. If `phrases` is empty (`other`), return `[]`. Callers use `resolveHiringFamily`, so this does not happen through the UI.
 2. `terms = [...frameworks, ...technologies]`, saved order, entered form, no dedupe, no case change.
 3. Chunks: `terms` split in order into slices of `HIRING_SEARCH_GROUP_SIZE` (4). If `terms` is empty, exactly one chunk `[]` (AC 3.3). 40 terms give 10 groups (SA-1).
-4. Per chunk, the clauses in this order, leaving out any empty one: `clause(HIRING_PHRASES)`, `clause(phrases)`, `clause(chunk)`, `clause(hintTerms)`.
-5. `linkedinExpression = clauses.join(" AND ")`; `googleExpression = clauses.join(" ")`; `alertsQuery = "site:linkedin.com/posts " + googleExpression`.
-6. Encoding: `enc(v) = encodeURIComponent(v).replace(/'/g, "%27")`. Parameters are `key=enc(value)` joined with `&`, in the listed order.
+4. Per chunk, the Google clauses in this order, leaving out any empty one: `clause(HIRING_PHRASES)`, `clause(phrases)`, `clause(chunk)`, `clause(hintTerms)`.
+5. `googleExpression = clauses.join(" ")`; `alertsQuery = "site:linkedin.com/posts " + googleExpression`. D20: when `targetCountries` is non-empty, one positive group follows the hint clause: every country name and its city terms, plus `"remote"` when the hint terms include it. D19: when `excludedCountryTerms` is non-empty, one negation group ends the Alerts query and the Google `q`: `-("Oman" OR "Turkey")`, names in the order the response gives them, preceded by one space. `googleExpression` stays the positive clauses (D20 included). The LinkedIn expression never carries the exclusion group.
+   - LinkedIn carries a loosened query (D17, D18): `linkedinClauses` = `clause(LINKEDIN_HIRING_PHRASES)` (`("we're hiring" OR "now hiring")`) and `clause(chunk.length === 0 ? phrases.slice(0, LINKEDIN_ROLE_PHRASES) : chunk)` (`LINKEDIN_ROLE_PHRASES = 2`). The hint clause is left out. Whenever the row has technologies they replace the role clause, because a post that names one of the Candidate's technologies is the kind of role she wants whatever its title says; with no technologies the two-phrase role clause keeps the search focused. D20, revised 2026-12-10: LinkedIn carries no search-country group at all. It keeps the D17/D18 clauses, `clause(LINKEDIN_HIRING_PHRASES)` and the technology clause (or the two role phrases when no technologies are saved), five operators and six quoted terms, because every country variant returned "No results found" on the free content search. Google and the Alerts query carry every hiring phrase, the countries, their cities and `"remote"`. `linkedinExpression = linkedinClauses.join(" AND ")`. The broad hiring search keeps every hiring phrase and has no role or hint clause; when no search country is set, `linkedinExpression` there equals `googleExpression` with `" AND "`.
+6. Encoding: `enc(v) = encodeURIComponent(v).replace(/'/g, "%27")`. Parameters are `key=enc(value)` joined with `&`, in the listed order. The Google `q` is the `alertsQuery` above, negation group included.
    - `linkedin = LINKEDIN_CONTENT_SEARCH_BASE + "?" + [["keywords", linkedinExpression], ["sortBy", '"date_posted"'], ["datePosted", '"past-week"']]`
    - `google = GOOGLE_SEARCH_BASE + "?" + [["q", alertsQuery], ["tbs", "qdr:w"]]`
-7. No `NOT hiring`, `-hiring`, `-job` or `/pulse` anywhere. One Google link per group.
+7. No `NOT hiring`, `-hiring`, `-job` or `/pulse` anywhere; the only negation is the D19 country group. One Google link per group.
 
 **Decision C-1 (apostrophe).** `encodeURIComponent` leaves `'` literal. `hiring-search-links.feature` ("The apostrophe in "we're hiring" is encoded…") requires no literal `'` in the raw `keywords` and `q`. The hiring encoder therefore adds `'` → `%27`. Parentheses stay literal, as in the Stack posts links. `buildStackSearchGroups` keeps plain `encodeURIComponent` (its queries can contain no `'`). Each hiring URL is 6 characters longer than the D4 measurement; URL length is still not a constraint.
 
 Worked example (PRD AC 3.4 inputs: `senior_frontend`, `["React"]`, `["TypeScript"]`, all three hints), produced by a reference script during this task:
 
 ```text
-linkedinExpression: ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") AND ("frontend engineer" OR "frontend developer" OR "front-end engineer") AND ("React" OR "TypeScript") AND ("remote" OR "relocation" OR "visa sponsorship")
-linkedin: https://www.linkedin.com/search/results/content/?keywords=(%22we%27re%20hiring%22%20OR%20%22we%20are%20hiring%22%20OR%20%22now%20hiring%22%20OR%20%22join%20our%20team%22)%20AND%20(%22frontend%20engineer%22%20OR%20%22frontend%20developer%22%20OR%20%22front-end%20engineer%22)%20AND%20(%22React%22%20OR%20%22TypeScript%22)%20AND%20(%22remote%22%20OR%20%22relocation%22%20OR%20%22visa%20sponsorship%22)&sortBy=%22date_posted%22&datePosted=%22past-week%22
+linkedinExpression: ("we're hiring" OR "now hiring") AND ("React" OR "TypeScript")
+linkedin: https://www.linkedin.com/search/results/content/?keywords=(%22we%27re%20hiring%22%20OR%20%22now%20hiring%22)%20AND%20(%22React%22%20OR%20%22TypeScript%22)&sortBy=%22date_posted%22&datePosted=%22past-week%22
 google: https://www.google.com/search?q=site%3Alinkedin.com%2Fposts%20(%22we%27re%20hiring%22%20OR%20%22we%20are%20hiring%22%20OR%20%22now%20hiring%22%20OR%20%22join%20our%20team%22)%20(%22frontend%20engineer%22%20OR%20%22frontend%20developer%22%20OR%20%22front-end%20engineer%22)%20(%22React%22%20OR%20%22TypeScript%22)%20(%22remote%22%20OR%20%22relocation%22%20OR%20%22visa%20sponsorship%22)&tbs=qdr%3Aw
 alertsQuery: site:linkedin.com/posts ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") ("frontend engineer" OR "frontend developer" OR "front-end engineer") ("React" OR "TypeScript") ("remote" OR "relocation" OR "visa sponsorship")
 ```
@@ -251,12 +252,16 @@ Path constant: `HIRING_SEARCH_INPUTS_PATH = "/v1/stack-posts/hiring-search-input
     .object({
       /** In AC 2.5 order, unique. [] when the Candidate has no Job Preferences row or it cannot be read. */
       hintTerms: z.array(hiringHintTermSchema).max(3),
+      /** D19: excluded relocation countries by display name, stored order, unique. */
+      excludedCountryTerms: z.array(z.string().min(1).max(64)).max(60),
+      /** D20: searched countries by display name, each with the city terms its Google clause quotes. */
+      targetCountries: z.array(z.object({ name: z.string().min(1).max(64), terms: z.array(z.string().min(1).max(64)).max(20) }).strict()).max(30),
     })
     .strict()
   export type HiringSearchInputsResponse = z.infer<typeof hiringSearchInputsResponseSchema>
   ```
 
-  Example (the Operator, 0018 values): `{ "hintTerms": ["remote", "relocation", "visa sponsorship"] }`.
+  Example (the Operator, 0018 values plus searched countries): `{ "hintTerms": ["remote", "relocation", "visa sponsorship"], "excludedCountryTerms": ["Oman", "Turkey", "Jordan", "Lebanon", "Thailand"], "targetCountries": [{ "name": "Saudi Arabia", "terms": ["riyadh", "jeddah"] }] }`.
 
 - **Errors:**
 
@@ -265,8 +270,8 @@ Path constant: `HIRING_SEARCH_INPUTS_PATH = "/v1/stack-posts/hiring-search-input
   | No session / expired | 401 | `unauthenticated` / `session_expired` |
   | Database failure | 500 | `internal_error` |
 
-  A missing or malformed `job_preferences` row is **not** an error: `200 { hintTerms: [] }`, and the server logs `hiring.preferences_parse_failed` with no values.
-- **Server behaviour:** one `CandidateTx` under forced RLS. `hiringHints()` selects `job_preferences.values` for the session Candidate and parses `z.object({ remoteAccepted: z.boolean(), relocationAccepted: z.boolean(), sponsorshipNeededForRelocation: z.boolean() })` (non-strict; other keys ignored), then `hiringHintTerms`. Writes nothing. No outbound request, no AI, no spend. Not gated by the Alert feed verification, the global pause or the cost pause.
+  A missing or malformed `job_preferences` row is **not** an error: `200 { hintTerms: [], excludedCountryTerms: [] }`, and the server logs `hiring.preferences_parse_failed` with no values.
+- **Server behaviour:** one `CandidateTx` under forced RLS. `hiringInputsIn()` selects `job_preferences.values` for the session Candidate and parses `z.object({ remoteAccepted: z.boolean(), relocationAccepted: z.boolean(), sponsorshipNeededForRelocation: z.boolean() })` (non-strict; other keys ignored), then `hiringHintTerms`; it reads `excludedRelocationCountries` leniently and maps each known code to its `PLACES` display name, skipping unknown codes and duplicates. Writes nothing. No outbound request, no AI, no spend. Not gated by the Alert feed verification, the global pause or the cost pause.
 - **Tenancy:** no ID parameter. Joins the EPIC-0002 cross-Candidate registry with the assertion "reflects only the caller's own preferences".
 - **Open dependency (not a blocker):** the three keys come from `0018-owner-preferences.ts` and are provisional until EPIC-0002 slice B1. If B1 renames them, `hiringHints()` reads B1's schema; `hiring-hints.spec.ts` seeds the 0018 values and expects all three terms, so a rename fails CI.
 

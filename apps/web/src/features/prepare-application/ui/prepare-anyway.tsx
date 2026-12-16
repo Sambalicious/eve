@@ -11,6 +11,8 @@ import type { OverrideSnapshot } from "../model/use-prepare-anyway"
 interface PrepareAnywayProps {
   /** v1.28.0 manual lane: nothing is overridden; Eve prepares documents for a job the Candidate applies to by hand. */
   manual?: boolean
+  /** D-A18: the override is recorded, but nothing is ever sent, so the dialog must not promise a send. */
+  documentsOnly?: boolean
   role: string | null
   company: string | null
   cap: number | null
@@ -30,7 +32,7 @@ interface PrepareAnywayProps {
  * two statements (C-AA-4 to C-AA-6). Nothing is sent until Confirm (C-AA-7).
  * A network failure stays in the dialog with C-ERR-2 and focus on Confirm.
  */
-export function PrepareAnyway({ manual = false, role, company, cap, snapshot, inlineError, isPending, onOpen, onClose, onConfirm, shouldFocusHeading }: PrepareAnywayProps) {
+export function PrepareAnyway({ manual = false, documentsOnly = false, role, company, cap, snapshot, inlineError, isPending, onOpen, onClose, onConfirm, shouldFocusHeading }: PrepareAnywayProps) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -52,9 +54,9 @@ export function PrepareAnyway({ manual = false, role, company, cap, snapshot, in
       <ConfirmDialog
         open={snapshot !== null}
         onOpenChange={(open) => !open && onClose()}
-        title={manual ? overrideCopy.manualDialogTitle : overrideCopy.dialogTitle}
+        title={manual ? overrideCopy.manualDialogTitle : documentsOnly ? overrideCopy.documentsOnlyTitle : overrideCopy.dialogTitle}
         body=""
-        confirmLabel={manual ? overrideCopy.manualConfirm : overrideCopy.confirm}
+        confirmLabel={manual ? overrideCopy.manualConfirm : documentsOnly ? overrideCopy.documentsOnlyConfirm : overrideCopy.confirm}
         pendingLabel={overrideCopy.pending}
         isPending={isPending}
         onConfirm={onConfirm}
@@ -79,6 +81,11 @@ export function PrepareAnyway({ manual = false, role, company, cap, snapshot, in
             </div>
             {manual ? (
               <p className="text-pretty">{overrideCopy.manualBound}</p>
+            ) : documentsOnly ? (
+              <p className="flex items-start gap-2 text-pretty">
+                <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <span>{overrideCopy.documentsOnlyBound}</span>
+              </p>
             ) : (
               <>
                 <p className="flex items-start gap-2 text-pretty">

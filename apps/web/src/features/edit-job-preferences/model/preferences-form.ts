@@ -40,6 +40,8 @@ export interface FormState {
   readonly relocationAccepted: boolean
   readonly sponsorshipNeeded: boolean
   readonly excludedCountries: readonly CountryCode[]
+  /** D20: countries the hiring search targets. [] searches everywhere. */
+  readonly targetCountries: readonly CountryCode[]
   readonly industries: readonly IndustryKey[]
   readonly payFloor: PayState
   readonly preferredPay: PayState
@@ -67,6 +69,7 @@ export const FIELD_ORDER: readonly FieldKey[] = [
   "workArrangement",
   "sponsorshipNeededForRelocation",
   "excludedRelocationCountries",
+  "targetCountries",
   "excludedIndustries",
   "payFloorAmount",
   "payFloorCurrency",
@@ -99,6 +102,7 @@ export function toFormState(values: JobPreferencesValues | JobPreferencesDefault
     relocationAccepted: values.relocationAccepted,
     sponsorshipNeeded: values.sponsorshipNeededForRelocation,
     excludedCountries: [...values.excludedRelocationCountries],
+    targetCountries: [...(values.targetCountries ?? [])],
     industries: [...values.excludedIndustries],
     payFloor: pay(values.payFloor),
     preferredPay: pay(values.preferredPay),
@@ -126,6 +130,7 @@ export function toSaveInput(state: FormState, baseVersion: number | null): SaveP
       relocationAccepted: state.relocationAccepted,
       sponsorshipNeededForRelocation: state.sponsorshipNeeded,
       excludedRelocationCountries: [...state.excludedCountries],
+      targetCountries: [...state.targetCountries],
       excludedIndustries: [...state.industries],
       payFloor: pay(state.payFloor, "gross"),
       preferredPay: pay(state.preferredPay, "net"),
@@ -153,6 +158,7 @@ const MESSAGE: Record<FieldKey, string> = {
   workArrangement: c.arrangement.error,
   sponsorshipNeededForRelocation: c.sponsorship.label,
   excludedRelocationCountries: c.excludedCountries.error,
+  targetCountries: c.targetCountries.error,
   excludedIndustries: c.industries.label,
   payFloorAmount: c.pay.amountError,
   payFloorCurrency: c.pay.currencyError,

@@ -75,7 +75,7 @@ export class StackPostsService {
    * verification or either pause; no outbound request, no AI, no write.
    */
   async hiringSearchInputs(): Promise<HiringSearchInputsResponse> {
-    return { hintTerms: await this.repository.hiringHints() }
+    return this.repository.hiringInputs()
   }
 
   /** Today in WAT, the latest date a verification may carry (AC 3.2). */

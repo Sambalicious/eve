@@ -194,8 +194,6 @@ describe("GET /v1/job-postings/{id}: applyAnyway and applicationId (AA-1.1, AA-1
 
   it.each([
     ["ranked", { status: "ranked" } as State],
-    ["excluded location", { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violated: ["location"] } as State],
-    ["excluded industry and location", { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violated: ["location", "industry"] } as State],
     ["technology_mismatch", { status: "skipped", skipReason: "technology_mismatch" } as State],
     ["checking", { status: "checking" } as State],
     ["not_checked", { status: "not_checked" } as State],
@@ -238,11 +236,11 @@ describe("POST /v1/applications: order of checks (AA-1, AA-2.1, AA-7.3)", () => 
   })
 
   it.each([
-    ["location", ["location"]],
     ["pay", ["pay"]],
     ["hours", ["hours"]],
     ["sponsorship", ["sponsorship"]],
-    ["industry plus location", ["location", "industry"]],
+    ["industry plus pay", ["pay", "industry"]],
+    ["location plus pay", ["location", "pay"]],
     ["commute (unknown to the check)", ["commute"]],
   ] as const)(":88 :110 an exclusion with %s is 409 override_not_allowed, even with a matching acknowledgement", async (_name, violated) => {
     const state: State = { status: "excluded", skipReason: "violated_rule", skipDetail: violated[0], violated }
@@ -268,6 +266,34 @@ describe("POST /v1/applications: order of checks (AA-1, AA-2.1, AA-7.3)", () => 
     expect((await appsFor(p.id)).length).toBe(1)
   })
 
+  it("D-A18 a location exclusion offers Prepare documents anyway, creates a manual Application, and is never queued or claimed", async () => {
+    const location: State = { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violated: ["location"] }
+    const p = await posting(location)
+    const body = await detail(p.id)
+    expect(body.applyAnyway?.decision.violatedRules).toEqual(["location"])
+    const response = await create(p.id, ack(decisionOf(location))).expect(201)
+    const application = createApplicationResponseSchema.parse(response.body).application
+    expect(application.override).toMatchObject({ status: "excluded", violatedRules: ["location"] })
+    expect(application.manualOnly).toBe(true)
+    // The submission layer refuses it: no queue, no claim, nothing counted.
+    const queued = await candidate.post(`/v1/applications/${application.id}/queue`)
+    expect(queued.status).toBe(409)
+    expect(error(queued.body).code).toBe("manual_application_only")
+    const stored = await row(application.id)
+    expect(stored.submission_state).toBeNull()
+    expect(await events(application.id)).toEqual([])
+  })
+
+  it("D-A18 recording a location override on a queued Application takes it out of the queue", async () => {
+    const ready = await readyVia({ status: "ranked" }, { submission_state: "queued", submission_kind: "automatic" })
+    expect((await row(ready.id)).submission_state).toBe("queued")
+    const location: State = { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violated: ["location"] }
+    await setState(ready.postingId, location)
+    const response = await create(ready.postingId, ack(decisionOf(location))).expect(200)
+    expect(createApplicationResponseSchema.parse(response.body).application).toMatchObject({ manualOnly: true })
+    expect(await row(ready.id)).toMatchObject({ submission_state: null, submission_kind: null })
+  })
+
   it(":135 a not_software_role posting is hidden: 409 posting_hidden", async () => {
     const p = await posting({ status: "skipped", skipReason: "not_software_role" })
     await database.db.updateTable("job_posting").set({ prefilter_skip: "not_software_role", role_family: null }).where("id", "=", p.id).execute()
@@ -289,15 +315,15 @@ describe("POST /v1/applications: order of checks (AA-1, AA-2.1, AA-7.3)", () => 
 
   it(":167 refusing an override leaves an existing Application unchanged", async () => {
     const ready = await readyVia({ status: "ranked" })
-    const location: State = { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violated: ["location"] }
-    await setState(ready.postingId, location)
+    const pay: State = { status: "excluded", skipReason: "violated_rule", skipDetail: "pay", violated: ["pay"] }
+    await setState(ready.postingId, pay)
     const before = await row(ready.id)
-    expect(error((await create(ready.postingId, ack(decisionOf(location)))).body).code).toBe("override_not_allowed")
+    expect(error((await create(ready.postingId, ack(decisionOf(pay)))).body).code).toBe("override_not_allowed")
     expect(await row(ready.id)).toEqual(before)
   })
 
   it(":176 a claimed overridable decision on a non-overridable posting is override_not_allowed, not decision_changed", async () => {
-    const p = await posting({ status: "excluded", skipReason: "violated_rule", skipDetail: "location", violated: ["location"] })
+    const p = await posting({ status: "excluded", skipReason: "violated_rule", skipDetail: "pay", violated: ["pay"] })
     expect(error((await create(p.id, ack(decisionOf(INDUSTRY)))).body).code).toBe("override_not_allowed")
   })
 

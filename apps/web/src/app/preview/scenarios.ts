@@ -647,6 +647,7 @@ export const scenarios = {
         roleFamilyTiers: Object.fromEntries(Object.keys(DEFAULT_ROLE_FAMILY_TIERS).map((k) => [k, k === "solutions_customer" ? 1 : "excluded"])) as typeof DEFAULT_ROLE_FAMILY_TIERS,
         workAuthorizedCountries: ["KE", "GB", "DE", "US", "AE", "SA", "QA", "NL", "IE", "SG"],
         excludedRelocationCountries: ["OM", "TR", "JO", "LB", "TH"],
+        targetCountries: [],
         excludedIndustries: ["adult_content", "video_games_and_gaming_platforms", "gambling", "betting", "crypto_and_web3", "weapons_and_defense", "tobacco_and_vaping"],
         emphasisThemes: ["x".repeat(60), "designing reliable payment APIs used by millions of people", "mentoring developers"],
         payFloor: { amount: "99999999.99", currency: "CHF", period: "year", basis: "gross" },

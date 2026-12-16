@@ -20,12 +20,12 @@ export const BASE_VERSION_MAX = 2_147_483_647
 /**
  * F-TM-02 (TM-B1-12): a list longer than this is a plain 400 before any
  * per-entry field error is built, so one 1 MiB body cannot produce ~100k
- * errors. Every real list is far shorter (28 countries, 7 industries, 5
+ * errors. Every real list is far shorter (30 countries, 7 industries, 5
  * levels, 3 types, 3 themes).
  */
 export const PREFERENCES_LIST_MAX = 64
 
-const LIST_FIELDS = ["workAuthorizedCountries", "excludedRelocationCountries", "excludedIndustries", "seniorityLevels", "employmentTypes", "emphasisThemes"] as const
+const LIST_FIELDS = ["workAuthorizedCountries", "excludedRelocationCountries", "targetCountries", "excludedIndustries", "seniorityLevels", "employmentTypes", "emphasisThemes"] as const
 
 export type SaveBody =
   | Readonly<{ kind: "ok"; baseVersion: number | null; values: PreferencesValues }>

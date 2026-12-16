@@ -1,6 +1,6 @@
 # EPIC-0007 current digest
 
-Status: all three phases passed their gates (QA, Security, independent code review: Phase 2 PASS at 40771bf, Phase 1 PASS at 412ee14, Phase 3 PASS at 186ae68, hardening batch PASS at 3724811 on chore/epic-0007-hardening, not pushed). Merge/deploy state: unknown (no file records a merge). Newest file date: 2026-10-28 (all files share this mtime; owner confirmations dated 2026-10-27).
+Status: all three phases passed their gates (QA, Security, independent code review: Phase 2 PASS at 40771bf, Phase 1 PASS at 412ee14, Phase 3 PASS at 186ae68, hardening batch PASS at 3724811 on chore/epic-0007-hardening, not pushed). Merge/deploy state: unknown (no file records a merge). Newest file date: 2026-12-02 (D17-D20 and the v1.34.0 contract delta are uncommitted; the gate files date from 2026-10-28).
 
 Scope: hiring-focused search links (Phase 1), "Check this job" paste (Phase 2, ships first), per-user Hiring Alert feeds and Hiring posts (Phase 3, last). Ship order: Phase 2, 1, 3 (owner-decisions.md D3).
 
@@ -10,7 +10,7 @@ Older revisions are "superseded: read only if a task names it". Paths relative t
 
 | Artifact | LATEST path | Lines | Contains |
 |---|---|---|---|
-| owner decisions | owner-decisions.md | 34 | D1-D16, binding (D12-D16 make verification per user) |
+| owner decisions | owner-decisions.md | 90 | D1-D20, binding (D12-D16 make verification per user; D17-D20 retarget the hiring links, contract v1.34.0) |
 | follow-ups | follow-ups.md | 53 | Pre-existing bugs and Low/Info findings from all gates |
 | prd | prd.r2.md | 335 | PRD with D10-D16 applied (supersedes prd.md, prd.r1.md) |
 | architecture | architecture.r2.md | 545 | Phase 3 per-Candidate verification, D4 measurement, boundaries |
@@ -31,6 +31,13 @@ Older revisions are "superseded: read only if a task names it". Paths relative t
 | hardening batch | hardening/implementation.md (52), hardening/qa-gate.md (105), hardening/security-review.md (160), hardening/code-review.md (87) | | 10 follow-up fixes; QA PASS, Security PASS, review PASS |
 
 Superseded: prd.md, prd.r1.md, architecture.md, architecture.r1.md, api-contract.md, design-spec.md, design-spec.r1.md, design-spec.r2.md, copy-deck.md, copy-deck.r1.md, copy-deck.r2.md, backend-spec.md, test-plan.md, test-plan.r1.md, test-plan-phase1.md, test-plan-phase3.md, test-plan-phase3.r1.md, test-plan-phase3.r2.md, threat-model.md.
+
+## 2026-12-02 delta (uncommitted)
+
+- **D17/D18:** the LinkedIn hiring link drops the hint clause, and once technologies are saved it drops the role clause too; the technologies carry the role. `linkedinExpression` is roughly five to seven operators instead of thirteen.
+- **D19:** the Google `q` and the Alerts query end with one negation group of the Candidate's excluded relocation countries, `-("Oman" OR ... OR "Pakistan")`. LinkedIn never carries it. `GET /v1/stack-posts/hiring-search-inputs` gains `excludedCountryTerms` (contract v1.33.0).
+- **D20:** Job Preferences gains `targetCountries`, a search-country list (EPIC-0002 D22 is the form side). When set, Google and Alerts gain the country names plus their main cities plus `remote`; LinkedIn carries no country group at all: it keeps the D17/D18 hiring phrases and technologies (revised 2026-12-10: every country variant returned no results). `hiring-search-inputs` returns the groups as `targetCountries` (contract v1.34.0). Empty means no filter, which is every row saved before v1.34.0.
+- Docs, oracles and both suites were updated; no gate has re-run on this delta yet, so treat it as **unreviewed** until QA, Security and a fresh code review cover it.
 
 ## Key decisions
 

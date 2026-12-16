@@ -4,10 +4,14 @@
 #   group-size-8 rows for hiring links.
 # Names used below:
 #   HIRING_CLAUSE = ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team")
+#   LINKEDIN_HIRING = ("we're hiring" OR "now hiring"), LINKEDIN_ROLE = the first two role phrases
+#     (D17/D18: free LinkedIn caps boolean operators, so the LinkedIn link drops the hint clause and,
+#      whenever the row has technologies, the role clause too; the technologies name the role)
 #   FRONTEND      = ("frontend engineer" OR "frontend developer" OR "front-end engineer")
 #   HINTS_ALL     = ("remote" OR "relocation" OR "visa sponsorship")
 #   A clause is quoted terms joined with " OR " inside parentheses (AC 3.2).
-#   LinkedIn joins clauses with " AND "; Google and Google Alerts join them with one space.
+#   LinkedIn joins its loosened clauses with " AND "; Google and Google Alerts join every clause
+#     with one space.
 # Parameter values are asserted after percent-decoding, plus checks that reserved characters arrive
 #   encoded (same convention as EPIC-0005 search-links.feature).
 # Role families use EPIC-0006 keys and display labels (EPIC-0006 AC-1.2). "Target Role families" are the
@@ -37,7 +41,7 @@ Feature: Hiring search links built from saved settings
     When she opens the Hiring view
     Then the "Hiring search links" section shows 1 hiring group
     And the group's LinkedIn link has the base "https://www.linkedin.com/search/results/content/"
-    And its decoded "keywords" parameter is ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") AND ("frontend engineer" OR "frontend developer" OR "front-end engineer") AND ("React" OR "TypeScript") AND ("remote" OR "relocation" OR "visa sponsorship")
+    And its decoded "keywords" parameter is ("we're hiring" OR "now hiring") AND ("React" OR "TypeScript")
     And its decoded "sortBy" parameter is "date_posted" including the double quotes
     And its decoded "datePosted" parameter is "past-week" including the double quotes
 
@@ -296,13 +300,14 @@ Feature: Hiring search links built from saved settings
     And hiring group 2 is labelled "GraphQL"
 
   @boundary @phase1 @ac-2.3 @r1
-  Scenario: Every hiring group repeats the same hiring, role and hint clauses
+  Scenario: Every hiring group repeats the same hiring clause, its own technologies and the hint clause
     Given her target Role families are Frontend only
     And she has 5 frameworks
     And her Job Preferences accept remote work only
     When she opens the Hiring view
-    Then both hiring groups' LinkedIn expressions start with the hiring clause followed by AND and the Frontend role clause
-    And both end with AND ("remote")
+    Then both hiring groups' LinkedIn expressions start with the hiring clause followed by AND and the group's technology clause
+    And no LinkedIn expression contains "remote"
+    And both query strings end with ("remote")
 
   @boundary @phase1 @ac-2.3
   Scenario: A term containing spaces stays one quoted term
@@ -318,7 +323,8 @@ Feature: Hiring search links built from saved settings
     Given her target Role families are Frontend and Backend
     And her frameworks are "React"
     When she opens the Hiring view for each of Frontend and Backend
-    Then every LinkedIn expression, Google q value and query string begins its expression with ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team")
+    Then every LinkedIn expression begins with ("we're hiring" OR "now hiring")
+    And every Google q value and query string begins with ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team")
 
   @happy @phase1 @ac-2.4
   Scenario Outline: No hiring query contains an exclusion of hiring posts
@@ -381,17 +387,49 @@ Feature: Hiring search links built from saved settings
     Then the view labels no hiring group, link or term as eligible, met, unverified or violated
     And no Eligibility result is created or changed
 
-  @happy @phase1 @ac-2.6
-  Scenario: Pay floor, hours, excluded countries, excluded industries, employment types and seniority floor add no terms
+  @happy @phase1 @ac-2.6 @ac-3.5
+  Scenario: Pay floor, hours, excluded countries, excluded industries, employment types and seniority floor add no hint terms
     Given her target Role families are Frontend only
     And her frameworks are "React"
     And her Job Preferences accept no remote work and no relocation
-    And her settings hold a pay floor of 80000 USD, hours "full-time", excluded relocation country "Russia", excluded industry "Gambling", employment type "contract" and a seniority floor of senior
+    And her settings hold a pay floor of 80000 USD, hours "full-time", excluded relocation country "Oman", excluded industry "Gambling", employment type "contract" and a seniority floor of senior
     When she opens the Hiring view
-    Then the query string is site:linkedin.com/posts ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") ("frontend engineer" OR "frontend developer" OR "front-end engineer") ("React")
-    And no link or query string contains "80000", "full-time", "Russia", "Gambling", "contract", "senior", "intern" or "junior"
+    Then the query string is site:linkedin.com/posts ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") ("frontend engineer" OR "frontend developer" OR "front-end engineer") ("React") -("Oman")
+    And the decoded LinkedIn "keywords" is ("we're hiring" OR "now hiring") AND ("React")
+    And no link or query string contains "80000", "full-time", "Gambling", "contract", "senior", "intern" or "junior"
+
+  @happy @phase1 @ac-3.5 @ac-3.2
+  Scenario: Excluded relocation countries are negated on Google, by display name, in stored order
+    Given her target Role families are Frontend only
+    And her frameworks are "React"
+    And her Job Preferences exclude relocation to Oman, India and Pakistan
+    When she opens the Hiring view
+    Then the query string ends with ("React") -("Oman" OR "India" OR "Pakistan")
+    And the decoded Google "q" contains the same negation group
+    And the decoded LinkedIn "keywords" is ("we're hiring" OR "now hiring") AND ("React")
+    And the LinkedIn link contains no country name
 
   # ── Clause rules (AC 3.2, 3.3) ──────────────────────────────
+
+  @happy @phase1 @ac-3.5 @ac-3.2
+  Scenario: Saved search countries target the links; LinkedIn keeps the technologies
+    Given her target Role families are Frontend only
+    And her frameworks are "React"
+    And her saved search countries are Saudi Arabia, United Arab Emirates and Qatar
+    And her Job Preferences accept remote work and no relocation
+    When she opens the Hiring view
+    Then the query string contains ("Saudi Arabia" OR "riyadh" OR "jeddah" OR "United Arab Emirates" OR "uae" OR "dubai" OR "abu dhabi" OR "Qatar" OR "doha" OR "remote")
+    And the decoded LinkedIn "keywords" is ("React") AND ("Saudi Arabia" OR "United Arab Emirates" OR "Qatar" OR "remote")
+    And no LinkedIn expression contains "we're hiring"
+
+  @empty-state @phase1 @ac-3.5
+  Scenario: No saved search countries leave every clause as it was
+    Given her target Role families are Frontend only
+    And her frameworks are "React"
+    And she has saved no search countries
+    When she opens the Hiring view
+    Then the decoded LinkedIn "keywords" is ("we're hiring" OR "now hiring") AND ("React")
+    And the query string is site:linkedin.com/posts ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") ("frontend engineer" OR "frontend developer" OR "front-end engineer") ("React")
 
   @happy @phase1 @ac-3.2
   Scenario: Clauses appear in the order hiring, role, technology, hint
@@ -399,7 +437,8 @@ Feature: Hiring search links built from saved settings
     And her technologies are "Go"
     And her Job Preferences accept relocation only
     When she opens the Hiring view
-    Then the decoded LinkedIn "keywords" is ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") AND ("backend engineer" OR "backend developer" OR "back-end engineer") AND ("Go") AND ("relocation")
+    Then the decoded LinkedIn "keywords" is ("we're hiring" OR "now hiring") AND ("Go")
+    And the decoded Google "q" is site:linkedin.com/posts ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") ("backend engineer" OR "backend developer" OR "back-end engineer") ("Go") ("relocation")
 
   @boundary @phase1 @ac-3.2
   Scenario: A single-phrase family gives a single-term role clause that is still quoted and parenthesised
@@ -407,7 +446,8 @@ Feature: Hiring search links built from saved settings
     And her frameworks are "React"
     And she has no Job Preferences
     When she opens the Hiring view
-    Then the decoded LinkedIn "keywords" is ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") AND ("product engineer") AND ("React")
+    Then the decoded LinkedIn "keywords" is ("we're hiring" OR "now hiring") AND ("React")
+    And the decoded Google "q" contains ("product engineer")
 
   @empty-state @phase1 @ac-3.3 @ac-3.2 @r1
   Scenario: With both technology lists empty the view shows exactly one group with no technology clause
@@ -417,7 +457,7 @@ Feature: Hiring search links built from saved settings
     When she opens the Hiring view
     Then the section shows exactly 1 hiring group
     And the group is labelled "Any technology" (C-HP-GROUP-ANY)
-    And its decoded LinkedIn "keywords" is ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") AND ("frontend engineer" OR "frontend developer" OR "front-end engineer") AND ("remote")
+    And its decoded LinkedIn "keywords" is ("we're hiring" OR "now hiring") AND ("frontend engineer" OR "frontend developer")
     And its query string is site:linkedin.com/posts ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") ("frontend engineer" OR "frontend developer" OR "front-end engineer") ("remote")
 
   @empty-state @phase1 @ac-3.3 @r1
@@ -433,7 +473,7 @@ Feature: Hiring search links built from saved settings
     Given her target Role families are Frontend only
     And she has no frameworks, no technologies and no Job Preferences
     When she opens the Hiring view
-    Then the decoded LinkedIn "keywords" is ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") AND ("frontend engineer" OR "frontend developer" OR "front-end engineer")
+    Then the decoded LinkedIn "keywords" is ("we're hiring" OR "now hiring") AND ("frontend engineer" OR "frontend developer")
 
   # ── Encoding (AC 3.1, 3.4, 3.5, 3.9) ────────────────────────
 
@@ -444,7 +484,7 @@ Feature: Hiring search links built from saved settings
     And she has no Job Preferences
     When she opens the Hiring view
     Then the raw LinkedIn "keywords" value contains "<encoded>" and no literal "<raw char>"
-    And the decoded LinkedIn "keywords" is ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") AND ("software engineer" OR "software developer") AND ("<term>")
+    And the decoded LinkedIn "keywords" is ("we're hiring" OR "now hiring") AND ("<term>")
     And the decoded Google "q" is site:linkedin.com/posts ("we're hiring" OR "we are hiring" OR "now hiring" OR "join our team") ("software engineer" OR "software developer") ("<term>")
 
     Examples:

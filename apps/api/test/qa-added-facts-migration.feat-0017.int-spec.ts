@@ -82,8 +82,9 @@ afterAll(async () => {
 })
 
 describe("QA FEAT-0017: migration 0042-added-facts, up, down, up with two Candidates", () => {
-  it("is the last registered migration and its marker is absent before it runs", async () => {
-    expect(Object.keys(ALL).at(-1)).toBe(ADDED_FACTS_MARKER)
+  it("is registered before 0043-apply-anyway-location and its marker is absent before it runs", async () => {
+    expect(Object.keys(ALL).at(-2)).toBe(ADDED_FACTS_MARKER)
+    expect(Object.keys(ALL).at(-1)).toBe("0043-apply-anyway-location")
     expect((await sql`select 1 from migration_marker where name = ${ADDED_FACTS_MARKER}`.execute(admin)).rows).toEqual([])
     expect((await sql`select 1 from pg_tables where tablename = 'application_added_fact'`.execute(admin)).rows).toEqual([])
   })
@@ -173,6 +174,8 @@ describe("QA FEAT-0017: migration 0042-added-facts, up, down, up with two Candid
   })
 
   it("down (development only): removes the table, the columns, the marker and the check's two causes; the second up succeeds and the old causes still hold", async () => {
+    // 0043 sits above 0042 after the D-A18 change, so step it off first.
+    expect((await migrator().migrateDown()).error).toBeUndefined()
     const down = await migrator().migrateDown()
     expect(down.error).toBeUndefined()
     expect((await sql`select 1 from migration_marker where name = ${ADDED_FACTS_MARKER}`.execute(admin)).rows).toEqual([])

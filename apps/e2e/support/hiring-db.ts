@@ -59,6 +59,7 @@ const FULL_PREFERENCES: Record<string, unknown> = {
   relocationAccepted: false,
   sponsorshipNeededForRelocation: true,
   excludedRelocationCountries: [],
+  targetCountries: [],
   excludedIndustries: [],
   payFloor: { amount: "5000.00", currency: "USD", period: "month", basis: "gross" },
   preferredPay: { amount: "6000.00", currency: "USD", period: "month", basis: "net" },

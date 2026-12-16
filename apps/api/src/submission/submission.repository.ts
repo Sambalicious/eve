@@ -5,6 +5,7 @@ import { sql } from "../db/sql.js"
 
 import { CandidateScope } from "../db/candidate-scope.js"
 import type { QueuedPostingDroppedDetail, SamplePostingDroppedDetail } from "@eve/contracts"
+import { overrideIsManual } from "@eve/contracts"
 
 import type { BlockedReason, BlockedSubReason, EvidenceKind, SubmissionState } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
@@ -644,8 +645,15 @@ export class SubmissionRepository {
    * v1.27.0 (EPIC-0010 PD-4.1): the Application's posting has `apply_mode = 'manual'`, or it was made from a
    * pasted description (synthetic `pasted:` requisition, manual even after its posting is gone).
    */
-  async manualOnly(trx: Db, app: Readonly<{ job_posting_id: string; requisition_id: string }>): Promise<boolean> {
+  async manualOnly(
+    trx: Db,
+    app: Readonly<{ job_posting_id: string; requisition_id: string; override_status?: "skipped" | "excluded" | null; override_violated_rules?: string[] | null }>
+  ): Promise<boolean> {
     if (app.requisition_id.startsWith("pasted:")) return true
+    // D-A18: a location override prepares documents only. Nothing is queued, claimed or sent.
+    if (app.override_status !== null && app.override_status !== undefined && app.override_violated_rules != null && overrideIsManual({ status: app.override_status, violatedRules: app.override_violated_rules })) {
+      return true
+    }
     const posting = await trx.selectFrom("job_posting").select("apply_mode").where("id", "=", app.job_posting_id).executeTakeFirst()
     return posting?.apply_mode === "manual"
   }

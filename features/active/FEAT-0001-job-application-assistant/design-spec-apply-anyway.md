@@ -143,6 +143,7 @@ Mobbin searches run: "confirmation dialog explaining a warning before proceeding
   4. `C-AA-6` (won't be sent if the decision changes) with `ShieldCheck` icon.
   5. Inline error (network only) above the footer.
   6. Footer: Cancel (existing "Cancel"), Confirm `C-AA-7`.
+- **D-A18 variant (2026-12-02)**: when the override covers a `location` violation, B2 keeps the title/lead/quote layout but replaces `C-AA-3` with `C-AA-50` ("Prepare documents without sending?"), replaces steps 3 and 4 with the single `C-AA-51` line (`ShieldCheck`, "Nothing is queued, and nothing counts toward the daily cap"), and confirms with `C-AA-52` ("Prepare documents"). The action label stays `C-AA-1`. No `CalendarClock` line, because no submission check will accept the Application.
 - **Disclosure**: none. Cap, pause and duplicate rules are not repeated here.
 - **Snapshot rule**: the dialog renders from the posting query data at the moment it opens and keeps that snapshot until it closes, so the text shown and the acknowledgement sent cannot diverge if a background refetch lands while it is open.
 - **Behaviour**: outside clicks don't close it; Escape = Cancel unless pending; while pending both buttons stay focusable with `aria-disabled` and presses are ignored.

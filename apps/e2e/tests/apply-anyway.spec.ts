@@ -3,6 +3,7 @@ import { type Page, expect, test } from "@playwright/test"
 import {
   INDUSTRY_ONLY,
   LOCATION_EXCLUDED,
+  PAY_EXCLUDED,
   RANKED,
   WEAK_SKIP,
   applicationRow,
@@ -127,15 +128,18 @@ test.describe("apply anyway (AA-1, AA-2, AA-4, AA-5)", () => {
     expect(await applicationsForPosting(posting.id)).toEqual([])
   })
 
-  test("apply-anyway:88 @AA-1.2 @AA-1.4 a non-overridable exclusion (location) shows no 'anyway' button and no 'Prepare documents'", async ({ page }) => {
+  test("D-A18 a location exclusion offers the anyway action, and its dialog says nothing is sent", async ({ page }) => {
     const posting = await seedDecidedPosting(ADA.email, LOCATION_EXCLUDED, { company: "Initech" })
     await openPosting(page, posting.id, posting.title)
-    await expect(page.getByRole("button", { name: new RegExp(`^${COPY.anyway}`) })).toHaveCount(0)
-    await expect(page.getByRole("button", { name: new RegExp(`^${COPY.prepare}`) })).toHaveCount(0)
+    await page.getByRole("button", { name: new RegExp(`^${COPY.anyway}`) }).click()
+    const dialog = page.getByRole("alertdialog", { name: "Prepare documents without sending?" })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText(/Nothing is queued, and nothing counts toward the daily cap/)).toBeVisible()
+    await expect(dialog.getByText(/may send this Application automatically/)).toHaveCount(0)
   })
 
-  test("apply-anyway:88 @AA-1.4 the api refuses a forged acknowledgement for that posting with C-AA-10 and creates nothing", async ({ page }) => {
-    const posting = await seedDecidedPosting(ADA.email, LOCATION_EXCLUDED, { company: "Forged Co" })
+  test("apply-anyway:88 @AA-1.4 a forged acknowledgement for a pay exclusion is refused with C-AA-10 and creates nothing", async ({ page }) => {
+    const posting = await seedDecidedPosting(ADA.email, PAY_EXCLUDED, { company: "Forged Co" })
     await openPosting(page, posting.id, posting.title)
     const result = await page.evaluate(async (jobPostingId) => {
       const session = await (await fetch("/v1/session", { credentials: "include" })).json()
@@ -143,7 +147,7 @@ test.describe("apply anyway (AA-1, AA-2, AA-4, AA-5)", () => {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json", "x-csrf-token": session.csrfToken },
-        body: JSON.stringify({ jobPostingId, acknowledgement: { confirmed: true, decision: { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violatedRules: ["location"] } } }),
+        body: JSON.stringify({ jobPostingId, acknowledgement: { confirmed: true, decision: { status: "excluded", skipReason: "violated_rule", skipDetail: "pay", violatedRules: ["pay"] } } }),
       })
       return { status: response.status, body: await response.json() }
     }, posting.id)

@@ -157,7 +157,7 @@ test.describe("Tenancy: each Candidate's own settings (AC 1.1, 2.2, 2.5)", () =>
     const hiring = await openAs(page, BOLA.email, { family: "fullstack" })
     await expect(hiring.linksSection().getByText(LINKS_COPY.familySingle("Backend"), { exact: true })).toBeVisible()
     const [keywords] = (await hiring.linkedinHrefs()).map((h) => decodedParam(h, "keywords")!)
-    expect(keywords).toBe(`${HIRING_CLAUSE} AND ${clause(ROLE_PHRASES.backend)} AND ("Django")`)
+    expect(keywords).toBe(`${HIRING_CLAUSE} AND ("Django")`)
     await expect(hiring.linksSection()).not.toContainText("React")
     await expect(hiring.linksSection()).not.toContainText("remote")
   })

@@ -67,6 +67,7 @@ const B_PREFERENCES = {
   relocationAccepted: true,
   sponsorshipNeededForRelocation: true,
   excludedRelocationCountries: [],
+  targetCountries: [],
   excludedIndustries: [],
   payFloor: { amount: "4000.00", currency: "EUR", period: "month", basis: "gross" },
   preferredPay: { amount: "5500.00", currency: "EUR", period: "month", basis: "net" },

@@ -19,7 +19,7 @@ import type {
   TailoredDocument,
 } from "@eve/contracts"
 import type { ApplicationListItem } from "@eve/contracts"
-import { documentDownloadPath, latestDropReasonOf, queuedPostingDroppedDetailSchema } from "@eve/contracts"
+import { documentDownloadPath, latestDropReasonOf, overrideIsManual, queuedPostingDroppedDetailSchema } from "@eve/contracts"
 import type { Selectable } from "kysely"
 
 import { ModelGateway } from "../ai/model-gateway.js"
@@ -32,7 +32,7 @@ import { expiresOn, matchesRetentionFilter, readGraceEnd } from "../records/rete
 import { ApiException } from "../http/api-exception.js"
 import { CLOCK, type Clock } from "../shared/clock.js"
 import { meaningKey } from "./line-text.js"
-import { atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "../ats/ats-score.js"
+import { atsKeywords, containsKeyword, keywordsStatedBy, normaliseForAts, scoreAts } from "../ats/ats-score.js"
 import { sentencesOf, storedDirectionQuotes } from "./company-direction.js"
 import { storedTerms } from "./blocked-claim.js"
 import { type LetterTarget, type LineKind, type PostingGuard, directionParagraphCount, dropOrphanDirection, dropUnsupportedSentences, fallBackToFactWording, hardFailCounts, isWholeParagraph, letterBlocksOnlyOnUnjudged, namesTarget, needsMeaningCheck, postingGuard, postingTerms, refusedSentence, sentencesOfLine, settleCappedLetter, validateDocument } from "./document-claims.js"
@@ -53,6 +53,9 @@ import {
   toCoverLetterContent,
   toResumeContent,
   withoutContactFacts,
+  withoutFrontendPositioning,
+  withoutDanglingOpening,
+  withLetterLeadFact,
   aliasAddedFacts,
 } from "./document-generation.js"
 import { type ContactHeader, type CoverLetterContent, type DocumentContent, type DocumentKind, type DocumentLine, type ResumeContent, plainTextOf } from "./document-model.js"
@@ -366,14 +369,11 @@ export class DocumentsService implements OnApplicationBootstrap {
     // ATS: the posting's keywords, and those the profile states with the (aliased) facts that state them.
     const keywords = atsKeywords(posting?.technologies ?? null, posting?.ats_skills ?? null, application.company)
     const profileText = sections.flatMap((section) => [section.title, ...section.facts.map((fact) => fact.text)]).join("\n")
-    const atsTargets = keywords.flatMap(({ keyword }) => {
-      // FEAT-0017: a ticked term is a keyword the added fact states, so the model can use it in a Skills line.
-      const stating = [
-        ...aliased.sections.flatMap((section) => section.facts.filter((fact) => containsKeyword(normaliseForAts(fact.text), keyword)).map((fact) => fact.id)),
-        ...aliasedAdded.facts.filter((fact) => containsKeyword(normaliseForAts(fact.text), keyword)).map((fact) => fact.alias),
-      ]
-      return stating.length > 0 ? [{ keyword, factIds: stating.slice(0, 3) }] : []
-    })
+    const atsFacts = [
+      ...aliased.sections.flatMap((section) => section.facts),
+      ...aliasedAdded.facts.map((fact) => ({ id: fact.alias, text: fact.text })),
+    ]
+    const atsTargets = keywordsStatedBy(keywords, atsFacts)
     // EPIC-0012 rule 2: the posting lends lower-case domain wording, never evidence. Gaps are keywords the
     // posting asks for and the profile does not state; a pasted posting has none until evaluated (risk R2).
     const normalisedProfile = normaliseForAts(profileText)
@@ -397,7 +397,7 @@ export class DocumentsService implements OnApplicationBootstrap {
     const result = await this.gateway.generateObject({
       purpose: GENERATION_PURPOSE,
       system: generationSystemPrompt({ ...this.flags, addedFacts: aliasedAdded.facts.length > 0 }),
-      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections), atsTargets, direction, aliasedAdded.facts),
+      prompt: buildGenerationPrompt(aliased.sections, target, emphasisThemes(aliased.sections, posting?.posting_text ?? ""), atsTargets, direction, aliasedAdded.facts),
       schema: generatedDocumentsSchema,
       maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       tier: "documents",
@@ -417,11 +417,18 @@ export class DocumentsService implements OnApplicationBootstrap {
       await this.repository.markFailed(id, result.failure, now())
       return "failed"
     }
-    const generated = resolveFactIds(result.object, (alias) => {
+    const resolved = resolveFactIds(result.object, (alias) => {
       // FEAT-0017: the added facts' aliases continue the profile's numbering; anything else is a profile alias.
       const added = aliasedAdded.realId(alias)
       return added === alias ? aliased.realId(alias) : added
     })
+    // Owner rule (2026-12-03): the prompt asks for no frontend positioning; this makes it hold when the model disobeys.
+    // Experience headings are not passed through, so a real title stays as its fact states it.
+    const generated = {
+      ...resolved,
+      resume: { ...resolved.resume, summary: resolved.resume.summary.map(withoutFrontendPositioning) },
+      coverLetter: { paragraphs: resolved.coverLetter.paragraphs.map(withoutFrontendPositioning) },
+    }
     // FEAT-0017: the validation side. A one-liner is appended as a fact of its own role's section, so its support text
     // holds the role heading and `withRoleHeadings` prints it under the role the Candidate picked; one synthetic,
     // titleless Skills section holds the skill-only facts, so the term alone is their support text.
@@ -447,7 +454,12 @@ export class DocumentsService implements OnApplicationBootstrap {
     const moved = keepBulletsUnderTheirRole(withHeadings, effective.citable, claimSections)
     // FEAT-0017: a skill-only citation outside a Skills line or a skill-only letter paragraph is stripped before it can
     // block; a line left with no ids is dropped, so nothing untrue is waved through and the hard fail stays the backstop.
-    const stripped = stripMisplacedSkillOnly(moved, toCoverLetterContent(generated.coverLetter, target))
+    // Owner rule (2026-12-03): a letter paragraph never opens with "It runs..." about a subject the facts name.
+    const namedLetter = { ...generated.coverLetter, paragraphs: generated.coverLetter.paragraphs.map((line) => withoutDanglingOpening(line, (factId) => wording.get(factId) ?? "")) }
+    // Owner rule (2026-12-16): the factory paragraph leads in the fact's own words, so a refused first sentence
+    // cannot leave its orphaned "It runs continuously ..." behind.
+    const ledLetter = { ...namedLetter, paragraphs: withLetterLeadFact(namedLetter.paragraphs, wording) }
+    const stripped = stripMisplacedSkillOnly(moved, toCoverLetterContent(ledLetter, target))
     if (stripped.stripped > 0) this.logger.log(JSON.stringify({ event: "documents.skill_only_stripped", applicationId: id, count: stripped.stripped }))
     const draftResume = stripped.resume
     const draftLetter = stripped.letter
@@ -711,7 +723,11 @@ export function summaryOf(row: Selectable<ApplicationTable>, graceEnd: LocalDate
     requisitionId: row.requisition_id,
     applicationUrl: publicLink(row.application_url),
     pastedDescription,
-    manualOnly: pastedDescription || manualPostings.has(row.job_posting_id),
+    // D-A18: a location override is a manual application too; its documents are prepared, nothing is sent.
+    manualOnly:
+      pastedDescription ||
+      manualPostings.has(row.job_posting_id) ||
+      (override !== null && override.status !== null && overrideIsManual({ status: override.status, violatedRules: override.violatedRules ?? [] })),
     state: row.state,
     careerProfileVersion: row.career_profile_version,
     blockedDocument: row.blocked_document,

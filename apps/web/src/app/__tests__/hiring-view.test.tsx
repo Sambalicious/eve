@@ -805,7 +805,7 @@ function holdHintTerms() {
   server.use(
     http.get(HIRING_SEARCH_INPUTS_PATH, async () => {
       await gate
-      return HttpResponse.json({ hintTerms: [] })
+      return HttpResponse.json({ hintTerms: [], excludedCountryTerms: [], targetCountries: [] })
     })
   )
   return () => release()

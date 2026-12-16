@@ -23,7 +23,15 @@ import { TestClock } from "./support/test-clock.js"
  * path, an extra key (the schema is strict) or a reordered term fails here.
  */
 const HIRING_SEARCH_INPUTS_PATH = "/v1/stack-posts/hiring-search-inputs"
-const responseSchema = z.object({ hintTerms: z.array(z.enum(["remote", "relocation", "visa sponsorship"])).max(3) }).strict()
+const responseSchema = z
+  .object({
+    hintTerms: z.array(z.enum(["remote", "relocation", "visa sponsorship"])).max(3),
+    excludedCountryTerms: z.array(z.string().min(1).max(64)).max(60),
+    targetCountries: z.array(z.object({ name: z.string().min(1).max(64), terms: z.array(z.string().min(1).max(64)).max(20) }).strict()).max(30),
+  })
+  .strict()
+/** D19: the 0018 operator row excludes these five countries, by display name. */
+const OWNER_EXCLUDED = ["Oman", "Turkey", "Jordan", "Lebanon", "Thailand"]
 
 const BOLA_SUB = "200000000000000000707"
 const BOLA_EMAIL = "bola.qa@example.test"
@@ -96,7 +104,7 @@ describe("session (hiring-view.feature @permission @ac-1.3)", () => {
 
   it("a GET needs no CSRF token (safe method) and ignores unknown query parameters", async () => {
     const response = await new Browser(app, google).http().get(`${HIRING_SEARCH_INPUTS_PATH}?family=backend&candidate=${bolaId}`).set("cookie", ada.cookie).expect(200)
-    expect(responseSchema.parse(response.body)).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"] })
+    expect(responseSchema.parse(response.body)).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"], excludedCountryTerms: OWNER_EXCLUDED, targetCountries: [] })
   })
 })
 
@@ -119,9 +127,10 @@ describe("hint terms from the caller's own Job Preferences (AC 2.5)", () => {
     expect(await hints(ada)).toEqual(expected)
   })
 
-  it("a Candidate with no Job Preferences row gets 200 { hintTerms: [] }", async () => {
+  it("a Candidate with no Job Preferences row gets 200 with both lists empty", async () => {
     expect(await database.db.selectFrom("job_preferences").select("candidate_id").where("candidate_id", "=", bolaId).execute()).toEqual([])
     expect(await hints(bola)).toEqual([])
+    expect(responseSchema.parse((await bola.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body)).toEqual({ hintTerms: [], excludedCountryTerms: [], targetCountries: [] })
   })
 
   it.each([
@@ -139,9 +148,16 @@ describe("hint terms from the caller's own Job Preferences (AC 2.5)", () => {
     expect(await hints(bola)).toEqual(["remote"])
   })
 
-  it("the response never echoes other preference values (pay floor, countries, industries)", async () => {
+  it("the excluded relocation countries come back by display name, in stored order", async () => {
+    expect(responseSchema.parse((await ada.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).excludedCountryTerms).toEqual(OWNER_EXCLUDED)
+    await replacePrefs(database.operatorId, { ...(operatorPrefs as Record<string, unknown>), excludedRelocationCountries: ["TH", "IN", "PK"] })
+    expect(responseSchema.parse((await ada.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).excludedCountryTerms).toEqual(["Thailand", "India", "Pakistan"])
+  })
+
+  it("the response never echoes the rest of the preference values (pay floor, industries, codes, time zones)", async () => {
     const body = JSON.stringify((await ada.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body)
-    for (const leaked of ["payFloor", "2000", "gambling", "OM", "NG", "Africa/Lagos"]) expect(body).not.toContain(leaked)
+    for (const leaked of ["payFloor", "2000", "gambling", "\"OM\"", "\"NG\"", "Africa/Lagos", "\"IN\"", "\"PK\""]) expect(body).not.toContain(leaked)
+    expect(Object.keys(JSON.parse(body)).sort()).toEqual(["excludedCountryTerms", "hintTerms", "targetCountries"])
   })
 })
 

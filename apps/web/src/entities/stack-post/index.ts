@@ -21,7 +21,7 @@ export {
   stackPostsQueryKey,
   stackPostsQueryOptions,
 } from "./model/stack-post-query"
-export { hiringHintTermsQueryKey, hiringHintTermsQueryOptions } from "./model/hiring-search-inputs-query"
+export { hiringSearchInputsQueryKey, hiringSearchInputsQueryOptions } from "./model/hiring-search-inputs-query"
 export {
   registerAlertFeed,
   removeAlertFeed,

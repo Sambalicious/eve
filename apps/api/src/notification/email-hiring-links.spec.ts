@@ -11,7 +11,9 @@ import { type DailySummaryInput, type StackPostsSection, renderDailySummary } fr
 const BASE = "https://dashboard.test"
 const INTRO_FRONTEND = "Past-week search hints for Frontend roles. Some results won't fit, and Eve can't check pay, hours or sponsorship from them."
 const NO_FAMILY = "Hiring searches need job titles, and Other has none. Choose another role family in your job criteria."
-const HIRING = '("we\'re hiring" OR "we are hiring" OR "now hiring" OR "join our team")'
+/** D17/D18: the LinkedIn link keeps two hiring phrases and the technology clause, and no role or hint clause. */
+const HIRING_LINKEDIN = '("we\'re hiring" OR "now hiring")'
+const FRONTEND_LI = '("frontend engineer" OR "frontend developer")'
 const FRONTEND = '("frontend engineer" OR "frontend developer" OR "front-end engineer")'
 const ALL_HINTS = hiringHintTerms({ remoteAccepted: true, relocationAccepted: true, sponsorshipNeededForRelocation: true })
 
@@ -82,11 +84,12 @@ describe("rendered hiring links part (daily-summary-hiring.feature @phase1)", ()
     expect(title).toBeLessThan(text.indexOf("\n\nSpend\n"))
   })
 
-  it("names the first target family and uses its role clause", () => {
+  it("names the first target family and its Google link uses the role clause", () => {
     const { text, html } = render(hiringLinksPart(["backend", "fullstack", "senior_frontend"], ["React"], [], []))
     expect(text).toContain(INTRO_FRONTEND)
     expect(html).toContain("Past-week search hints for Frontend roles. Some results won&#39;t fit, and Eve can&#39;t check pay, hours or sponsorship from them.")
-    for (const href of linksIn(text, "LinkedIn posts").slice(1)) expect(new URL(href).searchParams.get("keywords")).toContain(FRONTEND)
+    const hiringText = text.slice(text.indexOf("Hiring search links"))
+    for (const href of linksIn(hiringText, "Google posts")) expect(new URL(href).searchParams.get("q")).toContain(FRONTEND)
   })
 
   it("one group labelled by its terms with one LinkedIn and one Google link, the AC 3.4 keywords, and no query string", () => {
@@ -98,12 +101,22 @@ describe("rendered hiring links part (daily-summary-hiring.feature @phase1)", ()
     const google = linksIn(hiringText, "Google posts")
     expect(linkedin).toHaveLength(1)
     expect(google).toHaveLength(1)
-    expect(new URL(linkedin[0]!).searchParams.get("keywords")).toBe(`${HIRING} AND ${FRONTEND} AND ("React" OR "TypeScript") AND ("remote" OR "relocation" OR "visa sponsorship")`)
+    expect(new URL(linkedin[0]!).searchParams.get("keywords")).toBe(`${HIRING_LINKEDIN} AND ("React" OR "TypeScript")`)
     expect(new URL(google[0]!).searchParams.get("q")!.startsWith("site:linkedin.com/posts ")).toBe(true)
     expect(linksIn(hiringText, "Google articles")).toEqual([])
     // No plain-text Google Alerts query string: "site:" appears only inside an encoded link.
     expect(text).not.toContain("site:linkedin.com/posts (")
     expect(html).not.toContain("site:linkedin.com/posts (")
+  })
+
+  it("D19: the Google link and the query string negate the excluded countries; the LinkedIn link does not", () => {
+    const expected = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: [], excludedCountryTerms: ["Oman", "India"] })[0]!
+    const { text } = render(hiringLinksPart(["senior_frontend"], ["React"], [], [], ["Oman", "India"]))
+    const hiringText = text.slice(text.indexOf("Hiring search links"))
+    expect(linksIn(hiringText, "Google posts")).toEqual([expected.google])
+    expect(linksIn(hiringText, "LinkedIn posts")).toEqual([expected.linkedin])
+    expect(decodeURIComponent(new URL(linksIn(hiringText, "Google posts")[0]!).searchParams.get("q")!)).toContain(' -("Oman" OR "India")')
+    expect(decodeURIComponent(new URL(linksIn(hiringText, "LinkedIn posts")[0]!).searchParams.get("keywords")!)).not.toContain("Oman")
   })
 
   it("links to the Hiring view for other families, in HTML and plain text", () => {
@@ -135,7 +148,7 @@ describe("rendered hiring links part (daily-summary-hiring.feature @phase1)", ()
     const { text } = render(hiringLinksPart(["senior_frontend"], [], [], []), { groups: [] })
     const hiringText = text.slice(text.indexOf("Hiring search links"))
     expect(hiringText).toContain("\nAny technology\nLinkedIn posts: ")
-    expect(new URL(linksIn(hiringText, "LinkedIn posts")[0]!).searchParams.get("keywords")).toBe(`${HIRING} AND ${FRONTEND}`)
+    expect(new URL(linksIn(hiringText, "LinkedIn posts")[0]!).searchParams.get("keywords")).toBe(`${HIRING_LINKEDIN} AND ${FRONTEND_LI}`)
   })
 
   it('every linkedin.com and google.com hiring link opens in a new tab with rel "noopener noreferrer"', () => {

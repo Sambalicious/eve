@@ -45,6 +45,9 @@ export const hiringCopy = {
   hintsLabel: "Plus any of",
   /** C-HP-HINTS-VALUE: AC 2.5 order, unquoted, joined by ", ". */
   hintsValue: (terms: readonly string[]) => terms.join(", "),
+  /** C-HP-LINKEDIN-CAP (D17): the LinkedIn link carries fewer terms than the Google one. */
+  linkedinCap:
+    "LinkedIn's own search limits how many terms a link can carry, so the LinkedIn posts links use fewer terms than the Google ones.",
   /** C-HP-GROUP-ANY. */
   groupAny: "Any technology",
   /** C-HP-ANYTECH-NOTE. */

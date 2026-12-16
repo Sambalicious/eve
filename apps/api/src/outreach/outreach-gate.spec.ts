@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import type { StoredSection } from "../db/schema.js"
 import { POSTING_TEXT_LIMIT } from "../documents/document-generation.js"
 import { OUTREACH_SYSTEM_PROMPT, buildOutreachPrompt } from "./outreach.service.js"
-
 /**
  * QA gate, EPIC-0014. Behaviours in gherkin/outreach-truth-rule.feature that no other suite exercises:
  * the language instruction (AC 3.4) and the posting truncation (AC 2.2, "the way Tailored Documents
@@ -32,6 +31,36 @@ describe("outreach-truth-rule.feature, AC 3.4: a posting in another language sti
   })
 })
 
+describe("unslop: the note reads like a person wrote it", () => {
+  it("asks for plain, human wording without AI tells", () => {
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/the unslop rules/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/No em dashes/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/leverage/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/not just X, but Y/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/force ideas into threes/)
+  })
+
+  it("asks for an argument, not a restatement of the resume (owner bar, 2026-12-03)", () => {
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/The message argues, the resume lists/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/never in the same words/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/Do not list the stack or the tools/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/A number appears only where it carries the point, once/)
+  })
+
+  it("leads with the software factory over a UI-patterns metric (owner, 2026-12-03)", () => {
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/that fact leads the first statement even when it is not in <posting_keywords>/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/a software factory that runs continuously on a virtual machine/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/ahead of a shared UI patterns or component conventions metric/)
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/call the work AI-assisted product development/)
+  })
+
+  it("asks for a plain no, without filler (owner, 2026-12-03)", () => {
+    const referral = buildOutreachPrompt({ sections: [SECTION], target: { company: "Northwind Labs", roleTitle: "Senior Frontend Engineer" }, kind: "referral_request", postingText: "Build design systems." })
+    expect(referral).toMatch(/says in plain words that a no is fine/)
+    expect(referral).toMatch(/referring me for \{role_phrase\} at \{company_phrase\}/)
+  })
+})
+
 describe("outreach-truth-rule.feature, AC 2.2: the posting text is truncated the way Tailored Documents truncate it", () => {
   it("sends at most the documents' posting limit, and nothing after it", () => {
     const head = "Procuramos um engenheiro frontend sénior. ".repeat(10)
@@ -52,7 +81,7 @@ describe("outreach-truth-rule.feature, AC 2.2: data held elsewhere never reaches
   it("builds the prompt from the aliased facts, the role and company, the kind, the budget and the posting only", () => {
     const text = prompt("Build design systems.")
     const blocks = [...text.matchAll(/<(\w+)>/g)].map((match) => match[1])
-    expect(blocks).toEqual(["career_profile", "emphasis", "target", "kind", "budget", "posting"])
+    expect(blocks).toEqual(["career_profile", "emphasis", "posting_keywords", "target", "kind", "budget", "posting"])
     expect(postingBlock(text)).toBe("Build design systems.")
     expect(text).toContain("Senior Frontend Engineer at Northwind Labs")
   })

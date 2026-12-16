@@ -55,7 +55,18 @@ export const ROLE_PHRASES: Readonly<Record<Family, readonly string[]>> = {
   other: [],
 }
 
-export type HintPrefs = Readonly<{ remoteAccepted: boolean; relocationAccepted: boolean; sponsorshipNeededForRelocation: boolean }>
+export type HintPrefs = Readonly<{
+  remoteAccepted: boolean
+  relocationAccepted: boolean
+  sponsorshipNeededForRelocation: boolean
+  /** D20: ISO codes the hiring search targets. Omitted or [] searches everywhere. */
+  targetCountries?: readonly string[]
+  /** D19: ISO codes the links negate. Omitted leaves the stored list as it is. */
+  excludedRelocationCountries?: readonly string[]
+}>
+
+/** D20: one searched country by display name, with the city terms Google quotes. LinkedIn quotes the name only. */
+export type TargetCountry = Readonly<{ name: string; terms: readonly string[] }>
 export type HintTerm = "remote" | "relocation" | "visa sponsorship"
 
 /** AC 2.5. `null` = no Job Preferences row. */
@@ -75,6 +86,10 @@ export function hiringFamilies(targets: readonly Family[]): Family[] {
 
 export const clause = (list: readonly string[]): string => (list.length === 0 ? "" : `(${list.map((t) => `"${t}"`).join(" OR ")})`)
 export const HIRING_CLAUSE = clause(HIRING_PHRASES)
+/** D17/D18: the LinkedIn query keeps two hiring phrases and the technology clause, and no role
+ * or hint clause. With no technology the two-phrase role clause keeps the search focused. */
+export const LINKEDIN_HIRING_PHRASES = ["we're hiring", "now hiring"] as const
+const LINKEDIN_ROLE_PHRASES = 2
 
 /** Contract decision C-1: encodeURIComponent plus ' → %27. */
 export const enc = (value: string): string => encodeURIComponent(value).replace(/'/g, "%27")
@@ -89,18 +104,33 @@ export type ExpectedGroup = Readonly<{
   google: string
 }>
 
-export function expectedHiringGroups(input: { family: Family; frameworks: readonly string[]; technologies: readonly string[]; hints: readonly HintTerm[] }): ExpectedGroup[] {
+export function expectedHiringGroups(input: {
+  family: Family
+  frameworks: readonly string[]
+  technologies: readonly string[]
+  hints: readonly HintTerm[]
+  /** D19: display names negated on Google and Google Alerts, never on LinkedIn. */
+  excludedCountries?: readonly string[]
+  /** D20: searched countries; the group also carries "remote" when it is a hint. */
+  targetCountries?: readonly TargetCountry[]
+}): ExpectedGroup[] {
   const phrases = ROLE_PHRASES[input.family]
   if (phrases.length === 0) return []
   const terms = [...input.frameworks, ...input.technologies]
   const chunks: string[][] = []
   if (terms.length === 0) chunks.push([])
   for (let i = 0; i < terms.length; i += HIRING_GROUP) chunks.push(terms.slice(i, i + HIRING_GROUP))
+  const targets = input.targetCountries ?? []
+  const remote = input.hints.includes("remote") ? ["remote"] : []
+  const googleCountry = targets.length === 0 ? "" : clause([...targets.flatMap((t) => [t.name, ...t.terms]), ...remote])
   return chunks.map((chunk) => {
-    const clauses = [HIRING_CLAUSE, clause(phrases), clause(chunk), clause(input.hints)].filter(Boolean)
-    const linkedinExpression = clauses.join(" AND ")
+    const clauses = [HIRING_CLAUSE, clause(phrases), clause(chunk), clause(input.hints), googleCountry].filter(Boolean)
+    // D20 revision (2026-12-10): LinkedIn carries no country group; any country clause returned "No results found".
+    const linkedinClauses = [clause(LINKEDIN_HIRING_PHRASES), clause(chunk.length === 0 ? phrases.slice(0, LINKEDIN_ROLE_PHRASES) : chunk)].filter(Boolean)
+    const linkedinExpression = linkedinClauses.join(" AND ")
     const googleExpression = clauses.join(" ")
-    const alertsQuery = `site:linkedin.com/posts ${googleExpression}`
+    const excluded = input.excludedCountries ?? []
+    const alertsQuery = `site:linkedin.com/posts ${googleExpression}${excluded.length === 0 ? "" : ` -(${excluded.map((c) => `"${c}"`).join(" OR ")})`}`
     return {
       label: chunk.join(", "),
       terms: chunk,

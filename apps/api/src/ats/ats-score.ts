@@ -98,6 +98,28 @@ export function atsKeywords(
   return out
 }
 
+/** A posting keyword the Career Profile states, with the ids of the facts that state it. */
+export type StatedKeyword = Readonly<{ keyword: string; factIds: readonly string[] }>
+
+/** How many facts one keyword lists in a prompt: enough to choose from, few enough to keep the choice focused. */
+const STATED_FACTS_PER_KEYWORD = 3
+
+/**
+ * The posting's keywords that the given facts state, each with up to three of
+ * those facts. The documents prompt and the outreach prompt both select from
+ * this list, so a message and a resume for the same job lead with the same
+ * posting's requirements instead of the same profile facts every time.
+ */
+export function keywordsStatedBy(
+  keywords: readonly AtsKeyword[],
+  facts: ReadonlyArray<Readonly<{ id: string; text: string }>>
+): StatedKeyword[] {
+  return keywords.flatMap(({ keyword }) => {
+    const factIds = facts.filter((fact) => containsKeyword(normaliseForAts(fact.text), keyword)).map((fact) => fact.id)
+    return factIds.length > 0 ? [{ keyword, factIds: factIds.slice(0, STATED_FACTS_PER_KEYWORD) }] : []
+  })
+}
+
 /** Keywords by group, in first-seen order. */
 function groupsOf(keywords: readonly AtsKeyword[]): AtsKeyword[][] {
   const groups = new Map<string, AtsKeyword[]>()

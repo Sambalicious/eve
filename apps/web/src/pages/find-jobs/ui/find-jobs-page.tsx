@@ -34,7 +34,7 @@ import {
   alertFeedsQueryOptions,
   hiringAlertFeedsQueryOptions,
   hiringCopy as h,
-  hiringHintTermsQueryOptions,
+  hiringSearchInputsQueryOptions,
   hiringPostsQueryOptions,
   readPageParam,
   stackPostsCopy as c,
@@ -531,7 +531,7 @@ function useHiringSearchLinks(): {
   const family = targets ? resolveHiringFamily(targets, requested) : null
   // The no-family empty state reads nothing more (design-spec r1 H2, AC 3.7).
   const hints = useQuery({
-    ...hiringHintTermsQueryOptions(),
+    ...hiringSearchInputsQueryOptions(),
     enabled: family !== null,
   })
 
@@ -546,12 +546,14 @@ function useHiringSearchLinks(): {
       families: hiringFamilies(criteria.data.targetRoleFamilies),
       family,
       phrases: ROLE_FAMILY_HIRING_PHRASES[family],
-      hintTerms: hints.data,
+      hintTerms: hints.data.hintTerms,
       groups: buildHiringSearchGroups({
         family,
         frameworks: criteria.data.frameworks,
         technologies: criteria.data.technologies,
-        hintTerms: hints.data,
+        hintTerms: hints.data.hintTerms,
+        excludedCountryTerms: hints.data.excludedCountryTerms,
+        targetCountries: hints.data.targetCountries,
       }),
     }
   }, [criteria.data, criteria.isError, family, hints.data, hints.isError])

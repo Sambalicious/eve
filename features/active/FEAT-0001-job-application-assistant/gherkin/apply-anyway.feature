@@ -97,14 +97,24 @@ Feature: Apply anyway with bounds and consent
 
     Examples:
       | violated rules        | first rule  |
-      | location              | location    |
       | sponsorship           | sponsorship |
       | pay                   | pay         |
       | hours                 | hours       |
-      | industry, location    | industry    |
       | industry, sponsorship | industry    |
       | industry, pay         | industry    |
       | industry, hours       | industry    |
+
+  @happy @AA-1.2 @D-A18
+  Scenario: A location exclusion is overridable for a manual application only
+    Given the visible Job Posting "Frontend Engineer at Initech" with requisition ID "IN-21" is excluded with violated rules "location"
+    And no Application exists for requisition "IN-21"
+    When the Candidate opens the posting detail
+    Then the posting detail offers the action C-AA-1 ("Prepare documents anyway")
+    And the override dialog says the documents are prepared without sending
+    When a create request for requisition "IN-21" arrives with the acknowledgement status "excluded", skip reason "violated_rule", skip detail "location" and violated rules "location"
+    Then an Application exists for requisition "IN-21"
+    And its manual-only flag is set
+    And it is never queued, claimed or submitted
 
   @sad @AA-1.2 @AA-1.4
   Scenario: An exclusion that includes a rule unknown to the override check is not overridable

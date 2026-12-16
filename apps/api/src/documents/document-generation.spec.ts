@@ -8,6 +8,9 @@ import {
   generationSystemPrompt,
   aliasFacts,
   withoutEmDashes,
+  withoutFrontendPositioning,
+  withoutDanglingOpening,
+  withLetterLeadFact,
   withRoleHeadings,
   buildGenerationPrompt,
   emphasisThemes,
@@ -230,6 +233,25 @@ describe("emphasis themes (AC 5.4) only where facts support them", () => {
     const without = [{ ...SECTIONS[0]!, facts: SECTIONS[0]!.facts.filter((fact) => fact.id !== "F3") }]
     expect(buildGenerationPrompt(without, POSTING, emphasisThemes(without))).not.toMatch(/mentoring/i)
   })
+
+  it("leaves out a theme this posting does not ask for", () => {
+    expect(emphasisThemes(SECTIONS, "Build a new product from scratch.")).toEqual([{ theme: "building from scratch to production", factIds: ["F1"] }])
+  })
+
+  it("keeps the theme the posting asks for", () => {
+    expect(emphasisThemes(SECTIONS, "You will mentor junior engineers.")).toEqual([{ theme: "mentoring developers", factIds: ["F3"] }])
+  })
+
+  it("keeps every supported theme when there is no posting text to match", () => {
+    expect(emphasisThemes(SECTIONS, "")).toHaveLength(3)
+  })
+
+  it("tells the model the posting decides what leads, not a theme kept from every application", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/a theme is listed only when this posting asks for it/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/lead with this posting/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/every summary line must cite a fact listed in <ats_keywords> or <emphasis>/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/must not lead with the same facts/i)
+  })
 })
 
 describe("model output to structured content", () => {
@@ -294,6 +316,43 @@ describe("model output to structured content", () => {
     expect(toCoverLetterContent({ paragraphs: [] }, { ...POSTING, roleTitle: null }).opening).toBe("I am applying for this role at Globex.")
   })
 
+  it("asks for a 4 to 6 paragraph letter that argues instead of repeating the resume (owner bar, 2026-12-03)", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/4 to 6/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/about 350 to 500 words/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/The letter argues, the resume lists/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/never in the same words/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Do not list the stack or the tools again/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Do not walk through every role/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/4 to 6 separate paragraphs/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Never merge the letter into one paragraph/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/first body sentence must stand alone/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/never begin a paragraph with It, This, That, They or Such/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/open it with the software factory/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Never begin a paragraph with 'I also'/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/cuts product delivery time/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/That paragraph goes first in the body/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/every sentence stays inside the wording of its cited facts/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Never write a paragraph that lists technologies or skills/)
+  })
+
+  it("leads with the AI-assisted delivery workflow, not CI/CD (owner, 2026-12-03)", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/A fact that describes designing, deploying or leading an AI-assisted or agentic delivery workflow/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/outranks CI\/CD setup/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Never make CI\/CD setup or zero-downtime deployment the first summary line/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/call it AI-assisted product development/i)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/lead with the design or deploy one/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/write AI-assisted product development instead of listing both/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/make it the letter's main evidence paragraph/)
+  })
+
+  it("keeps frontend out of the summary and the letter body, but leaves real titles alone (owner, 2026-12-03)", () => {
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Never write frontend, front-end or front end in the summary/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Do not introduce the Candidate in the summary as a frontend engineer/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/Never write frontend, front-end or front end in the cover letter body/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/A real job title in an experience heading stays as its fact states it/)
+    expect(GENERATION_SYSTEM_PROMPT).toMatch(/write the concrete work it names/)
+  })
+
   it("the prompt tells the model never to name the employer or role, and to write body paragraphs only (SEC-403 r2)", () => {
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/never name the employer or the role/i)
     expect(GENERATION_SYSTEM_PROMPT).toMatch(/body paragraphs only/i)
@@ -336,6 +395,23 @@ describe("repair wave 2: control characters are invalid model output (SEC-407)",
       coverLetter: { paragraphs: [{ text: "I built it.", factIds: ["F1"] }] },
     }
     expect(generatedDocumentsSchema.safeParse(output).success).toBe(true)
+  })
+
+  // A Skills line groups the profile's skill groups and every term added for this job, so it restates
+  // more than eight facts. The old cap refused that valid line as `invalid_output` on every regenerate.
+  it("a Skills line may cite the nine added terms it names", () => {
+    const factIds = Array.from({ length: 9 }, (_, index) => `added:s:${index}`)
+    const output = {
+      resume: {
+        summary: [],
+        experience: [],
+        skills: [{ text: "Data modeling, debugging, monitoring, design systems, application security, identity and access management, compliance, pipelines and analytics", factIds }],
+        education: [],
+      },
+      coverLetter: { paragraphs: [{ text: "I built it.", factIds: ["F1"] }] },
+    }
+    expect(generatedDocumentsSchema.safeParse(output).success).toBe(true)
+    expect(generatedDocumentsSchema.safeParse({ ...output, resume: { ...output.resume, skills: [{ ...output.resume.skills[0], factIds: Array.from({ length: 33 }, (_, index) => `added:s:${index}`) }] } }).success).toBe(false)
   })
 })
 
@@ -467,6 +543,88 @@ describe("role headings from the approved profile", () => {
     const resume = withRoleHeadings(mixed, [SECTIONS[0]!, EDU])
     expect(resume.experience[0]?.role).toBeUndefined()
     expect(resume.educationRoles).toEqual([null])
+  })
+})
+
+describe("withLetterLeadFact (owner rule, 2026-12-16)", () => {
+  const factory = "Built a software factory that runs continuously on a virtual machine and turns PRDs and about 200 Jira tickets into testable product increments. It takes work through AI-assisted product development, security audit and QA, and cuts product delivery time."
+  const facts = new Map([
+    ["F1", "Mentored 3 engineers through code reviews and pairing sessions."],
+    ["F5", factory],
+  ])
+
+  it("puts the whole factory fact first in the first person and drops a paragraph that cites it", () => {
+    const out = withLetterLeadFact(
+      [
+        { text: "It runs continuously on a virtual machine. It cuts product delivery time.", factIds: ["F5"] },
+        { text: "I mentored 3 engineers.", factIds: ["F1"] },
+      ],
+      facts
+    )
+    expect(out).toEqual([
+      { text: `I built${factory.slice(5)}`, factIds: ["F5"] },
+      { text: "I mentored 3 engineers.", factIds: ["F1"] },
+    ])
+  })
+
+  it("drops a paragraph citing an added fact with the same wording, and anchors once", () => {
+    const both = new Map([...facts, ["added:o:1", factory]])
+    const out = withLetterLeadFact([{ text: "It runs continuously.", factIds: ["added:o:1"] }], both)
+    expect(out).toEqual([{ text: `I built${factory.slice(5)}`, factIds: ["F5"] }])
+  })
+
+  it("leaves the letter alone when the profile holds no factory fact", () => {
+    const paragraphs = [{ text: "I mentored 3 engineers.", factIds: ["F1"] }]
+    expect(withLetterLeadFact(paragraphs, new Map([["F1", "Mentored 3 engineers."]]))).toEqual(paragraphs)
+  })
+})
+
+describe("withoutDanglingOpening (owner rule, 2026-12-03)", () => {
+  const facts = new Map([
+    ["factory", "Built a software factory that runs continuously on a virtual machine and turns PRDs and about 200 Jira tickets into testable product increments."],
+    ["workflow", "Led the development of human-in-the-loop agentic coding workflow across 3 squads."],
+    ["plain", "Cut production crashes by 25%."],
+  ])
+  const factText = (id: string) => facts.get(id) ?? ""
+
+  it.each([
+    ["It runs continuously on a virtual machine and turns PRDs into increments.", ["factory"], "The software factory runs continuously on a virtual machine and turns PRDs into increments."],
+    ["This moves work through AI-assisted product development.", ["factory"], "The software factory moves work through AI-assisted product development."],
+    ["They ran across 3 squads.", ["workflow"], "The agentic coding workflow ran across 3 squads."],
+  ])("names the subject for %j", (text, factIds, expected) => {
+    expect(withoutDanglingOpening({ text, factIds }, factText).text).toBe(expected)
+  })
+
+  it("leaves a pronoun alone when no cited fact names its subject, and keeps factIds", () => {
+    const line = { text: "It cut crashes by 25%.", factIds: ["plain"] }
+    expect(withoutDanglingOpening(line, factText)).toBe(line)
+    expect(withoutDanglingOpening({ text: "I led the workflow.", factIds: ["workflow"] }, factText).text).toBe("I led the workflow.")
+  })
+})
+
+describe("withoutFrontendPositioning (owner rule, 2026-12-03)", () => {
+  it.each([
+    ["Product-minded frontend and AI engineering lead who ships production software", "Product-minded AI engineering lead who ships production software"],
+    ["Owned frontend performance and reliability", "Owned performance and reliability"],
+    ["The primary frontend partner to product, backend and testing", "The primary partner to product, backend and testing"],
+    ["Coordinated frontend, backend and testing teams", "Coordinated backend and testing teams"],
+    ["Coordinated AI-assisted frontend and backend development", "Coordinated AI-assisted backend development"],
+    ["Built the front end foundation", "Built the foundation"],
+    ["Front-end work", "work"],
+  ])("strips %j", (text, expected) => {
+    expect(withoutFrontendPositioning({ text }).text).toBe(expected)
+  })
+
+  it("leaves a line without the label alone, keeps factIds, and is idempotent", () => {
+    const line = { text: "Led the platform team.", factIds: ["F1"] }
+    expect(withoutFrontendPositioning(line)).toBe(line)
+    const once = withoutFrontendPositioning({ text: "Owned frontend performance", factIds: ["F2"] })
+    expect(once).toEqual({ text: "Owned performance", factIds: ["F2"] })
+    expect(withoutFrontendPositioning(once)).toBe(once)
+  })
+
+  it("never empties a line that was only the label", () => {
+    expect(withoutFrontendPositioning({ text: "Frontend" }).text).toBe("Frontend")
   })
 })
 

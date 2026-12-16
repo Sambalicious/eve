@@ -167,8 +167,8 @@ test.describe("Role title phrases (AC 2.1)", () => {
     const bolaPage = await (await browser.newContext()).newPage()
     const bola = await openAs(bolaPage, BOLA.email, { family: "fullstack" })
     for (const view of [ada, bola]) {
-      const keywords = decodedParam((await view.linkedinHrefs())[0]!, "keywords")!
-      expect(keywords.split(" AND ")[1]).toBe(FULLSTACK)
+      expect((await view.alertsQueries())[0]).toContain(FULLSTACK)
+      expect(decodedParam((await view.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe('("React")')
     }
     await bolaPage.context().close()
   })
@@ -192,7 +192,8 @@ test.describe("Family choice (AC 2.2)", () => {
     await setHiringInputs(ADA.email, { families: ["backend", "fullstack"], frameworks: ["React"], prefs: null })
     const hiring = await openAs(page, ADA.email)
     await expect(hiring.familySelect()).toHaveValue("fullstack")
-    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe(FULLSTACK)
+    expect((await hiring.alertsQueries())[0]).toContain(FULLSTACK)
+    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe('("React")')
   })
 
   test("HSL-12 choosing a family sets family=<key> with history replace, keeps view=hiring, rebuilds the groups and sends no request", async ({ page }) => {
@@ -206,8 +207,8 @@ test.describe("Family choice (AC 2.2)", () => {
     await expect(page).toHaveURL(/[?&]family=backend(&|$)/)
     // EPIC-0011 FJ: Find jobs is one screen with no tabs, so no view param; the family choice keeps the page.
     expect(new URL(page.url()).pathname).toBe("/find-jobs")
-    await expect.poll(async () => decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe(BACKEND)
-    for (const href of await hiring.linkedinHrefs()) expect(decodedParam(href, "keywords")).toContain(BACKEND)
+    await expect.poll(async () => (await hiring.alertsQueries())[0]).toContain(BACKEND)
+    for (const query of await hiring.alertsQueries()) expect(query).toContain(BACKEND)
     await expect(page.getByRole("status").filter({ hasText: LINKS_COPY.liveFamily("Backend") })).toHaveCount(1)
     await page.waitForTimeout(500)
     expect(requests.map((r) => r.url())).toEqual([])
@@ -218,7 +219,7 @@ test.describe("Family choice (AC 2.2)", () => {
     await setHiringInputs(ADA.email, { families: ["senior_frontend", "fullstack"], frameworks: ["React"] })
     const hiring = await openAs(page, ADA.email, { family: "fullstack" })
     await expect(hiring.familySelect()).toHaveValue("fullstack")
-    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toContain(FULLSTACK)
+    expect((await hiring.alertsQueries())[0]).toContain(FULLSTACK)
   })
 
   test("HSL-14 switching families twice makes no request to the Eve API or to any other host", async ({ page }) => {
@@ -280,7 +281,7 @@ test.describe("Family choice (AC 2.2)", () => {
     await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: ["React"] })
     await hiring.openWith({ family: "backend" })
     await expect(hiring.linksSection().getByText(LINKS_COPY.familySingle("Frontend"), { exact: true })).toBeVisible()
-    for (const href of await hiring.linkedinHrefs()) expect(decodedParam(href, "keywords")).not.toContain("backend engineer")
+    for (const query of await hiring.alertsQueries()) expect(query).not.toContain("backend engineer")
   })
 })
 
@@ -288,7 +289,7 @@ test.describe("Technology groups of 4 (AC 2.3, D4)", () => {
   test("HSL-20 terms are Frameworks then Technologies in saved order and entered form", async ({ page }) => {
     await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: ["nestjs", "React"], technologies: ["postgreSQL", "AWS"], prefs: null })
     const hiring = await openAs(page, ADA.email)
-    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[2]).toBe('("nestjs" OR "React" OR "postgreSQL" OR "AWS")')
+    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe('("nestjs" OR "React" OR "postgreSQL" OR "AWS")')
   })
 
   test("HSL-21 a group is labelled by its terms joined with \", \"", async ({ page }) => {
@@ -359,15 +360,17 @@ test.describe("Technology groups of 4 (AC 2.3, D4)", () => {
     await hiring.waitForGroups(2)
     for (const href of await hiring.linkedinHrefs()) {
       const keywords = decodedParam(href, "keywords")!
-      expect(keywords.startsWith(`${HIRING_CLAUSE} AND ${FRONTEND}`)).toBe(true)
-      expect(keywords.endsWith(' AND ("remote")')).toBe(true)
+      // D18: the LinkedIn search names the technologies, so it carries no role or hint clause.
+      expect(keywords.startsWith(`${HIRING_CLAUSE} AND (`)).toBe(true)
+      expect(keywords).not.toContain('"remote"')
     }
+    for (const query of await hiring.alertsQueries()) expect(query.endsWith(' ("remote")')).toBe(true)
   })
 
   test("HSL-26 a term with spaces stays one quoted term", async ({ page }) => {
     await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: [], technologies: ["Google Cloud", "React Native"], prefs: null })
     const hiring = await openAs(page, ADA.email)
-    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[2]).toBe('("Google Cloud" OR "React Native")')
+    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe('("Google Cloud" OR "React Native")')
   })
 })
 
@@ -450,13 +453,15 @@ test.describe("Clause rules and empty technology lists (AC 3.2, 3.3)", () => {
   test("HSL-33 clauses are in the order hiring, role, technology, hint", async ({ page }) => {
     await setHiringInputs(ADA.email, { families: ["backend"], technologies: ["Go"], prefs: { remoteAccepted: false, relocationAccepted: true, sponsorshipNeededForRelocation: false } })
     const hiring = await openAs(page, ADA.email)
-    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe(`${HIRING_CLAUSE} AND ${BACKEND} AND ("Go") AND ("relocation")`)
+    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe(`${HIRING_CLAUSE} AND ("Go")`)
+    expect(decodedParam((await hiring.googleHrefs())[0]!, "q")).toBe(`site:linkedin.com/posts ${HIRING_CLAUSE} ${BACKEND} ("Go") ("relocation")`)
   })
 
   test("HSL-34 a single-phrase family gives a quoted, parenthesised single-term clause", async ({ page }) => {
     await setHiringInputs(ADA.email, { families: ["product_engineering"], frameworks: ["React"], prefs: null })
     const hiring = await openAs(page, ADA.email)
-    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe(`${HIRING_CLAUSE} AND ("product engineer") AND ("React")`)
+    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe(`${HIRING_CLAUSE} AND ("React")`)
+    expect((await hiring.alertsQueries())[0]).toContain('("product engineer")')
   })
 
   test("HSL-35 both lists empty: exactly one \"Any technology\" group with no technology clause, and the C-HP-ANYTECH-NOTE linking to Settings", async ({ page }) => {
@@ -464,7 +469,7 @@ test.describe("Clause rules and empty technology lists (AC 3.2, 3.3)", () => {
     const hiring = await openAs(page, ADA.email)
     await hiring.waitForGroups(1)
     await expect(hiring.groups().first()).toContainText(LINKS_COPY.groupAny)
-    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe(`${HIRING_CLAUSE} AND ${FRONTEND} AND ("remote")`)
+    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe(`${HIRING_CLAUSE} AND ${FRONTEND}`)
     expect(await hiring.alertsQueries()).toEqual([`site:linkedin.com/posts ${HIRING_CLAUSE} ${FRONTEND} ("remote")`])
     // QA-P1-T-06: the note's paragraph also holds the C-HP-ANYTECH-NOTE-LINK link, so its text is note + " " + link.
     const note = hiring.linksSection().locator("p").filter({ hasText: LINKS_COPY.anyTechNote })
@@ -477,6 +482,43 @@ test.describe("Clause rules and empty technology lists (AC 3.2, 3.3)", () => {
     await setHiringInputs(ADA.email, { families: ["senior_frontend"], frameworks: [], technologies: [], prefs: null })
     const hiring = await openAs(page, ADA.email)
     expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe(`${HIRING_CLAUSE} AND ${FRONTEND}`)
+  })
+})
+
+test.describe("Searched countries (D20)", () => {
+  const TARGETS = [
+    { name: "Saudi Arabia", terms: ["riyadh", "jeddah"] },
+    { name: "United Arab Emirates", terms: ["uae", "dubai", "abu dhabi"] },
+    { name: "Qatar", terms: ["doha"] },
+  ]
+
+  test("HSL-44 saved search countries add one positive group with cities, and LinkedIn keeps the technologies", async ({ page }) => {
+    await setHiringInputs(ADA.email, {
+      families: ["senior_frontend"],
+      frameworks: ["React"],
+      prefs: { ...ALL_HINTS, targetCountries: ["SA", "AE", "QA"], excludedRelocationCountries: [] },
+    })
+    const hiring = await openAs(page, ADA.email)
+    await hiring.waitForGroups(1)
+    const [expected] = expectedHiringGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hints: hintTerms(ALL_HINTS), targetCountries: TARGETS })
+    expect(await hiring.googleHrefs()).toEqual([expected!.google])
+    expect(await hiring.alertsQueries()).toEqual([expected!.alertsQuery])
+    expect(decodedParam((await hiring.googleHrefs())[0]!, "q")).toContain('("Saudi Arabia" OR "riyadh" OR "jeddah" OR "United Arab Emirates" OR "uae" OR "dubai" OR "abu dhabi" OR "Qatar" OR "doha" OR "remote")')
+    expect(await hiring.linkedinHrefs()).toEqual([expected!.linkedin])
+    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")).toBe('("we\'re hiring" OR "now hiring") AND ("React")')
+  })
+
+  test("HSL-45 saving no search countries leaves every clause as it was", async ({ page }) => {
+    await setHiringInputs(ADA.email, {
+      families: ["senior_frontend"],
+      frameworks: ["React"],
+      prefs: { ...ALL_HINTS, targetCountries: [], excludedRelocationCountries: [] },
+    })
+    const hiring = await openAs(page, ADA.email)
+    await hiring.waitForGroups(1)
+    const [expected] = expectedHiringGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hints: hintTerms(ALL_HINTS) })
+    expect(await hiring.linkedinHrefs()).toEqual([expected!.linkedin])
+    expect(await hiring.googleHrefs()).toEqual([expected!.google])
   })
 })
 
@@ -495,7 +537,7 @@ test.describe("Encoding (AC 3.4, 3.5, 3.6, 3.9)", () => {
       expect(raw).toContain(encoded)
       expect(raw).not.toContain(rawChar)
       const role = clause(ROLE_PHRASES.software_engineering)
-      expect(decodedParam(li, "keywords")).toBe(`${HIRING_CLAUSE} AND ${role} AND ("${term}")`)
+      expect(decodedParam(li, "keywords")).toBe(`${HIRING_CLAUSE} AND ("${term}")`)
       expect(decodedParam((await hiring.googleHrefs())[0]!, "q")).toBe(`site:linkedin.com/posts ${HIRING_CLAUSE} ${role} ("${term}")`)
     })
   }
@@ -584,7 +626,8 @@ test.describe("Freshness (AC 3.8)", () => {
     await hiring.waitForGroups(1)
     await saveCriteria(page, session.csrfToken, { targetRoleFamilies: ["backend"] })
     await hiring.openWith()
-    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe(BACKEND)
+    expect((await hiring.alertsQueries())[0]).toContain(BACKEND)
+    expect(decodedParam((await hiring.linkedinHrefs())[0]!, "keywords")!.split(" AND ")[1]).toBe('("React")')
   })
 
   test("HSL-42c after Job Preferences change to relocation only the hint clause is (\"relocation\")", async ({ page }) => {

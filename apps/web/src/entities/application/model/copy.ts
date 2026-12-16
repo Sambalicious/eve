@@ -116,6 +116,13 @@ export const overrideCopy = {
   manualBound: "Eve never sends or queues a manual application. The documents use only facts from your profile, as always.",
   manualConfirm: "Prepare documents",
   manualActionLabel: "Prepare documents",
+  /**
+   * D-A18: a location override prepares documents and nothing else. The dialog must not promise a
+   * send, because no submission check will ever accept the Application.
+   */
+  documentsOnlyTitle: "Prepare documents without sending?",
+  documentsOnlyBound: "Eve prepares both documents and you apply on the employer's site. Nothing is queued, and nothing counts toward the daily cap.",
+  documentsOnlyConfirm: "Prepare documents",
   /** C-AA-4 `posting.anyway.dialog.reasonLead`. */
   reasonLead: "You're overriding this reason:",
   /** C-AA-5 `posting.anyway.dialog.autoSend`: `{cap}` from `SubmissionStatus.cap`; the deck's no-cap form while it is unknown. */

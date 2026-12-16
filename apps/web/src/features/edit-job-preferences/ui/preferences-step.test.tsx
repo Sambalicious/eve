@@ -85,6 +85,20 @@ describe("Wizard step 3 (PreferencesStep)", () => {
     expect(screen.getByRole("button", { name: "Remove South Africa" })).toBeVisible()
   })
 
+  it("D22 the Hiring search section saves the chosen search countries", async () => {
+    const { api, user } = await openStep()
+    expect(screen.getByText("Hiring search")).toBeVisible()
+    await chooseHome(user, "Kenya")
+    await fillPay(user)
+    await user.click(screen.getByRole("button", { name: "Countries to search" }))
+    await user.click(await screen.findByRole("option", { name: "Saudi Arabia" }))
+    await user.click(await screen.findByRole("option", { name: "United Arab Emirates" }))
+    await user.keyboard("{Escape}")
+    await user.click(screen.getByRole("button", { name: "Save and continue" }))
+    await waitFor(() => expect(api.puts).toHaveLength(1))
+    expect((api.puts[0] as { values: { targetCountries: string[] } }).values.targetCountries).toEqual(["SA", "AE"])
+  })
+
   it(":618 the first save sends baseVersion null, creates version 1 and advances with no toast", async () => {
     const { api, onSaved, user } = await openStep()
     await chooseHome(user, "Kenya")

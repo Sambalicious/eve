@@ -183,6 +183,7 @@ function ReadyBody({
             </>
           )}
         </dl>
+        <p className="text-xs text-muted-foreground">{h.linkedinCap}</p>
       </div>
 
       {anyTechnology && (

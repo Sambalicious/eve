@@ -5,7 +5,7 @@ import { COUNTRY_NAME, COUNTRY_OPTIONS, countryName, CURRENCY_NAME, currencyOpti
 
 /** copy-deck.r6 "Names in the Job Preferences form" (B1-CW-1): pinned, never read from Intl at run time. */
 describe("pinned names", () => {
-  it("has a name for exactly the 28 supported countries, TR as Turkey", () => {
+  it("has a name for exactly the 30 supported countries, TR as Turkey", () => {
     expect(Object.keys(COUNTRY_NAME).sort()).toEqual(Object.keys(SUPPORTED_COUNTRIES).sort())
     expect(countryName("TR")).toBe("Turkey")
     expect(countryName("GB")).toBe("United Kingdom")

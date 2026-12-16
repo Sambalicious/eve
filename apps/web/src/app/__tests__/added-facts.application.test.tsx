@@ -25,7 +25,8 @@ import {
   skillOnlyFact,
 } from "@/shared/testing/added-facts-fixtures"
 import { createAddedFactsApi } from "@/shared/testing/added-facts-api"
-import { apiErrorResponse, rankedPosting, server, strongMatch, submission, tailoredDocument } from "@/shared/testing"
+import { apiErrorResponse, rankedPosting, readyApplication, server, strongMatch, submission, tailoredDocument } from "@/shared/testing"
+import { advance } from "./career-setup-helpers"
 import { openDocuments } from "./documents-helpers"
 
 const ATS = { score: 62, total: 9, matched: ["React", "TypeScript"], missing: [], gaps: ["Figma", "design systems"] }
@@ -673,5 +674,53 @@ describe("FEAT-0017 stale notice, the lift and the Match panel", () => {
     const card = heading.closest("[data-slot='card']") as HTMLElement
     expect(within(card).getByText("Figma")).toBeVisible()
     expect(within(card).getByText("Set up GitHub Actions CI/CD pipelines at Acme")).toBeVisible()
+  })
+})
+
+/**
+ * A generated resume is the only source of gap terms, so the tick list exists only once generation
+ * finishes. The view embedded in the detail changes then; the standalone read must follow it without a
+ * page reload, or the ATS card keeps the pre-generation view (no checkboxes, no "Add N skills").
+ */
+describe("FEAT-0017 ATS card: the tick list follows generation", () => {
+  it("shows the gap terms once the documents finish, without reloading the page", async () => {
+    const before = addedFactsView({ postingGaps: { available: false, terms: [] } })
+    const after = addedFactsView({ postingGaps: { available: true, terms: ["Figma"] } })
+    const app = readyApplication({
+      id: ADDED_APPLICATION_ID,
+      state: "prepared",
+      careerProfileVersion: null,
+      documents: [],
+      addedFacts: before,
+    })
+    const added = createAddedFactsApi({ views: { [ADDED_APPLICATION_ID]: before } })
+    server.use(...added.handlers)
+    const { user } = openDocuments(
+      `/applications/${app.id}`,
+      {
+        applications: [app],
+        nextGeneration: (current) => {
+          added.state.views[ADDED_APPLICATION_ID] = after
+          return {
+            ...current,
+            state: "documents_ready",
+            careerProfileVersion: 1,
+            documents: [
+              { ...tailoredDocument(current.id, "resume"), ats: ATS },
+              tailoredDocument(current.id, "cover_letter"),
+            ],
+            addedFacts: after,
+          }
+        },
+      },
+      { fakeTimers: true }
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Generate documents" }))
+    await advance(5000)
+
+    const card = await atsCard()
+    expect(await within(card).findByRole("checkbox", { name: "Figma, I have used this" })).toBeVisible()
+    expect(within(card).getByText("Tick the ones you have used.")).toBeVisible()
   })
 })

@@ -30,6 +30,7 @@ export type Decision = Readonly<{ status: "ranked" | "skipped" | "excluded"; ski
 export const WEAK_SKIP: Decision = { status: "skipped", skipReason: "weak_core_match", skipDetail: null, violatedRules: [] }
 export const INDUSTRY_ONLY: Decision = { status: "excluded", skipReason: "violated_rule", skipDetail: "industry", violatedRules: ["industry"] }
 export const LOCATION_EXCLUDED: Decision = { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violatedRules: ["location"] }
+export const PAY_EXCLUDED: Decision = { status: "excluded", skipReason: "violated_rule", skipDetail: "pay", violatedRules: ["pay"] }
 export const RANKED: Decision = { status: "ranked", skipReason: null, skipDetail: null, violatedRules: [] }
 
 export type SeededPosting = Readonly<{ id: string; title: string; company: string; requisition: string }>

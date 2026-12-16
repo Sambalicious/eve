@@ -18,6 +18,7 @@ const VALUES: PreferencesValues = {
   relocationAccepted: true,
   sponsorshipNeededForRelocation: true,
   excludedRelocationCountries: [],
+  targetCountries: [],
   excludedIndustries: [],
   payFloor: { amount: "4000.00", currency: "EUR", period: "month", basis: "gross" },
   preferredPay: { amount: "5500.00", currency: "EUR", period: "month", basis: "net" },
@@ -42,7 +43,7 @@ describe("parseSaveBody: bounds before validation (F-TM-01, F-TM-02)", () => {
     expect(parseSaveBody({ baseVersion: 1e300, values: VALUES })).toEqual({ kind: "bad_request" })
   })
 
-  it.each(["workAuthorizedCountries", "excludedRelocationCountries", "excludedIndustries", "seniorityLevels", "employmentTypes", "emphasisThemes"])(
+  it.each(["workAuthorizedCountries", "excludedRelocationCountries", "targetCountries", "excludedIndustries", "seniorityLevels", "employmentTypes", "emphasisThemes"])(
     "F-TM-02: %s longer than the list cap is a plain 400 before any per-entry error is built",
     (field) => {
       const long = Array.from({ length: PREFERENCES_LIST_MAX + 1 }, () => 123)

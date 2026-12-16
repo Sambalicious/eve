@@ -135,6 +135,7 @@ Char limits are hard maximums for the rendered string with typical worst values:
 | C-HP-TITLES-VALUE | Fact value | ≥ 1 family | {phrases} | — | HSL role phrase table | — | Confirmed: each phrase in straight double quotes, joined by ", ", nothing added. |
 | C-HP-HINTS-LABEL | Fact label | ≥ 1 hint term | Plus any of | 11 | — | — | Reads as "the search also wants one of these words". |
 | C-HP-HINTS-VALUE | Fact value | ≥ 1 hint term | {terms} | — | HSL hint-term scenarios | — | Confirmed: AC 2.5 order, unquoted, joined by ", ". |
+| C-HP-LINKEDIN-CAP | Note under the facts | ≥ 1 family (D17, D18) | LinkedIn's own search limits how many terms a link can carry, so the LinkedIn posts links use fewer terms than the Google ones. | 128 | — | — | New in D17. Explains why the LinkedIn link drops the hint clause and, when technologies are saved, the role clause. Muted, no icon. |
 | C-HP-GROUP-ANY | Group label, page and email | both lists empty | Any technology | 14 | HSL and DSH: "labelled with the copy for slot C-HP-GROUP-ANY" | C-HP-GROUP-ANY | |
 | C-HP-ANYTECH-NOTE | Note | both lists empty | No frameworks or technologies saved, so these links match any technology. | 73 | HSL: "the note for slot C-HP-NO-TECH" | C-HP-NO-TECH | 11 words. |
 | C-HP-ANYTECH-NOTE-LINK | Note link | both lists empty | Add job criteria | 16 | same | part of C-HP-NO-TECH | Same text as C-SP-LINKS-EMPTY-ACTION. To `/settings#job-criteria`. |

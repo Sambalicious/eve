@@ -94,8 +94,9 @@ describe("applicationOverride: applies and notAppliesReason (apply-anyway.featur
   })
 
   it("TM-F-03: a stored decision that is not overridable never applies, even when it equals the current one", () => {
-    const location = stored({ override_status: "excluded", override_skip_reason: "violated_rule", override_skip_detail: "location", override_violated_rules: ["location"] })
-    expect(applicationOverride(location, posting({ decision: { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violatedRules: ["location"] } }))).toMatchObject({ applies: false, notAppliesReason: "decision_changed" })
+    // D-A18: location is overridable (manual-only), so a rule outside {industry, location} is the example.
+    const pay = stored({ override_status: "excluded", override_skip_reason: "violated_rule", override_skip_detail: "pay", override_violated_rules: ["pay"] })
+    expect(applicationOverride(pay, posting({ decision: { status: "excluded", skipReason: "violated_rule", skipDetail: "pay", violatedRules: ["pay"] } }))).toMatchObject({ applies: false, notAppliesReason: "decision_changed" })
   })
 
   it("violated rules compare as sets (:237, :354)", () => {

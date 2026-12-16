@@ -109,16 +109,28 @@ describe("AA-1.1 / AA-4.1: an overridable posting offers 'Prepare documents anyw
   })
 })
 
+describe("D-A18: a location exclusion prepares documents and never sends", () => {
+  it("offers the action, and the dialog says nothing is queued or counted", async () => {
+    const posting = excluded(["location"])
+    const { user } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
+    await user.click(await screen.findByRole("button", { name: NAME }))
+    const dialog = await screen.findByRole("alertdialog", { name: "Prepare documents without sending?" })
+    expect(within(dialog).getByText(/Nothing is queued, and nothing counts toward the daily cap/)).toBeVisible()
+    expect(within(dialog).queryByText(/may send this Application automatically/i)).not.toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Prepare documents" })).toBeVisible()
+    expect(within(dialog).queryByRole("button", { name: "Prepare anyway" })).not.toBeInTheDocument()
+  })
+})
+
 describe("AA-1.2: no 'anyway' action when the server does not offer it", () => {
   it.each([
-    ["location", ["location"]],
     ["sponsorship", ["sponsorship"]],
     ["pay", ["pay"]],
     ["hours", ["hours"]],
-    ["industry and location", ["industry", "location"]],
     ["industry and sponsorship", ["industry", "sponsorship"]],
     ["industry and pay", ["industry", "pay"]],
     ["industry and hours", ["industry", "hours"]],
+    ["location and pay", ["location", "pay"]],
   ])("excluded with %s", async (_label, violated) => {
     const posting = excluded(violated)
     openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
@@ -400,7 +412,7 @@ describe("AA-7.2: every refusal shows its own message, reloads the posting, no g
     const posting = skipped("weak_core_match")
     const { user, discovery } = openDocuments(`/postings/${posting.id}`, {}, { discovery: { postings: [posting] } })
     const dialog = await openDialog(user)
-    discovery.state.postings = [excluded(["location"], { id: posting.id })]
+    discovery.state.postings = [excluded(["pay"], { id: posting.id })]
     await user.click(within(dialog).getByRole("button", { name: "Prepare anyway" }))
     expect(await findPanel()).toHaveTextContent(C_AA_10)
     await waitFor(() => expect(screen.queryByRole("button", { name: NAME })).not.toBeInTheDocument())

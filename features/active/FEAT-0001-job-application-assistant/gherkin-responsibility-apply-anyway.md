@@ -17,14 +17,15 @@ Test layers:
 | 44 | An overridable posting offers "Prepare documents anyway" | Both | BE: `JobPostingDetail.applyAnyway` non-null with the decision. FE: shows `C-AA-1` and the reason line from it | BE-http, FE-comp | pending | pending |
 | 59 | Confirming the dialog creates an Application with the override | Both | `POST /v1/applications` step 11, stored decision; FE navigates to detail with badge | BE-http, BE-int, E2E | pending | pending |
 | 78 | Unverified rules with violated industry stay overridable | BE | `violatedRules` counts `violated` only; `applyAnyway.decision.violatedRules = ["industry"]` | BE-unit, BE-http | pending | pending |
-| 88 | Exclusion with any non-industry violated rule is not overridable | Both | create step 6 `409 override_not_allowed` (8 examples); `applyAnyway: null`; FE hides button | BE-http, FE-comp | pending | pending |
+| 88 | Exclusion with a violated rule outside {industry, location} is not overridable | Both | create step 6 `409 override_not_allowed` (7 examples); `applyAnyway: null`; FE hides button | BE-http, FE-comp | pending | pending
+| 88 (D-A18) | A location exclusion is overridable for a manual application only | Both | `isOverridableDecision` accepts `{location}` and `{industry, location}`; `applyAnyway` non-null; create 201 with the override; `manualOnly` true and the queue route refuses; FE uses `C-AA-50` to `C-AA-52` | BE-unit, BE-http, BE-int, FE-comp | pending | pending |
 | 110 | Exclusion with a rule unknown to the check is not overridable | BE | `violatedRules` free-string array; step 6 | BE-http | pending | pending |
 | 120 | A skip that is not a weak Match is not overridable | Both | step 6 for `technology_mismatch`, `unsupported_application_system`; `applyAnyway: null` | BE-http, FE-comp | pending | pending |
 | 135 | Not-software-role posting refused as hidden | BE | step 3 `409 posting_hidden` | BE-http | pending | pending |
 | 142 | Posting still being checked or couldn't be checked | Both | step 4 `409 application_not_eligible` incl. `not_checked`; `applyAnyway: null` | BE-http, FE-comp | pending | pending |
 | 159 | Hidden overridable posting refused with posting_hidden | BE | step 3 before step 6 | BE-http | pending | pending |
-| 167 | Refusing an override leaves an existing Application unchanged | BE | step 6 writes nothing | BE-int | pending | pending |
-| 176 | Claimed overridable decision for a non-overridable posting | BE | step 6 before step 8 | BE-http | pending | pending |
+| 167 | Refusing an override leaves an existing Application unchanged | BE | step 6 writes nothing (pay used since D-A18) | BE-int | pending | pending |
+| 176 | Claimed overridable decision for a non-overridable posting | BE | step 6 before step 8 (pay used since D-A18) | BE-http | pending | pending |
 | 185 | Override never changes posting status, reason, rank or tab | BE | create writes only `application` | BE-int | pending | pending |
 | 194 | Ranked posting creates a normal Application, no acknowledgement | Both | step 5, `override: null`; FE shows `C-DOC-11`, no dialog | BE-http, FE-comp | pending | pending |
 | 209 | Skipped posting without acknowledgement refused | BE | step 7 `409 override_acknowledgement_missing` | BE-http | pending | pending |

@@ -14,6 +14,7 @@ import {
   type OverrideDecision,
   overrideDecisionSchema,
   overrideDecisionsEqual,
+  overrideIsManual,
   queuedPostingDroppedDetailSchema,
   removeFromQueuePath,
   sampleResultSchema,
@@ -55,13 +56,28 @@ describe("v1.24.0 isOverridableDecision (AA-1.1, AA-1.2)", () => {
     expect(isOverridableDecision(decision({ violatedRules: ["industry"] }))).toBe(false)
   })
 
-  it.each([["location"], ["sponsorship"], ["pay"], ["hours"], ["seniority"], ["employment_type"], ["commute"]])("an exclusion for %s alone is not overridable", (rule) => {
+  it.each([["sponsorship"], ["pay"], ["hours"], ["seniority"], ["employment_type"], ["commute"]])("an exclusion for %s alone is not overridable", (rule) => {
     expect(isOverridableDecision(excluded([rule]))).toBe(false)
   })
 
-  it.each([["location"], ["sponsorship"], ["pay"], ["hours"], ["commute"]])("industry together with %s is not overridable", (rule) => {
+  it.each([["sponsorship"], ["pay"], ["hours"], ["commute"]])("industry together with %s is not overridable", (rule) => {
     expect(isOverridableDecision(excluded(["industry", rule]))).toBe(false)
     expect(isOverridableDecision(excluded([rule, "industry"]))).toBe(false)
+  })
+
+  it("D-A18 (2026-12-02): an exclusion for location is overridable, and its Application is manual", () => {
+    const location = excluded(["location"])
+    expect(isOverridableDecision(location)).toBe(true)
+    expect(overrideIsManual(location)).toBe(true)
+    expect(overrideIsManual(excluded(["industry", "location"]))).toBe(true)
+    expect(overrideIsManual(excluded(["industry"]))).toBe(false)
+    expect(overrideIsManual({ status: "skipped", skipReason: "weak_core_match", skipDetail: null, violatedRules: [] })).toBe(false)
+  })
+
+  it("D-A18: industry together with location is overridable; every other pair still is not", () => {
+    expect(isOverridableDecision(excluded(["industry", "location"]))).toBe(true)
+    expect(isOverridableDecision(excluded(["location", "industry"]))).toBe(true)
+    expect(isOverridableDecision(excluded(["industry", "location", "pay"]))).toBe(false)
   })
 
   it("an exclusion with no violated rule, or not for violated_rule, is not overridable", () => {

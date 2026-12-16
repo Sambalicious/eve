@@ -26,6 +26,28 @@ export const hiringSearchInputsResponseSchema = z
   .object({
     /** In AC 2.5 order, unique. [] when the Candidate has no Job Preferences row or it cannot be read. */
     hintTerms: z.array(hiringHintTermSchema).max(3),
+    /**
+     * v1.33.0 (FEAT-0007 D19): the excluded relocation countries, by display name ("Oman"), in stored
+     * order, unique. [] when none, when there is no Job Preferences row, or when it cannot be
+     * read. Google links negate them; LinkedIn links never do.
+     */
+    excludedCountryTerms: z.array(z.string().min(1).max(64)).max(60),
+    /**
+     * v1.34.0 (FEAT-0007 D20): the countries the search targets, by display name and the
+     * city names each contributes, in saved order. [] searches everywhere.
+     */
+    targetCountries: z
+      .array(
+        z
+          .object({
+            /** Display name the LinkedIn link quotes. */
+            name: z.string().min(1).max(64),
+            /** Display name plus city names the Google link quotes. */
+            terms: z.array(z.string().min(1).max(64)).max(20),
+          })
+          .strict()
+      )
+      .max(30),
   })
   .strict()
 export type HiringSearchInputsResponse = z.infer<typeof hiringSearchInputsResponseSchema>

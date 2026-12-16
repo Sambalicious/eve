@@ -5,6 +5,7 @@
 export {
   buildHiringBroadSearch,
   buildHiringSearchGroups,
+  HIRING_EXCLUDED_COUNTRIES_MAX,
   HIRING_SEARCH_INPUTS_PATH,
   hiringFamilies,
   hiringHintTerms,

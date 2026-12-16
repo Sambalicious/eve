@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto"
 
 import { Injectable } from "@nestjs/common"
-import { ALERT_FEED_LIMIT, type HiringHintTerm, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
+import { ALERT_FEED_LIMIT, STACK_POSTS_PAGE_SIZE } from "@eve/contracts"
 import { sql } from "../db/sql.js"
 
 import { applyTransactionTimeouts, transactionTimeouts } from "../db/transaction-timeouts.js"
 import type { AlertFeedFailureCode, Database } from "../db/schema.js"
 import { type CandidateTx, TenantDatabase } from "../db/tenant-database.js"
-import { hiringHintsIn } from "./hiring-hints.js"
+import { type HiringSearchInputs, hiringInputsIn } from "./hiring-hints.js"
 import type { CandidateStackPost, MatchCriteria } from "./stack-post-builder.js"
 
 export type VerificationRow = Readonly<{ verifiedOn: string; verificationBasis: string; updatedAt: Date }>
@@ -95,9 +95,9 @@ export async function takeFeedRegistrationLock(trx: CandidateTx, candidateId: st
 export class StackPostsRepository {
   constructor(private readonly tenant: TenantDatabase) {}
 
-  /** EPIC-0007 Phase 1: the scope Candidate's hiring hint terms, in one `CandidateTx`. Reads only. */
-  async hiringHints(): Promise<HiringHintTerm[]> {
-    return this.tenant.run((trx, candidateId) => hiringHintsIn(trx, candidateId))
+  /** EPIC-0007 Phase 1, D19: the scope Candidate's hint terms and excluded countries, in one `CandidateTx`. Reads only. */
+  async hiringInputs(): Promise<HiringSearchInputs> {
+    return this.tenant.run((trx, candidateId) => hiringInputsIn(trx, candidateId))
   }
 
   /** EPIC-0008: the scope Candidate's own Stack posts feed verification, or null. */

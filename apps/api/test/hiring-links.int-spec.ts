@@ -29,8 +29,10 @@ import { TestClock } from "./support/test-clock.js"
  * with the 0018 Job Preferences) and a synthetic invitee (B). Nothing leaves
  * 127.0.0.1 (OutboundRecorder), no AI call, no spend, no row written.
  */
-const HIRING = '("we\'re hiring" OR "we are hiring" OR "now hiring" OR "join our team")'
-const FRONTEND = '("frontend engineer" OR "frontend developer" OR "front-end engineer")'
+/** D-E7-9: the LinkedIn link keeps two hiring phrases, two role phrases and no hint clause. */
+const HIRING_LINKEDIN = '("we\'re hiring" OR "now hiring")'
+/** D19: the 0018 owner row excludes these five; the Google link negates them by display name. */
+const OWNER_EXCLUDED = ["Oman", "Turkey", "Jordan", "Lebanon", "Thailand"]
 const BACKEND = '("backend engineer" OR "backend developer" OR "back-end engineer")'
 const BASE = "https://dashboard.test"
 const OWNER_VALUES = ownerValues("Africa/Lagos", "23:00", { amount: "5000.00", currency: "USD" })
@@ -121,7 +123,7 @@ afterAll(async () => {
 describe("GET /v1/stack-posts/hiring-search-inputs (HSL @ac-2.5, HV @ac-1.3)", () => {
   it("the Operator's current Job Preferences give all three hint terms, no-store", async () => {
     const response = await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)
-    expect(hiringSearchInputsResponseSchema.parse(response.body)).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"] })
+    expect(hiringSearchInputsResponseSchema.parse(response.body)).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"], excludedCountryTerms: OWNER_EXCLUDED, targetCountries: [] })
     expect(response.headers["cache-control"]).toBe("no-store")
   })
 
@@ -132,23 +134,23 @@ describe("GET /v1/stack-posts/hiring-search-inputs (HSL @ac-2.5, HV @ac-1.3)", (
     [{ remoteAccepted: false, relocationAccepted: false, sponsorshipNeededForRelocation: true }, []],
   ])("hint terms follow the Job Preferences %j -> %j", async (flags, expected) => {
     await setPreferences(database.operatorId, { ...OWNER_VALUES, ...flags })
-    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: expected })
+    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: expected, excludedCountryTerms: OWNER_EXCLUDED, targetCountries: [] })
   })
 
   it("pay floor, hours, countries, industries, employment types and seniority add no terms (AC 2.6)", async () => {
     await setPreferences(database.operatorId, { ...OWNER_VALUES, remoteAccepted: false, relocationAccepted: false, payFloor: { amount: "9000.00", currency: "USD", period: "month", basis: "gross" }, latestWorkHour: "18:00", excludedRelocationCountries: [], employmentTypes: ["contract"], seniorityLevels: "senior" })
-    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: [] })
+    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: [], excludedCountryTerms: [], targetCountries: [] })
   })
 
   it("no Job Preferences row gives [] with 200 and no parse-failure log", async () => {
     await database.db.deleteFrom("job_preferences").where("candidate_id", "=", database.operatorId).execute()
-    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: [] })
+    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: [], excludedCountryTerms: [], targetCountries: [] })
     expect(logs.join("\n")).not.toContain("hiring.preferences_parse_failed")
   })
 
   it("a malformed row gives [] with 200 and logs hiring.preferences_parse_failed with no values (P1-7)", async () => {
     await setPreferences(database.operatorId, { remoteAccepted: "VALUE-SENTINEL", relocationAccepted: true, payFloor: { amount: "7777.00" } })
-    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: [] })
+    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: [], excludedCountryTerms: [], targetCountries: [] })
     const logged = logs.join("\n")
     expect(logged).toContain("hiring.preferences_parse_failed")
     expect(logged).not.toContain("VALUE-SENTINEL")
@@ -157,7 +159,7 @@ describe("GET /v1/stack-posts/hiring-search-inputs (HSL @ac-2.5, HV @ac-1.3)", (
 
   it("ignores unknown query parameters and takes no Candidate or family input", async () => {
     const response = await owner.get(`${HIRING_SEARCH_INPUTS_PATH}?family=backend&candidate=${otherId}`).expect(200)
-    expect(response.body).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"] })
+    expect(response.body).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"], excludedCountryTerms: OWNER_EXCLUDED, targetCountries: [] })
   })
 
   it("without a session is 401 unauthenticated and runs no handler", async () => {
@@ -171,7 +173,7 @@ describe("GET /v1/stack-posts/hiring-search-inputs (HSL @ac-2.5, HV @ac-1.3)", (
 
   it("is served without a verification and during both pauses (AC 3.9)", async () => {
     await database.db.updateTable("control_state").set({ global_paused: true, cost_paused: true }).execute()
-    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"] })
+    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: ["remote", "relocation", "visa sponsorship"], excludedCountryTerms: OWNER_EXCLUDED, targetCountries: [] })
   })
 
   it("two loads answer the same and write nothing; no AI call, no spend (AC 3.9, 10.2)", async () => {
@@ -185,15 +187,15 @@ describe("GET /v1/stack-posts/hiring-search-inputs (HSL @ac-2.5, HV @ac-1.3)", (
 
 describe("cross-Candidate (EPIC-0002 registry; HV @permission @ac-1.1; threat model P1-6)", () => {
   it("reflects only the caller's own preferences: A has hints, B has none -> B gets []", async () => {
-    expect(await asOther(() => app.get(StackPostsService).hiringSearchInputs())).toEqual({ hintTerms: [] })
+    expect(await asOther(() => app.get(StackPostsService).hiringSearchInputs())).toEqual({ hintTerms: [], excludedCountryTerms: [], targetCountries: [] })
     expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body.hintTerms).toHaveLength(3)
   })
 
   it("B's own preferences answer for B and leave A's unchanged", async () => {
     await setPreferences(otherId, { remoteAccepted: true, relocationAccepted: false, sponsorshipNeededForRelocation: false })
     await setPreferences(database.operatorId, { ...OWNER_VALUES, remoteAccepted: false })
-    expect(await asOther(() => app.get(StackPostsService).hiringSearchInputs())).toEqual({ hintTerms: ["remote"] })
-    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: ["relocation", "visa sponsorship"] })
+    expect(await asOther(() => app.get(StackPostsService).hiringSearchInputs())).toEqual({ hintTerms: ["remote"], excludedCountryTerms: [], targetCountries: [] })
+    expect((await owner.get(HIRING_SEARCH_INPUTS_PATH).expect(200)).body).toEqual({ hintTerms: ["relocation", "visa sponsorship"], excludedCountryTerms: OWNER_EXCLUDED, targetCountries: [] })
   })
 
   it("RLS hides A's row from B's transaction even without the candidate_id filter", async () => {
@@ -211,11 +213,9 @@ describe("daily summary hiring links part (daily-summary-hiring.feature @phase1)
     expect(summary.hiring).toEqual({
       family: "senior_frontend",
       hasOtherFamilies: true,
-      groups: buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: ["TypeScript"], hintTerms: ["remote", "relocation", "visa sponsorship"] }),
+      groups: buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: ["TypeScript"], hintTerms: ["remote", "relocation", "visa sponsorship"], excludedCountryTerms: OWNER_EXCLUDED }),
     })
-    expect(summary.hiring.family !== null && summary.hiring.groups[0]!.linkedinExpression).toBe(
-      `${HIRING} AND ${FRONTEND} AND ("React" OR "TypeScript") AND ("remote" OR "relocation" OR "visa sponsorship")`
-    )
+    expect(summary.hiring.family !== null && summary.hiring.groups[0]!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React" OR "TypeScript")`)
   })
 
   it("is the same with the verification recorded", async () => {
@@ -234,7 +234,7 @@ describe("daily summary hiring links part (daily-summary-hiring.feature @phase1)
     if (hiring.family === null) return
     expect(hiring.groups).toHaveLength(10)
     expect(hiring.groups.every((group) => group.terms.length === 4)).toBe(true)
-    expect(hiring.groups).toEqual(buildHiringSearchGroups({ family: "senior_frontend", frameworks, technologies, hintTerms: ["remote", "relocation", "visa sponsorship"] }))
+    expect(hiring.groups).toEqual(buildHiringSearchGroups({ family: "senior_frontend", frameworks, technologies, hintTerms: ["remote", "relocation", "visa sponsorship"], excludedCountryTerms: OWNER_EXCLUDED }))
   })
 
   it("empty technology lists give one any-technology group", async () => {
@@ -265,7 +265,8 @@ describe("daily summary hiring links part (daily-summary-hiring.feature @phase1)
     expect(hiring.family).toBe("backend")
     if (hiring.family === null) return
     expect(hiring.groups.map((group) => group.label)).toEqual(["Go"])
-    expect(hiring.groups[0]!.linkedinExpression).toContain(BACKEND)
+    expect(hiring.groups[0]!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("Go")`)
+    expect(hiring.groups[0]!.alertsQuery).toContain(BACKEND)
   })
 
   it("each Candidate's summary uses only her own settings (AC 4.2)", async () => {
@@ -300,7 +301,7 @@ describe("daily summary hiring links part (daily-summary-hiring.feature @phase1)
   it("an owner whose preferences row is unreadable still gets links, without hints", async () => {
     await setPreferences(database.operatorId, { remoteAccepted: 1 })
     const { hiring } = await summaryFor(database.operatorId)
-    expect(hiring.family !== null && hiring.groups[0]!.linkedinExpression).toBe(`${HIRING} AND ${FRONTEND} AND ("React" OR "TypeScript")`)
+    expect(hiring.family !== null && hiring.groups[0]!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React" OR "TypeScript")`)
   })
 
   it("a stored target key outside the catalog cannot exist (0020 check), so the reader only sees catalog keys", async () => {

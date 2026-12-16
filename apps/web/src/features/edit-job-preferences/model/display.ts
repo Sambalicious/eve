@@ -11,8 +11,8 @@ export const COUNTRY_NAME: Record<CountryCode, string> = {
   AE: "United Arab Emirates", CA: "Canada", CH: "Switzerland", DE: "Germany",
   DK: "Denmark", EG: "Egypt", ES: "Spain", FR: "France",
   GB: "United Kingdom", GH: "Ghana", IE: "Ireland", JO: "Jordan",
-  KE: "Kenya", LB: "Lebanon", NG: "Nigeria", NL: "Netherlands",
-  NO: "Norway", OM: "Oman", PL: "Poland", PT: "Portugal",
+  IN: "India", KE: "Kenya", LB: "Lebanon", NG: "Nigeria", NL: "Netherlands",
+  NO: "Norway", OM: "Oman", PK: "Pakistan", PL: "Poland", PT: "Portugal",
   QA: "Qatar", SA: "Saudi Arabia", SE: "Sweden", SG: "Singapore",
   TH: "Thailand", TR: "Turkey", US: "United States", ZA: "South Africa",
 }
@@ -27,7 +27,7 @@ export const CURRENCY_NAME: Record<PayCurrency, string> = {
 
 export const countryName = (code: CountryCode): string => COUNTRY_NAME[code]
 
-/** The 28 supported countries, by English name. */
+/** The 30 supported countries, by English name. */
 export const COUNTRY_OPTIONS: readonly CountryCode[] = (Object.keys(SUPPORTED_COUNTRIES) as CountryCode[]).sort((a, b) =>
   countryName(a).localeCompare(countryName(b), "en")
 )

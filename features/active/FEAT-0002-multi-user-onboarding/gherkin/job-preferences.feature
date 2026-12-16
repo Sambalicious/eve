@@ -241,6 +241,20 @@ Feature: Job Preferences
     When Kofi attempts to add "Kenya" to excluded relocation countries
     Then the change is refused with a message naming excluded relocation countries
 
+  @happy @d22
+  Scenario: Countries to search are saved without changing any eligibility rule
+    Given Kofi's Job Preferences have no countries to search
+    When Kofi saves "Saudi Arabia, United Arab Emirates, Qatar" as the countries to search
+    Then Kofi's countries to search are "Saudi Arabia, United Arab Emirates, Qatar"
+    And the hiring search links name those countries and their main cities
+    And Kofi's Eligibility verdicts for stored postings are unchanged
+
+  @sad @d22
+  Scenario: A country outside the catalog cannot be searched
+    Given Kofi is editing his Job Preferences
+    When Kofi adds an unsupported country code to the countries to search
+    Then the change is refused with a message naming countries to search
+
   @happy @ac-4.8 @r1
   Scenario: Changing the home country to an excluded relocation country removes it from the excluded list
     Given Kofi's home country is "Kenya" and his excluded relocation countries are "South Africa, Egypt"

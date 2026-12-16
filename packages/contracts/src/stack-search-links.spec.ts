@@ -27,14 +27,20 @@ const raw = (url: string, key: string) => new URL(url).search.slice(1).split("&"
 const HIRING = '("we\'re hiring" OR "we are hiring" OR "now hiring" OR "join our team")'
 const FRONTEND = '("frontend engineer" OR "frontend developer" OR "front-end engineer")'
 const SOFTWARE = '("software engineer" OR "software developer")'
+/** D-E7-9: the first two phrases of each fixed clause, as the LinkedIn link carries them. */
+const HIRING_LINKEDIN = '("we\'re hiring" OR "now hiring")'
+const FRONTEND_LINKEDIN = '("frontend engineer" OR "frontend developer")'
 const ALL_HINTS = { remoteAccepted: true, relocationAccepted: true, sponsorshipNeededForRelocation: true }
 
-/** api-contract.md "Worked example" (PRD AC 3.4), byte for byte. */
+/**
+ * api-contract.md "Worked example" (PRD AC 3.4), byte for byte, with the D-E7-9 LinkedIn
+ * loosening: two phrases per fixed clause and no hint clause. Google and the alert query
+ * keep every clause.
+ */
 const AC_3_4 = {
-  linkedinExpression:
-    '("we\'re hiring" OR "we are hiring" OR "now hiring" OR "join our team") AND ("frontend engineer" OR "frontend developer" OR "front-end engineer") AND ("React" OR "TypeScript") AND ("remote" OR "relocation" OR "visa sponsorship")',
+  linkedinExpression: `("we're hiring" OR "now hiring") AND ("React" OR "TypeScript")`,
   linkedin:
-    "https://www.linkedin.com/search/results/content/?keywords=(%22we%27re%20hiring%22%20OR%20%22we%20are%20hiring%22%20OR%20%22now%20hiring%22%20OR%20%22join%20our%20team%22)%20AND%20(%22frontend%20engineer%22%20OR%20%22frontend%20developer%22%20OR%20%22front-end%20engineer%22)%20AND%20(%22React%22%20OR%20%22TypeScript%22)%20AND%20(%22remote%22%20OR%20%22relocation%22%20OR%20%22visa%20sponsorship%22)&sortBy=%22date_posted%22&datePosted=%22past-week%22",
+    "https://www.linkedin.com/search/results/content/?keywords=(%22we%27re%20hiring%22%20OR%20%22now%20hiring%22)%20AND%20(%22React%22%20OR%20%22TypeScript%22)&sortBy=%22date_posted%22&datePosted=%22past-week%22",
   google:
     "https://www.google.com/search?q=site%3Alinkedin.com%2Fposts%20(%22we%27re%20hiring%22%20OR%20%22we%20are%20hiring%22%20OR%20%22now%20hiring%22%20OR%20%22join%20our%20team%22)%20(%22frontend%20engineer%22%20OR%20%22frontend%20developer%22%20OR%20%22front-end%20engineer%22)%20(%22React%22%20OR%20%22TypeScript%22)%20(%22remote%22%20OR%20%22relocation%22%20OR%20%22visa%20sponsorship%22)&tbs=qdr%3Aw",
   alertsQuery:
@@ -179,22 +185,24 @@ describe("buildHiringSearchGroups: clauses and groups (AC 2.1-2.5, 3.2, 3.3)", (
     expect(buildHiringSearchGroups({ family: "__proto__" as never, frameworks: ["React"], technologies: [], hintTerms: [] })).toEqual([])
   })
 
-  it("no technologies give one any-technology group with no technology clause (with all hints)", () => {
+  it("no technologies give one any-technology group with no technology clause, and the LinkedIn link carries no hint clause", () => {
     const groups = buildHiringSearchGroups({ family: "senior_frontend", frameworks: [], technologies: [], hintTerms: hiringHintTerms(ALL_HINTS) })
     expect(groups).toHaveLength(1)
-    expect(groups[0]).toMatchObject({ label: "", terms: [], linkedinExpression: `${HIRING} AND ${FRONTEND} AND ("remote" OR "relocation" OR "visa sponsorship")` })
+    expect(groups[0]).toMatchObject({ label: "", terms: [], linkedinExpression: `${HIRING_LINKEDIN} AND ${FRONTEND_LINKEDIN}` })
+    expect(groups[0]!.googleExpression).toBe(`${HIRING} ${FRONTEND} ("remote" OR "relocation" OR "visa sponsorship")`)
   })
 
   it("no technologies and no Job Preferences give hiring and role clauses only", () => {
     const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: [], technologies: [], hintTerms: hiringHintTerms(null) })
-    expect(decoded(group!.linkedin, "keywords")).toBe(`${HIRING} AND ${FRONTEND}`)
+    expect(decoded(group!.linkedin, "keywords")).toBe(`${HIRING_LINKEDIN} AND ${FRONTEND_LINKEDIN}`)
   })
 
-  it('"React", remote only gives a ("remote") hint clause; no Job Preferences gives none', () => {
+  it('"React", remote only gives a ("remote") hint clause on Google; the LinkedIn link stays loose', () => {
     const remote = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: hiringHintTerms({ remoteAccepted: true, relocationAccepted: false, sponsorshipNeededForRelocation: true }) })
-    expect(remote[0]!.linkedinExpression).toBe(`${HIRING} AND ${FRONTEND} AND ("React") AND ("remote")`)
+    expect(remote[0]!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React")`)
+    expect(remote[0]!.googleExpression).toBe(`${HIRING} ${FRONTEND} ("React") ("remote")`)
     const none = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: hiringHintTerms(null) })
-    expect(none[0]!.linkedinExpression).toBe(`${HIRING} AND ${FRONTEND} AND ("React")`)
+    expect(none[0]!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React")`)
   })
 
   it("orders Frameworks then Technologies in saved order and entered form, without dedupe", () => {
@@ -224,18 +232,19 @@ describe("buildHiringSearchGroups: clauses and groups (AC 2.1-2.5, 3.2, 3.3)", (
     expect(built.flatMap((g) => g.terms)).toHaveLength(f + t)
   })
 
-  it("a group spans the Frameworks/Technologies boundary, and every group repeats the same hiring, role and hint clauses", () => {
+  it("a group spans the Frameworks/Technologies boundary, and every group repeats the same fixed clauses", () => {
     const built = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React", "Next.js", "Vue"], technologies: ["TypeScript", "GraphQL"], hintTerms: ["remote"] })
     expect(built.map((g) => g.label)).toEqual(["React, Next.js, Vue, TypeScript", "GraphQL"])
     for (const group of built) {
-      expect(group.linkedinExpression.startsWith(`${HIRING} AND ${FRONTEND} AND (`)).toBe(true)
-      expect(group.linkedinExpression.endsWith(' AND ("remote")')).toBe(true)
+      expect(group.linkedinExpression.startsWith(`${HIRING_LINKEDIN} AND (`)).toBe(true)
+      expect(group.linkedinExpression).not.toContain('"remote"')
+      expect(group.googleExpression.endsWith('("remote")')).toBe(true)
     }
   })
 
   it("a term containing spaces stays one quoted term", () => {
     const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: [], technologies: ["Google Cloud", "React Native"], hintTerms: [] })
-    expect(group!.linkedinExpression).toBe(`${HIRING} AND ${FRONTEND} AND ("Google Cloud" OR "React Native")`)
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("Google Cloud" OR "React Native")`)
   })
 
   it("is deterministic: equal input gives equal links (page and summary build the same)", () => {
@@ -254,7 +263,7 @@ describe("buildHiringSearchGroups: encoding (AC 3.4-3.6, 3.9; threat model P1-1)
     const keywords = raw(group!.linkedin, "keywords")
     expect(keywords).toContain(encoded)
     expect(keywords).not.toContain(rawChar)
-    expect(decoded(group!.linkedin, "keywords")).toBe(`${HIRING} AND ${SOFTWARE} AND ("${term}")`)
+    expect(decoded(group!.linkedin, "keywords")).toBe(`${HIRING_LINKEDIN} AND ("${term}")`)
     expect(decoded(group!.google, "q")).toBe(`site:linkedin.com/posts ${HIRING} ${SOFTWARE} ("${term}")`)
   })
 
@@ -300,7 +309,7 @@ describe('buildHiringSearchGroups: quote handling (SEC-E7-04, threat model P1-2)
   it('strips " from a term, so React" OR site:evil.example " cannot close its phrase', () => {
     const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ['React" OR site:evil.example "'], technologies: [], hintTerms: [] })
     expect(group!.terms).toEqual(["React OR site:evil.example "])
-    expect(group!.linkedinExpression).toBe(`${HIRING} AND ${FRONTEND} AND ("React OR site:evil.example ")`)
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React OR site:evil.example ")`)
     expect(group!.googleExpression).toBe(`${HIRING} ${FRONTEND} ("React OR site:evil.example ")`)
     for (const expression of [group!.linkedinExpression, group!.googleExpression, group!.alertsQuery]) expect(balanced(expression)).toBe(true)
   })
@@ -313,8 +322,8 @@ describe('buildHiringSearchGroups: quote handling (SEC-E7-04, threat model P1-2)
 
   it('a hint term with " (not reachable through the schema) is stripped too', () => {
     const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: ['remote" OR "x' as never] })
-    expect(group!.linkedinExpression.endsWith('AND ("remote OR x")')).toBe(true)
-    expect(balanced(group!.linkedinExpression)).toBe(true)
+    expect(group!.googleExpression.endsWith('("remote OR x")')).toBe(true)
+    expect(balanced(group!.googleExpression)).toBe(true)
   })
 })
 
@@ -333,7 +342,7 @@ describe("buildHiringSearchGroups: control characters and line separators (SEC-P
       for (const text of [group.label, group.linkedinExpression, group.googleExpression, group.alertsQuery]) {
         expect(text).not.toMatch(SEPARATORS)
       }
-      expect(group.linkedinExpression.endsWith('AND ("remote")')).toBe(true)
+      expect(group.googleExpression.endsWith('("remote")')).toBe(true)
       expect(decodeURIComponent(group.linkedin)).not.toMatch(SEPARATORS)
       expect(decodeURIComponent(group.google)).not.toMatch(SEPARATORS)
     }
@@ -373,9 +382,13 @@ describe("no I/O (AC 3.9, 10.3; threat model P1-3)", () => {
     expect(Object.keys(links).sort()).toEqual([
       "GOOGLE_ALERTS_URL",
       "GOOGLE_SEARCH_BASE",
+      "HIRING_EXCLUDED_COUNTRIES_MAX",
       "HIRING_PHRASES",
       "HIRING_SEARCH_GROUP_SIZE",
+      "HIRING_TARGET_COUNTRIES_MAX",
       "LINKEDIN_CONTENT_SEARCH_BASE",
+      "LINKEDIN_HIRING_PHRASES",
+      "LINKEDIN_ROLE_PHRASES",
       "ROLE_FAMILY_HIRING_PHRASES",
       "STACK_SEARCH_GROUP_SIZE",
       "buildHiringBroadSearch",
@@ -389,13 +402,26 @@ describe("no I/O (AC 3.9, 10.3; threat model P1-3)", () => {
   })
 })
 
-describe("GET /v1/stack-posts/hiring-search-inputs response (v1.19.0)", () => {
+describe("GET /v1/stack-posts/hiring-search-inputs response (v1.19.0, D19)", () => {
   it("has the contract path", () => {
     expect(HIRING_SEARCH_INPUTS_PATH).toBe("/v1/stack-posts/hiring-search-inputs")
   })
 
   it.each([[[]], [["remote"]], [["remote", "relocation", "visa sponsorship"]]])("accepts hintTerms %j", (hintTerms) => {
-    expect(hiringSearchInputsResponseSchema.parse({ hintTerms })).toEqual({ hintTerms })
+    expect(hiringSearchInputsResponseSchema.parse({ hintTerms, excludedCountryTerms: [], targetCountries: [] })).toEqual({ hintTerms, excludedCountryTerms: [], targetCountries: [] })
+  })
+
+  it("accepts excluded country names and searched-country groups and keeps their order", () => {
+    const body = { hintTerms: ["remote"], excludedCountryTerms: ["Oman", "Turkey", "India", "Pakistan"], targetCountries: [{ name: "Saudi Arabia", terms: ["riyadh", "jeddah"] }] }
+    expect(hiringSearchInputsResponseSchema.parse(body)).toEqual(body)
+  })
+
+  it.each([
+    [[{ name: "", terms: [] }]],
+    [[{ name: "Saudi Arabia", terms: "riyadh" }]],
+    [[{ name: "Saudi Arabia", terms: [], extra: true }]],
+  ])("refuses searched-country group %j", (targetCountries) => {
+    expect(hiringSearchInputsResponseSchema.safeParse({ hintTerms: [], excludedCountryTerms: [], targetCountries }).success).toBe(false)
   })
 
   it.each([
@@ -404,8 +430,116 @@ describe("GET /v1/stack-posts/hiring-search-inputs response (v1.19.0)", () => {
     [{ hintTerms: ["remote", "relocation", "visa sponsorship", "remote"] }],
     [{ hintTerms: [], extra: true }],
     [{ hintTerms: "remote" }],
+    [{ hintTerms: [], excludedCountryTerms: "Oman", targetCountries: [] }],
+    [{ hintTerms: [], excludedCountryTerms: [""], targetCountries: [] }],
+    [{ hintTerms: [], excludedCountryTerms: [1], targetCountries: [] }],
   ])("refuses %j", (body) => {
     expect(hiringSearchInputsResponseSchema.safeParse(body).success).toBe(false)
+  })
+})
+
+describe("D19: excluded countries are negated on Google, never on LinkedIn", () => {
+  const excluded = ["Oman", "Turkey"]
+
+  it("appends one negation group after the positive clauses on the Google q and the Alerts query", () => {
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: ["TypeScript"], hintTerms: ["remote"], excludedCountryTerms: excluded })
+    expect(group!.googleExpression).toBe(`${HIRING} ${FRONTEND} ("React" OR "TypeScript") ("remote")`)
+    expect(group!.alertsQuery).toBe(`site:linkedin.com/posts ${group!.googleExpression} -("Oman" OR "Turkey")`)
+    expect(decoded(group!.google, "q")).toBe(group!.alertsQuery)
+    expect(decoded(group!.google, "q")).toContain(' -("Oman" OR "Turkey")')
+  })
+
+  it("leaves the LinkedIn expression and link free of the excluded countries", () => {
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: ["TypeScript"], hintTerms: [], excludedCountryTerms: excluded })
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React" OR "TypeScript")`)
+    expect(group!.linkedin).not.toContain("Oman")
+    expect(group!.linkedin).not.toContain("Turkey")
+  })
+
+  it("negates the countries in the broad search's Google and Alerts query, and not its LinkedIn link", () => {
+    const group = buildHiringBroadSearch(["React"], ["TypeScript"], excluded)!
+    expect(group.alertsQuery).toBe(`site:linkedin.com/posts ${HIRING} ("React" OR "TypeScript") -("Oman" OR "Turkey")`)
+    expect(decoded(group.google, "q")).toBe(group.alertsQuery)
+    expect(decoded(group.linkedin, "keywords")).toBe(`${HIRING_LINKEDIN} AND ("React" OR "TypeScript")`)
+  })
+
+  it("keeps every link byte-identical when no country is excluded", () => {
+    const base = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: ["TypeScript"], hintTerms: ["remote"] })
+    for (const empty of [[], undefined]) {
+      const withEmpty = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: ["TypeScript"], hintTerms: ["remote"], excludedCountryTerms: empty })
+      expect(withEmpty).toEqual(base)
+    }
+    expect(buildHiringBroadSearch(["React"], ["TypeScript"])!.alertsQuery).not.toContain(" -(")
+  })
+
+  it("strips quotes and blank entries from an excluded name, like every other term", () => {
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: [], excludedCountryTerms: ['Om"an', "  "] })
+    expect(group!.alertsQuery).toBe(`site:linkedin.com/posts ${HIRING} ${FRONTEND} ("React") -("Oman")`)
+  })
+})
+
+describe("D20: searched countries", () => {
+  const targets = [
+    { name: "Saudi Arabia", terms: ["riyadh", "jeddah"] },
+    { name: "United Arab Emirates", terms: ["uae", "dubai", "abu dhabi"] },
+  ]
+
+  it("adds one positive group with the countries, their cities and remote to Google and the Alerts query", () => {
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: ["remote", "relocation"], targetCountries: targets })
+    expect(group!.googleExpression).toBe(`${HIRING} ${FRONTEND} ("React") ("remote" OR "relocation") ("Saudi Arabia" OR "riyadh" OR "jeddah" OR "United Arab Emirates" OR "uae" OR "dubai" OR "abu dhabi" OR "remote")`)
+    expect(decoded(group!.google, "q")).toBe(group!.alertsQuery)
+  })
+
+  it("keeps LinkedIn to the hiring phrases and technologies, without the searched countries or remote", () => {
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: ["remote"], targetCountries: targets })
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React")`)
+    expect(group!.linkedinExpression).not.toContain("Saudi Arabia")
+    expect(group!.linkedinExpression).not.toContain('"remote"')
+    expect(group!.googleExpression).toContain("Saudi Arabia")
+    expect(group!.googleExpression).toContain('"remote"')
+    expect(decoded(group!.linkedin, "keywords")).toBe(group!.linkedinExpression)
+  })
+
+  it("leaves LinkedIn unchanged whatever the searched countries, while Google carries every one", () => {
+    const many = [...targets, { name: "Qatar", terms: ["doha"] }, { name: "Kuwait", terms: ["kuwait city"] }]
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: [], targetCountries: many })
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React")`)
+    expect(group!.googleExpression).toContain('"Kuwait"')
+    expect(group!.googleExpression).toContain('"kuwait city"')
+  })
+
+  it("the reported React, Next.js, Vite, Typescript group carries no country clause on LinkedIn", () => {
+    const [group] = buildHiringSearchGroups({
+      family: "senior_frontend",
+      frameworks: ["React", "Next.js", "Vite"],
+      technologies: ["Typescript"],
+      hintTerms: ["remote", "relocation", "visa sponsorship"],
+      targetCountries: [{ name: "Saudi Arabia", terms: ["riyadh"] }, { name: "United Arab Emirates", terms: ["dubai"] }, { name: "Qatar", terms: ["doha"] }],
+    })
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React" OR "Next.js" OR "Vite" OR "Typescript")`)
+    expect((group!.linkedinExpression.match(/ (?:AND|OR) /g) ?? []).length).toBe(5)
+  })
+
+  it("drops remote from the Google country group when remote work is not accepted", () => {
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: ["relocation"], targetCountries: targets })
+    expect(group!.googleExpression).toContain('("Saudi Arabia" OR "riyadh" OR "jeddah" OR "United Arab Emirates" OR "uae" OR "dubai" OR "abu dhabi")')
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React")`)
+  })
+
+  it("keeps the role clause on LinkedIn when no technologies are saved", () => {
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: [], technologies: [], hintTerms: [], targetCountries: targets })
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("frontend engineer" OR "frontend developer")`)
+  })
+
+  it("leaves every link unchanged when the list is empty", () => {
+    const base = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: ["remote"] })
+    expect(buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: ["remote"], targetCountries: [] })).toEqual(base)
+  })
+
+  it("ignores a target whose name and terms are blank", () => {
+    const [group] = buildHiringSearchGroups({ family: "senior_frontend", frameworks: ["React"], technologies: [], hintTerms: [], targetCountries: [{ name: '  ', terms: ['"'] }] })
+    expect(group!.googleExpression).toBe(`${HIRING} ${FRONTEND} ("React")`)
+    expect(group!.linkedinExpression).toBe(`${HIRING_LINKEDIN} AND ("React")`)
   })
 })
 
@@ -415,7 +549,7 @@ describe("buildHiringBroadSearch: hiring phrases and every technology, nothing e
     expect(group.terms).toEqual(["React", "TypeScript", "NestJS"])
     expect(group.label).toBe("React, TypeScript, NestJS")
     expect(group.alertsQuery).toBe(`site:linkedin.com/posts ${HIRING} ("React" OR "TypeScript" OR "NestJS")`)
-    expect(decoded(group.linkedin, "keywords")).toBe(`${HIRING} AND ("React" OR "TypeScript" OR "NestJS")`)
+    expect(decoded(group.linkedin, "keywords")).toBe(`${HIRING_LINKEDIN} AND ("React" OR "TypeScript" OR "NestJS")`)
     expect(decoded(group.google, "q")).toBe(`site:linkedin.com/posts ${HIRING} ("React" OR "TypeScript" OR "NestJS")`)
     expect(decoded(group.google, "q")).not.toContain("remote")
     expect(decoded(group.google, "q")).not.toContain("frontend engineer")

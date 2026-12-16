@@ -258,3 +258,42 @@ describe("repair wave 1: Nigeria negations (F-QA3-03)", () => {
     expect(evaluate("Remote, open to candidates in Nigeria, but we cannot offer a laptop.").rules.location.result).toBe("met")
   })
 })
+
+describe("excluded-country locations (owner decision, 2026-12-09)", () => {
+  const withIndia = {
+    ...OWNER_ELIGIBILITY,
+    excludedRelocationCountries: [...OWNER_ELIGIBILITY.excludedRelocationCountries, "IN", "PK"],
+  }
+  const evaluateFor = (text: string, structured: Partial<EligibilityInput["structured"]> = {}) =>
+    evaluateEligibility(input(text, {}, { preferences: withIndia, structured: { workplace: null, locationRestrictions: null, pay: null, employmentType: null, ...structured } }))
+
+  it.each(["Remote, India", "Location: Remote, India", "Remote (India)", "Remote - India", "Location: India", "Remote, Pakistan", "Remote in India"])(
+    "a remote posting located in an excluded country is violated: %s",
+    (text) => {
+      const result = evaluateFor(text)
+      expect(result.rules.location.result).toBe("violated")
+      expect(decideEligibility(result).eligible).toBe(false)
+    }
+  )
+
+  it("a posting open to the Candidate's own country stays met even when it also names the excluded one", () => {
+    expect(evaluateFor("Remote, India or Nigeria").rules.location.result).toBe("met")
+  })
+
+  it("a sentence that merely names the excluded country is not a location", () => {
+    expect(evaluateFor("Remote, open to candidates in Nigeria. Our headquarters are in India.").rules.location.result).toBe("met")
+    expect(evaluateFor("Remote. Our founders studied in India.").rules.location.result).toBe("unverified")
+  })
+
+  it("a country the Candidate did not exclude stays unverified", () => {
+    expect(evaluateFor("Remote, Germany").rules.location.result).toBe("unverified")
+  })
+
+  it("follows each Candidate's own list: the same posting is unverified when India is not excluded", () => {
+    expect(evaluate("Remote, India").rules.location.result).toBe("unverified")
+  })
+
+  it("a structured location restricted to India is violated", () => {
+    expect(evaluateFor("Remote role", { workplace: "remote", locationRestrictions: ["India"] }).rules.location.result).toBe("violated")
+  })
+})

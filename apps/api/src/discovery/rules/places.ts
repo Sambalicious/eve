@@ -44,11 +44,18 @@ export const PLACES: readonly Place[] = [
   { code: "KE", name: "Kenya", names: ["kenya", "kenyan", "nairobi", "mombasa"] },
   { code: "ZA", name: "South Africa", names: ["south africa", "johannesburg", "cape town", "durban", "pretoria"] },
   { code: "EG", name: "Egypt", names: ["egypt", "egyptian", "cairo", "alexandria"] },
+  // D21 (2026-12-02): India and Pakistan join the supported countries so the Candidate can
+  // exclude them from relocation; India also leaves OTHER_COUNTRIES below.
+  {
+    code: "IN",
+    name: "India",
+    names: ["india", "bangalore", "bengaluru", "mumbai", "delhi", "new delhi", "hyderabad", "pune", "chennai", "gurgaon", "noida"],
+  },
+  { code: "PK", name: "Pakistan", names: ["pakistan", "karachi", "lahore", "islamabad", "rawalpindi", "faisalabad"] },
 ]
 
 /** Countries a posting may name that are not supported home countries; for reading a restriction only. */
 const OTHER_COUNTRIES: readonly Place[] = [
-  { code: "IN", name: "India", names: ["india", "bangalore", "bengaluru", "mumbai"] },
   { code: "AU", name: "Australia", names: ["australia", "sydney", "melbourne"] },
   { code: "NZ", name: "New Zealand", names: ["new zealand", "auckland"] },
   { code: "BR", name: "Brazil", names: ["brazil", "sao paulo"] },

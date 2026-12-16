@@ -32,6 +32,7 @@ import {
   LocationHoursFields,
   PayFields,
   RoleFamiliesFields,
+  SearchCountriesField,
   SeniorityEmploymentFields,
   ThemesField,
   WorkArrangementFields,
@@ -46,6 +47,7 @@ const SUMMARY_LABEL: Record<FieldKey, string> = {
   workArrangement: c.arrangement.label,
   sponsorshipNeededForRelocation: c.sponsorship.label,
   excludedRelocationCountries: c.excludedCountries.label,
+  targetCountries: c.targetCountries.label,
   excludedIndustries: c.industries.label,
   payFloorAmount: c.pay.floor.label,
   payFloorCurrency: c.pay.floor.currencyLabel,
@@ -260,6 +262,9 @@ export function JobPreferencesForm({ preferences, mode, todayCount = null, onSav
       </Group>
       <Group title={c.section.workArrangement} layout={sectionLayout}>
         <WorkArrangementFields {...fieldsProps} />
+      </Group>
+      <Group title={c.section.hiringSearch} layout={sectionLayout}>
+        <SearchCountriesField {...fieldsProps} />
       </Group>
       <Group title={c.section.exclusions} layout={sectionLayout}>
         <ExclusionsFields {...fieldsProps} />

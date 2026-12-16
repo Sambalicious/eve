@@ -173,7 +173,7 @@ const INCLUSION =
 /** Stand-in for a named area (catalog country, city or table region) in a masked clause. */
 const AREA = "qqareaqq"
 /** A bare location list once areas are masked ("Remote, Lagos, Nigeria", "Location: Nigeria", "Remote, Nairobi or Lagos", "Remote, Accra time zone"). */
-const LOCATION_LIST = new RegExp(String.raw`^(location: ?)?((remote|hybrid|on-?site|worldwide|global|or|and|only|time ?zones?|${AREA})[ ,/|()&-]*)+$`)
+const LOCATION_LIST = new RegExp(String.raw`^(location: ?)?((remote|hybrid|on-?site|worldwide|global|in|or|and|only|time ?zones?|${AREA})[ ,/|()&-]*)+$`)
 
 const WORLDWIDE = /\b(anywhere in the world|worldwide|work from anywhere|globally|global remote|any country)\b/
 /** One area or a list of them ("north america or africa") once masked. Areas come from the catalog and region table (`places.ts`). */
@@ -358,8 +358,27 @@ function locationForRemote(sentences: readonly string[], input: EligibilityInput
     const masked = maskAreas(foldForKeywords(withoutPronounUs(sentence)))
     if (RESTRICTIONS.some((pattern) => pattern.test(masked.text))) return { result: "violated", quote: sentence }
   }
+  const excluded = excludedLocation(sentences, preferences)
+  if (excluded !== null) return { result: "violated", quote: excluded }
   const worldwide = sentences.find((sentence) => WORLDWIDE.test(foldForKeywords(sentence)))
   return { result: "unverified", quote: worldwide ?? input.facts.locationQuote }
+}
+
+
+/**
+ * Owner decision (2026-12-09): a posting that locates itself in a country the Candidate excluded is violated,
+ * even on a remote role and even when it states no restriction. Only a bare location list counts
+ * ("Remote, India", "Location: India", "Remote (India)"), so a sentence that merely names the country
+ * ("Our headquarters are in India") or a posting open to the Candidate's own country is untouched.
+ */
+function excludedLocation(sentences: readonly string[], preferences: EligibilityPreferences): string | null {
+  if (preferences.excludedRelocationCountries.length === 0) return null
+  for (const sentence of sentences) {
+    const masked = maskAreas(foldForKeywords(withoutPronounUs(sentence)))
+    if (!LOCATION_LIST.test(masked.text)) continue
+    if (masked.members.some((members) => members.some((code) => preferences.excludedRelocationCountries.includes(code)))) return sentence
+  }
+  return null
 }
 
 /** `\b(home names)\b` for the home country, or null without one (no record). The Operator's is EPIC-0001's Nigeria pattern. */

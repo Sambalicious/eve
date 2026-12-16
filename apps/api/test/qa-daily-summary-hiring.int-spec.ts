@@ -53,6 +53,8 @@ const decodedRaw = (raw: string) =>
 const htmlDecode = (s: string) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
 
 const ALL: Hint[] = ["remote", "relocation", "visa sponsorship"]
+/** D19: the 0018 operator row excludes these five countries; Google links negate them. */
+const OWNER_EXCLUDED = ["Oman", "Turkey", "Jordan", "Lebanon", "Thailand"]
 type Prefs = { remoteAccepted: boolean; relocationAccepted: boolean; sponsorshipNeededForRelocation: boolean }
 const ALL_PREFS: Prefs = { remoteAccepted: true, relocationAccepted: true, sponsorshipNeededForRelocation: true }
 
@@ -149,18 +151,29 @@ describe("the \"Hiring search links\" part (AC 4.1)", () => {
     expect(text.indexOf("Stack posts")).toBeLessThan(text.indexOf(EMAIL_COPY.title))
   })
 
-  it("DSH:27 names the first target family in display order (D6) and every role clause is the Frontend clause", async () => {
+  it("DSH:27 names the first target family in display order (D6); LinkedIn searches the saved technologies and Google keeps the Frontend clause", async () => {
     await criteria(database.operatorId, ["backend", "fullstack", "senior_frontend"], ["React"])
     const part = hiringPart((await sendOperatorSummary()).text)
     expect(part).toContain(EMAIL_COPY.intro("Frontend"))
     const frontend = `(${ROLE_PHRASES.senior_frontend.map((p) => `"${p}"`).join(" OR ")})`
-    for (const href of linkLines(part, EMAIL_COPY.linkLi)) expect(decodeURIComponent(new URL(href).search)).toContain(frontend)
+    for (const href of linkLines(part, EMAIL_COPY.linkLi)) {
+      const url = new URL(href)
+      const search = decodeURIComponent(url.search)
+      if (url.hostname === "www.linkedin.com") {
+        expect(search).toContain('("React")')
+        expect(search).not.toContain("frontend engineer")
+      } else {
+        expect(search).toContain(frontend)
+      }
+    }
     expect(linkLines(part, EMAIL_COPY.linkLi)).toEqual(hiringGroups("senior_frontend", ["React"], [], ALL).map((g) => g.linkedin))
   })
 
   it("DSH:35 the AC 3.4 inputs give 1 group \"React, TypeScript\" with exactly the AC 3.4 LinkedIn and Google links and no Alerts query string", async () => {
     await criteria(database.operatorId, ["senior_frontend"], ["React"], ["TypeScript"])
     await prefs(database.operatorId, ALL_PREFS)
+    // D19: the worked example carries no country exclusion, so the row must have none.
+    await sql`update job_preferences set values = values || '{"excludedRelocationCountries": []}'::jsonb where candidate_id = ${database.operatorId}::uuid`.execute(database.db)
     const { text, html } = await sendOperatorSummary()
     const part = hiringPart(text)
     expect(part.split("\n")).toContain("React, TypeScript")
@@ -190,7 +203,7 @@ describe("the \"Hiring search links\" part (AC 4.1)", () => {
     const technologies = Array.from({ length: 20 }, (_, i) => `T${i + 1}`)
     await criteria(database.operatorId, ["senior_frontend"], frameworks, technologies)
     const part = hiringPart((await sendOperatorSummary()).text)
-    const expected = hiringGroups("senior_frontend", frameworks, technologies, ALL)
+    const expected = hiringGroups("senior_frontend", frameworks, technologies, ALL, OWNER_EXCLUDED)
     expect(expected).toHaveLength(10)
     expect(linkLines(part, EMAIL_COPY.linkLi)).toEqual(expected.map((g) => g.linkedin))
     expect(linkLines(part, EMAIL_COPY.linkG)).toEqual(expected.map((g) => g.google))
@@ -207,7 +220,7 @@ describe("the \"Hiring search links\" part (AC 4.1)", () => {
   it("DSH:70 every hiring linkedin.com and google.com link in the HTML has target _blank and rel noopener noreferrer", async () => {
     await criteria(database.operatorId, ["senior_frontend"], ["React"])
     const html = htmlDecode((await sendOperatorSummary()).html)
-    const expected = hiringGroups("senior_frontend", ["React"], [], ALL)[0]!
+    const expected = hiringGroups("senior_frontend", ["React"], [], ALL, OWNER_EXCLUDED)[0]!
     for (const href of [expected.linkedin, expected.google]) {
       const tag = new RegExp(`<a href="${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"([^>]*)>`).exec(html)
       expect(tag, href).not.toBeNull()
@@ -284,6 +297,30 @@ describe("empty and per-Candidate (AC 4.2)", () => {
   it("AC 4.2: the reader returns { family: null } for only Other", async () => {
     await criteria(otherId, ["other"], [])
     expect(await readerHiring(otherId)).toEqual({ family: null })
+  })
+
+  it("D20 searched countries: Google quotes the countries and cities, LinkedIn stays the hiring phrases and technologies", async () => {
+    await criteria(database.operatorId, ["senior_frontend"], ["React"])
+    await prefs(database.operatorId, ALL_PREFS)
+    await sql`update job_preferences
+        set values = values || '{"targetCountries": ["SA", "AE", "QA"], "excludedRelocationCountries": []}'::jsonb
+        where candidate_id = ${database.operatorId}::uuid`.execute(database.db)
+    try {
+      const part = hiringPart((await sendOperatorSummary()).text)
+      const targets = [
+        { name: "Saudi Arabia", terms: ["riyadh", "jeddah"] },
+        { name: "United Arab Emirates", terms: ["uae", "dubai", "abu dhabi"] },
+        { name: "Qatar", terms: ["doha"] },
+      ]
+      const expected = hiringGroups("senior_frontend", ["React"], [], ALL, [], targets)[0]!
+      expect(linkLines(part, EMAIL_COPY.linkLi)).toEqual([expected.linkedin])
+      expect(linkLines(part, EMAIL_COPY.linkG)).toEqual([expected.google])
+      expect(decodeURIComponent(expected.google)).toContain('("Saudi Arabia" OR "riyadh" OR "jeddah" OR "United Arab Emirates" OR "uae" OR "dubai" OR "abu dhabi" OR "Qatar" OR "doha" OR "remote")')
+      expect(decodeURIComponent(expected.linkedin)).toContain('("we\'re hiring" OR "now hiring")')
+      expect(decodeURIComponent(expected.linkedin)).not.toContain("Saudi Arabia")
+    } finally {
+      await sql`update job_preferences set values = values - 'targetCountries' where candidate_id = ${database.operatorId}::uuid`.execute(database.db)
+    }
   })
 
   it("DSH:127 with the daily summary disabled (no outbox row) no email is sent", async () => {

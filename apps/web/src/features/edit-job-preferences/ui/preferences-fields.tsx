@@ -262,6 +262,26 @@ function CheckboxGroup<T extends string>({
   )
 }
 
+/** D22: the hiring search's country filter. It changes no eligibility rule, only the links. */
+export function SearchCountriesField({ formId, state, errors, readOnly, update }: FieldsProps) {
+  const targets = fieldId(formId, "targetCountries")
+  return (
+    <TextField id={targets} label={c.targetCountries.label} help={c.targetCountries.help} error={errors.get("targetCountries")}>
+      <CountryPicker
+        id={targets}
+        labelId={`${targets}-label`}
+        title={c.targetCountries.label}
+        closeLabel="Close"
+        selected={state.targetCountries}
+        describedBy={describe(`${targets}-help`, errors.has("targetCountries") && `${targets}-error`)}
+        invalid={errors.has("targetCountries")}
+        readOnly={readOnly}
+        onChange={(next) => update({ targetCountries: next })}
+      />
+    </TextField>
+  )
+}
+
 export function ExclusionsFields({ formId, state, errors, readOnly, update }: FieldsProps) {
   const excluded = fieldId(formId, "excludedRelocationCountries")
   return (

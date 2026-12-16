@@ -130,11 +130,20 @@ describe("POST /v1/applications: which statuses are refused (contract v1.24.0)",
     expect(await database.db.selectFrom("application").select("id").where("job_posting_id", "=", p.id).execute()).toHaveLength(1)
   })
 
-  it("apply-anyway:88 (was 201 under v1.23.0) an exclusion with a non-industry violated rule is 409 override_not_allowed", async () => {
-    const p = await posting("Location Co", excluded("location"))
-    const response = await create(p.id, excluded("location"))
+  it("apply-anyway:88 (was 201 under v1.23.0) an exclusion with a non-overridable violated rule is 409 override_not_allowed", async () => {
+    const p = await posting("Location Co", excluded("pay"))
+    const response = await create(p.id, excluded("pay"))
     expect(response.status).toBe(409)
     expect(apiErrorResponseSchema.parse(response.body).error).toEqual({ code: "override_not_allowed", message: AA_COPY.overrideNotAllowed })
+  })
+
+  it("D-A18 (2026-12-02) an exclusion for location alone creates a manual Application, so nothing is ever sent", async () => {
+    const p = await posting("Location Co", excluded("location"))
+    const created = createApplicationResponseSchema.parse((await create(p.id, excluded("location")).expect(201)).body)
+    expect(created.application).toMatchObject({ manualOnly: true, override: { status: "excluded", violatedRules: ["location"] } })
+    const queued = await candidate.post(`/v1/applications/${created.application.id}/queue`)
+    expect(queued.status).toBe(409)
+    expect(apiErrorResponseSchema.parse(queued.body).error.code).toBe("manual_application_only")
   })
 })
 

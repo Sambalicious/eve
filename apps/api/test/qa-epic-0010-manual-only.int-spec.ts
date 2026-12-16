@@ -211,14 +211,17 @@ describe("PD-4.4 marks: pastedDescription and manualOnly on every Application ro
     expect(jobPostingDetailSchema.parse((await s.ada.get(`/v1/job-postings/${posting.posting.id}`).expect(200)).body).pastedPrepareOffered).toBe(false)
   })
 
-  it("RP:80 a readable Greenhouse posting excluded for location follows the Apply anyway bounds: acknowledgement → 409 override_not_allowed", async () => {
+  it("RP:80 a readable Greenhouse posting excluded for location follows the Apply anyway bounds (D-A18): acknowledgement → 201 manual application, never queued", async () => {
     feedEvaluations()
     s.google.server.use(atsStubs.greenhouseOk("4012346"))
     const posting = pasteJobLinkResponseSchema.parse((await s.paste(s.ada, { url: LINKS.greenhouseExcluded, description: descPaystack("QA-RP80"), title: TITLE, company: "Acme" })).body)
     await decide(s.database.db, s.database.operatorId, posting.posting.id, "excluded", { violated: ["location"] })
     const response = await create(posting.posting.id, { acknowledgement: { confirmed: true, decision: { status: "excluded", skipReason: "violated_rule", skipDetail: "location", violatedRules: ["location"] } } })
-    expect(response.status).toBe(409)
-    expect(apiErrorResponseSchema.parse(response.body).error.code).toBe("override_not_allowed")
-    expect(await s.database.db.selectFrom("application").select("id").execute()).toEqual([])
+    expect(response.status).toBe(201)
+    const created = createApplicationResponseSchema.parse(response.body)
+    expect(created.application).toMatchObject({ pastedDescription: false, manualOnly: true, override: { violatedRules: ["location"] } })
+    const queued = await s.ada.post(`/v1/applications/${created.application.id}/queue`)
+    expect(queued.status).toBe(409)
+    expect(apiErrorResponseSchema.parse(queued.body).error.code).toBe("manual_application_only")
   })
 })

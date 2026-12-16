@@ -18,6 +18,8 @@ export const prefsCopy = {
     /** 95 to 101. */
     locationHours: "Location and hours",
     workArrangement: "Work arrangement",
+    /** D22: the hiring search's country filter, which changes no eligibility rule. */
+    hiringSearch: "Hiring search",
     exclusions: "Exclusions",
     pay: "Pay",
     seniorityEmployment: "Seniority and employment",
@@ -47,6 +49,12 @@ export const prefsCopy = {
   sponsorship: { label: "Do you need visa sponsorship to relocate to other countries?", yes: "Yes", no: "No", help: "Only for countries outside your work authorization list." },
   /** 16 `C-PREF-7`. */
   excludedCountries: { label: "Countries you won't relocate to", error: "Your home country can't be excluded." },
+  /** D20: the hiring search's country filter. */
+  targetCountries: {
+    label: "Countries to search",
+    help: "Eve adds these countries and their main cities to the hiring search links. Leave empty to search everywhere.",
+    error: "Choose a supported country.",
+  },
   /** 17 `C-PREF-8`. */
   industries: {
     label: "Industries to avoid",

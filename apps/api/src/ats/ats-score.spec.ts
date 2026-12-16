@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { atsFit, atsKeywords, containsKeyword, normaliseForAts, scoreAts } from "./ats-score.js"
+import { atsFit, atsKeywords, containsKeyword, keywordsStatedBy, normaliseForAts, scoreAts } from "./ats-score.js"
 
 describe("ATS keyword matching", () => {
   it("forgives case, punctuation inside names, aliases and plurals", () => {
@@ -54,5 +54,33 @@ describe("ATS keywords and score", () => {
   it("ATS fit is the share of keywords the profile states", () => {
     expect(atsFit(keywords, "React TypeScript accessibility design systems")).toBe(80)
     expect(atsFit([], "anything")).toBe(0)
+  })
+})
+
+describe("keywords the profile states, with the facts that state them", () => {
+  const facts = [
+    { id: "F1", text: "Built a React and TypeScript dashboard" },
+    { id: "F2", text: "Built React Native screens" },
+    { id: "F3", text: "Migrated React apps" },
+    { id: "F4", text: "Led React training" },
+    { id: "F5", text: "Wrote the API documentation" },
+    { id: "F6", text: "Maintained the design system" },
+  ]
+
+  it("lists each posting keyword a fact states, with at most three facts, and drops a keyword no fact states", () => {
+    const keywords = atsKeywords([{ name: "React" }, { name: "TypeScript" }, { name: "Kubernetes" }], null, null)
+    expect(keywordsStatedBy(keywords, facts)).toEqual([
+      { keyword: "React", factIds: ["F1", "F2", "F3"] },
+      { keyword: "TypeScript", factIds: ["F1"] },
+    ])
+  })
+
+  it("matches the keyword the way the ATS does, so a plural or an alias counts", () => {
+    const keywords = atsKeywords(null, [{ name: "design systems" }], null)
+    expect(keywordsStatedBy(keywords, facts)).toEqual([{ keyword: "design systems", factIds: ["F6"] }])
+  })
+
+  it("returns nothing when the profile states none of the posting's keywords", () => {
+    expect(keywordsStatedBy(atsKeywords([{ name: "Go" }, { name: "Rust" }], null, null), facts)).toEqual([])
   })
 })
